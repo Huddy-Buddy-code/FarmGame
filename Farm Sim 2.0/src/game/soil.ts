@@ -243,6 +243,8 @@ export class SoilGrid {
     if (s.done) return null;
     const lap = s.lap, reach = Math.hypot(this.cols, this.rows) * CELL, zone = lap ? 1 : 2, from = lap ? (lap.closed ? 0 : -PAST) : -reach, to = lap ? (lap.closed ? lap.long - CELL / 2 : lap.long + PAST) : reach;
     let lo = Infinity, hi = -Infinity, bare = 0, gap = 0, after = 0;
+    // The same again for what's still whole, leaving out scraps missed at the corners.
+    let first = Infinity, last = -Infinity, wide = 0, next = 0;
     for (let a = from; a <= to; a += CELL) {
       const p = lap ? onLap(lap, a) : { x: s.at.x + Math.cos(s.h) * a, z: s.at.z + Math.sin(s.h) * a, h: s.h }, cos = Math.cos(p.h), sin = Math.sin(p.h);
       let here = 0;
@@ -252,10 +254,13 @@ export class SoilGrid {
       }
       if (here < (lap ? 2 : 1)) continue;
       bare += here;
+      if (here >= 5) { if (last > -Infinity && a - last > wide) { wide = a - last; next = a; } first = Math.min(first, a); last = a; }
       if (hi > -Infinity && a - hi > gap) { gap = a - hi; after = a; }
       lo = Math.min(lo, a); hi = Math.max(hi, a);
     }
     if (bare < BOTTOMS * 3) { s.done = true; return null; }
+    // Partly done: carry on with what's whole. The scraps come after, on a trip of their own.
+    if (lap?.closed && last > -Infinity && Math.max(wide, first + lap.long - last) > 8) { lo = first - 2; hi = last + 2; gap = wide - 4; after = next - 2; }
     // Part of the way round is done: start after the longest such part, and end where it begins.
     if (lap?.closed && gap > lo + lap.long - hi) { hi = after - gap + lap.long; lo = after; }
     return { lo: lo - CELL / 2, hi: hi + CELL / 2 };

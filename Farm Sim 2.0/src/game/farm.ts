@@ -9,7 +9,7 @@ import { DAY_START_MIN, OBSTACLES, PROPS, TOOLS, WEATHERING, YARD, YARD_TREES } 
 import type { Op, Pose, ToolKind } from "./config";
 import { CORN, YEAR, dateText, dayOf, dryDay, luckText } from "./crop";
 import type { PathPoint } from "./dubins";
-import { FIELDS, REACH, depthIn, depthInRoad, fieldAt, wooded } from "./land";
+import { FIELDS, LANDINGS, LINE_UP, REACH, depthIn, depthInRoad, fieldAt, wooded } from "./land";
 import type { Pt } from "./land";
 import { CUT, Marks, STRIDE } from "./marks";
 import { Roads } from "./route";
@@ -148,16 +148,20 @@ export class Farm {
 
   /** Everything parked or standing that isn't `t` or on it. */
   others(t: Tractor): Pt[] {
-    const parked = this.tractors.filter((o) => o !== t && !o.driving && (!o.busy || (!o.path && (o.at !== null || o.calling || (o.order?.kind === "haul" && o.waiting !== null)))));
-    // Someone about to pull up to a station is as good as there.
-    const soon = this.tractors.flatMap((o) => { if (o === t || !o.bound) return []; const s = spotOf(o.bound, o.combine); return o.tool?.kind === "wagon" ? [s, ahead(s, -6)] : [s]; });
+    const parked = this.tractors.filter((o) => o !== t && !o.driving && (!o.busy || (!o.path && (o.at !== null || o.calling || (o.combine && o.waiting !== null) || (o.order?.kind === "haul" && o.waiting !== null)))));
+    // Someone about to pull up to a station, or onto a landing to wait, is as good as there.
+    const soon = this.tractors.flatMap((o) => {
+      const end = o.path?.[o.path.length - 1];
+      if (o !== t && end && t.combine && o.order?.kind === "haul" && !o.bound && t.server !== o) return [ahead(end, 1), ahead(end, -6)];
+      if (o === t || !o.bound) return []; const s = spotOf(o.bound, o.combine); return o.tool?.kind === "wagon" ? [s, ahead(s, -6)] : [s]; });
     return [...soon, ...parked.flatMap((o) => o.combine ? [ahead(o.pose, 5.5), ahead(o.pose, 1), ahead(o.pose, -3.5)] : [ahead(o.pose, 1)]), ...parked.flatMap((o) => o.tool?.kind === "wagon" ? [o.tool.pose] : []), ...this.tools.filter((p) => !p.by && p !== t.fetching).map((p) => p.kind === "wagon" ? p.pose : ahead(p.pose, -3))];
   }
 
   route(t: Tractor, to: Pt & { h?: number }): PathPoint[] {
     const tall = this.soils.filter((s) => (s.corn(this.day)?.height ?? 0) > 0.5);
     this.roads.standing = tall.length ? (x, z) => tall.some((s) => s.at(x, z) === PLANTED) : null;
-    return this.roads.plan(t.pose, to, this.others(t), t.radius);
+    this.roads.working = ({ id }) => this.combineOn(id, true) !== null || (t.order?.kind === "haul" && t.order.field === id);
+    return this.roads.plan(t.pose, to, this.others(t), t.radius, t.combine);
   }
 
   /** The machine right in front of this one, or right behind if it's backing up. */
@@ -165,6 +169,15 @@ export class Farm {
     // Everything between its nose and where it would stop, not just the far end, or it misses someone crossing.
     const { x, z, h } = t.pose, a0 = reverse ? -4.5 : t.spec.nose + 0.5, a1 = reverse ? -4.5 : t.spec.nose + 2.7 + Math.abs(t.speed) * 0.6;
     const near = (p: Pt): boolean => { const dx = p.x - x, dz = p.z - z, on = dx * Math.cos(h) + dz * Math.sin(h); return Math.hypot(on - Math.min(a1, Math.max(a0, on)), dz * Math.cos(h) - dx * Math.sin(h)) <= 2.9; };
+    // A combine swings wide when it turns or backs up, and can't stop short for someone crossing its row. Keep well back, unless already in front of it.
+    const c = t.combine || reverse ? undefined : this.tractors.find((o) => {
+      if (!o.combine || !o.field || !o.path || (o.server === t && (t.ready || o.calling))) return false;
+      const q = ahead(o.pose, 8), next = ahead(o.pose, 16), crossing = Math.abs(Math.sin(o.pose.h - h)) > 0.5, me = ahead(t.pose, 5), dx = x - o.pose.x, dz = z - o.pose.z, on = dx * Math.cos(o.pose.h) + dz * Math.sin(o.pose.h), side = Math.abs(dz * Math.cos(o.pose.h) - dx * Math.sin(o.pose.h));
+      if (on > 2 && on < 16 && side < 3.2) return false;
+      const by = (p: Pt, near_: number): boolean => far(p, me) < near_ && far(p, me) < far(p, t.pose);
+      return by(q, 7) || (crossing && by(next, 17)) || (!o.cutting && by(o.pose, 15));
+    });
+    if (c) return c;
     return this.tractors.find((o) => {
       if (o === t || (!o.busy && this.shedAt(o.pose))) return false;
       const nose = near(ahead(o.pose, 1.2));
@@ -209,9 +222,16 @@ export class Farm {
   get stored(): number { return this.buildings.reduce((n, b) => n + (b.grain ?? 0), 0); }
   get storage(): number { return this.buildings.reduce((n, b) => n + (b.kind === "elevator" ? 0 : KINDS[b.kind].room ?? 0), 0); }
 
-  /** Off the nearest corner of a field, clear of where machines turn and of anyone else standing or headed there. */
-  waitingSpot(t: Tractor, soil: SoilGrid): Pt | null {
+  /** On the landing by a field's entrance or, if that's taken, off its nearest corner. Clear of where machines turn and of anyone else standing or headed there. */
+  waitingSpot(t: Tractor, soil: SoilGrid): (Pt & { h?: number }) | null {
     const { corners, center } = soil.field, taken = this.tractors.filter((o) => o !== t).flatMap((o) => [o.pose, ...(o.tool?.kind === "wagon" ? [o.tool.pose] : []), ...(o.path ? [o.path[o.path.length - 1]!] : [])]);
+    const landings = LANDINGS[soil.field.id]!, free = landings.filter((p) => !this.roads.blocked(p.x, p.z, 2) && !taken.some((q) => far(q, p) < 11));
+    // Leave it to the wagons if any are using it: there's no room to get past.
+    if (free[0] && (t.tool?.kind === "wagon" || free.length === landings.length)) {
+      // Face whichever way is quicker to pull into.
+      const ways = [0, Math.PI].map((h) => ahead({ ...free[0]!, h }, 6)), long = (p: Pose): number => { const r = this.route(t, ahead(p, -LINE_UP)); return r[r.length - 1]!.s; };
+      return long(ways[0]!) <= long(ways[1]!) ? ways[0]! : ways[1]!;
+    }
     for (const p of [...corners].sort((a, b) => far(a, t.pose) - far(b, t.pose))) for (const out of t.tool?.kind === "wagon" ? [28, 36, 44] : [20, 30, 40]) {
       const d = far(p, center), ok = this.roads.standable(p.x + ((p.x - center.x) / d) * out, p.z + ((p.z - center.z) / d) * out);
       if (ok && !fieldAt(ok.x, ok.z) && depthIn(soil.field, ok) < (t.tool?.kind === "wagon" ? -19 : -13) && depthInRoad(ok) < -2 && !taken.some((q) => far(q, ok) < 11)) return ok;

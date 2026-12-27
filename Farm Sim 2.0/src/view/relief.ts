@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { KINDS, depthInBox } from "../game/buildings";
 import { YARD } from "../game/config";
 import type { Farm } from "../game/farm";
-import { FIELDS, LAND, REACH, ROADS, depthIn, lineDistance, wooded } from "../game/land";
+import { CROSSINGS, FIELDS, LAND, REACH, ROADS, depthIn, lineDistance, wooded } from "../game/land";
 
 const smooth = THREE.MathUtils.smoothstep, half = THREE.DataUtils.toHalfFloat;
 /** Fine map of heights, and the coarse one it's built on: just the lie of the land, without roads and ditches. */
@@ -42,8 +42,6 @@ function sample(map: Float32Array, n: number, u: number, v: number): number {
 /** The lie of the land at a spot, without roads and ditches. */
 export const lie = (x: number, z: number): number => sample(broad, M, (x - LAND.x0) / WIDE, (z - LAND.z0) / WIDE);
 
-/** Where a track or a drive meets the road, there's a pipe and no ditch. */
-const CROSSINGS: [number, number][] = [[-49, -55], [9, -9.5], [0, -9.5]];
 const base = new Float32Array(N * N), now = new Float32Array(N * N), shared = new Uint16Array(N * N);
 for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) base[j * N + i] = lie(LAND.x0 + (i + 0.5) * DOT, LAND.z0 + (j + 0.5) * DOT);
 {
@@ -71,10 +69,11 @@ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) base[j * N + i] = lie(LA
       const r = ROADS[k]!, d = r.half - lineDistance(p, r.line), lane = r.half < 2.2;
       bed = Math.max(bed, (lane ? 0.12 : 0.3) * smooth(d, -1.7, 0.1) + (lane ? 0.03 : 0.1) * smooth(d, 0, r.half));
       if (!lane) ditch = Math.max(ditch, 0.55 * smooth(d, -5.6, -3.2) * (1 - smooth(d, -3, -0.9)));
+      if (r.landing) continue;
       if (d > best) { next = best; best = d; } else next = Math.max(next, d);
     }
     let pipe = smooth(next, -8.5, -4);
-    for (const [x, z] of CROSSINGS) pipe = Math.max(pipe, 1 - smooth(Math.hypot(p.x - x, p.z - z), 5, 10));
+    for (const [x, z, r] of CROSSINGS) pipe = Math.max(pipe, 1 - smooth(Math.hypot(p.x - x, p.z - z), r, r + 5));
     // Ditches never cut into a field.
     for (const f of FIELDS) if (Math.abs(p.x - f.center.x) < 260 && Math.abs(p.z - f.center.z) < 200) pipe = Math.max(pipe, smooth(depthIn(f, p), -2.2, 0));
     base[o] = base[o]! + bed - ditch * (1 - pipe);

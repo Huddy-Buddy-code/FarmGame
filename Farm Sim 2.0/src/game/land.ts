@@ -109,13 +109,39 @@ export const FIELDS: Field[] = [
 const WIDER: Record<string, number[]> = { front: [30, 24, 34, 22], corner: [22, 32, 24, 150, 150, 27], middle: [26, 34, 23, 4, 45], back: [36, 25, 32, 24] };
 export const widerOutline = (f: Field): Pt[] => wear(f.corners, WIDER[f.id]!, f.corners[0]!.x + f.corners[0]!.z).poly;
 
-/** Gravel, as center lines with a half width. */
-export const ROADS: { line: Pt[]; half: number }[] = [
+/**
+ * Ways into the fields. The two along the road have a gravel entrance across the
+ * ditch, flared so a wagon can swing in, and a landing beside it to wait on. The
+ * two behind them are reached by a lane that runs up between the fields.
+ */
+const LANE = 1.9;
+const lane = (...line: [number, number][]): { line: Pt[]; half: number } => ({ line: line.map(([x, z]) => ({ x, z })), half: LANE });
+const entrance = (x: number, road: number, mouth: number, edge: number): ReturnType<typeof lane>[] => [lane([x, road], [x, edge]), lane([x - 8, road], [x, mouth]), lane([x + 8, road], [x, mouth])];
+
+/** Gravel, as center lines with a half width. A `landing` is for standing on, not a way through, and leaves the ditch beside it alone. */
+export const ROADS: { line: Pt[]; half: number; landing?: boolean }[] = [
   { line: ([[0, 882], [520, 884], [1113, 887], [1536, 889], [2000, 891]] as [number, number][]).map(at), half: 3.3 },
   { line: ([[1113, 887], [1119, 960], [1127, 1030], [1133, 1100], [1140, 1400]] as [number, number][]).map(at), half: 2.7 },
   { line: ([[1448, 300], [1451, 1400]] as [number, number][]).map(at), half: 3.2 },
   { line: ([[1061, 886], [1060, 760], [1061, 700]] as [number, number][]).map(at), half: 1.9 },
+  ...entrance(64, -56.7, -65.5, -76), { ...lane([34, -68.9], [94, -68.9]), landing: true },
+  ...entrance(95, -56.6, -47.8, -35.5), { ...lane([65, -43.7], [125, -43.7]), landing: true },
+  lane([6, -57], [10.5, -67], [12, -78], [13, -130], [11.4, -185], [12, -235], [13.2, -241.4], [17, -245.2], [23, -246.5], [212, -246.7]), { ...lane([212, -246.7], [264, -246.8]), landing: true }, lane([212, -246.7], [212, -255]),
+  lane([12, -235], [11.6, -330], [12, -443], [13.2, -449.6], [17.4, -453.8], [24, -455], [122, -455]), { ...lane([122, -455], [174, -455]), landing: true }, lane([122, -455], [122, -466.5]),
 ];
+/** Where wagons wait for each field: the middle of each spot. They face along the landing, either way. */
+export const LANDINGS: Record<string, Pt[]> = {
+  front: [{ x: 81, z: -68.9 }, { x: 47, z: -68.9 }],
+  corner: [{ x: 112, z: -43.7 }, { x: 78, z: -43.7 }],
+  middle: [{ x: 250, z: -246.8 }, { x: 230, z: -246.8 }],
+  back: [{ x: 160, z: -455 }, { x: 140, z: -455 }],
+};
+/** How far short of its spot a wagon lines up, so it ends up straight. */
+export const LINE_UP = 11;
+/** Where the first lap of a harvest starts, and so where the combine empties at the end of each: a straight side, well past the landing. */
+export const LAP_START: Record<string, Pt> = { front: { x: 150, z: -75 }, corner: { x: 180, z: -36 }, middle: { x: 310, z: -254 }, back: { x: 225, z: -466 } };
+/** Other places where there's a pipe and no ditch, and how far it reaches: the yard's drives, and the elevator's. */
+export const CROSSINGS: [number, number, number][] = [[-49, -55, 5], [9, -9.5, 5], [0, -9.5, 5], [440, -60, 17]];
 
 export function lineDistance(p: Pt, line: Pt[]): number {
   let best = Infinity;
@@ -160,6 +186,17 @@ export function depthIn(f: Field, p: Pt): number {
 export const fieldAt = (x: number, z: number): Field | null => FIELDS.find((f) => depthIn(f, { x, z }) > 0) ?? null;
 /** Meters inside the nearest road's edge; negative outside. */
 export const depthInRoad = (p: Pt): number => Math.max(...ROADS.map((r) => r.half - lineDistance(p, r.line)));
+
+/** On a road or a lane that goes somewhere? */
+export const onWay = (p: Pt): boolean => ROADS.some((r) => !r.landing && lineDistance(p, r.line) < r.half);
+/** Is it on the edge of a field, away from its entrance and landing? */
+export const onVerge = (p: Pt): boolean => FIELDS.some((f) => { const d = depthIn(f, p); return d < 0.5 && d > -4; }) && !ROADS.some((r) => r.landing && lineDistance(p, r.line) < 9);
+/** Is it down in a roadside ditch? Not where a lane or a drive goes over. */
+export function inDitch(p: Pt): boolean {
+  let road = -99, over = -99;
+  for (const r of ROADS) { if (r.landing) continue; const d = r.half - lineDistance(p, r.line); if (r.half > LANE) road = Math.max(road, d); else over = Math.max(over, d); }
+  return road > -5 && road < -1.4 && over < -2 && !CROSSINGS.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r + 1);
+}
 
 /** Woods, read off the photo: one bit for every 13 m square of the land. */
 const WOOD_N = 128, WOOD_CELL = LAND.size / WOOD_N;

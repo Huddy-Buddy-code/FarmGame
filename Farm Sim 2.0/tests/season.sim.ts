@@ -105,10 +105,10 @@ describe("a season", () => {
     expect(f.skip(1)).toBe(false); // one skip at a time
     runReal(f, 3);
     expect(a.pose).toEqual(where);
-    runUntil(f, idle(a), 200);
-    expect(gap(a.pose, { x: 60, z: -150 })).toBeLessThan(1);
     expect(f.day).toBe(day + 1);
     expect(f.minutes).toBeCloseTo(450, 0);
+    runUntil(f, idle(a), 200);
+    expect(gap(a.pose, { x: 60, z: -150 })).toBeLessThan(1);
     skipTo(f, dayOf(4, 10));
     expect(f.year).toBe(2);
     expect(f.soil("front").share(2)).toBe(0);

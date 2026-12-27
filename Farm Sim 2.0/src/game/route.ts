@@ -4,20 +4,20 @@
  */
 import { KINDS, depthInBox } from "./buildings";
 import type { Box, Building } from "./buildings";
-import { OBSTACLES, TRACTOR } from "./config";
+import { OBSTACLES, TRACTOR, YARD } from "./config";
 import type { Pose } from "./config";
 import { dubinsPaths, joinPaths, wrapPi } from "./dubins";
 import type { PathPoint } from "./dubins";
-import { FIELDS, REACH, depthInRoad, fieldAt, wooded } from "./land";
-import type { Pt } from "./land";
+import { FIELDS, REACH, depthIn, fieldAt, inDitch, onVerge, onWay, wooded } from "./land";
+import type { Field, Pt } from "./land";
 
 const BODY_CLEARANCE = 1.6;
 const NOSE = 3.4;
 const CELL = 2.5;
 const W = Math.round((REACH.x1 - REACH.x0) / CELL), H = Math.round((REACH.z1 - REACH.z0) / CELL);
 const GRID_PAD = 3.4;
-/** Room to leave around something parked. */
-const PARKED = 2.6;
+/** Room to leave around something parked, and for the combine with its wide head. */
+const PARKED = 2.6, PARKED_WIDE = 3.7;
 const TURNS = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2);
 
 const cellAt = (x: number, z: number): number => {
@@ -30,18 +30,27 @@ const offLand = (x: number, z: number, pad: number): boolean =>
   x < REACH.x0 + pad || x > REACH.x1 - pad || z < REACH.z0 + pad || z > REACH.z1 - pad || wooded(x, z)
   || OBSTACLES.some((o) => x > o.x0 - pad && x < o.x1 + pad && z > o.z0 - pad && z < o.z1 + pad);
 
-/** How hard each square is to cross. Roads are easy, crop ground is best left alone. */
+const inYard = (p: Pt): boolean => p.x > YARD.x0 && p.x < YARD.x1 && p.z > YARD.z0 && p.z < YARD.z1;
+const cells = new Map<Field, number[]>();
+const cellsOf = (f: Field): number[] => { let at = cells.get(f); if (!at) cells.set(f, at = Array.from({ length: W * H }, (_, c) => c).filter((c) => { const p = spot(c); return depthIn(f, p) > 0; })); return at; };
+
+/** How hard each square is to cross. Roads are easy, grass marks, crop ground is best left alone, fields have entrances, and ditches are for going round. */
 let bare: Float32Array | null = null;
 const bareCost = (): Float32Array => bare ??= Float32Array.from({ length: W * H }, (_, c) => {
   const p = spot(c);
-  return offLand(p.x, p.z, GRID_PAD) ? Infinity : depthInRoad(p) > 0 ? 0.55 : fieldAt(p.x, p.z) ? 2.2 : 1;
+  return offLand(p.x, p.z, GRID_PAD) ? Infinity : onWay(p) ? 0.55 : inDitch(p) ? 40 : onVerge(p) ? 14 : fieldAt(p.x, p.z) ? 2.6 : inYard(p) ? 1 : 1.5;
 });
+/** What it costs instead on a field it has business on. */
+const OWN_FIELD = 1.1;
 
+/** Meters of a short hop that may go through a ditch. */
+const THROUGH_DITCH = 2;
 /** Meters of a hop that may go through standing corn before it's worth finding another way. */
 const THROUGH_CORN = 7;
 
 type Goal = Pt & { h?: number };
 const lengthOf = (p: PathPoint[]): number => p[p.length - 1]!.s;
+const lengthAlong = (p: Pt[]): number => p.reduce((sum, q, i) => i ? sum + Math.hypot(q.x - p[i - 1]!.x, q.z - p[i - 1]!.z) : 0, 0);
 
 export class Roads {
   private cost = bareCost();
@@ -49,9 +58,12 @@ export class Roads {
   private walls: { at: Pose; box: Box }[] = [];
   /** Is there tall corn here? The farm fills this in; null when there's none anywhere. */
   standing: ((x: number, z: number) => boolean) | null = null;
+  /** Is this field being picked just now, so machines come and go on it? The farm fills this in. */
+  working: (f: Field) => boolean = () => false;
   private radius = TRACTOR.turnRadius;
   /** Parked machines, for the route being worked out. */
   private parked: Pt[] = [];
+  private room = PARKED;
 
   /** Call when buildings go up, move or come down. */
   setBuildings(all: Building[]): void {
@@ -73,7 +85,7 @@ export class Roads {
   /** Is a point within `pad` of something solid, in the woods, or off the land? Driving by hand, only a shed's walls count. */
   blocked(x: number, z: number, pad: number, byHand = false): boolean {
     return offLand(x, z, pad) || (byHand ? this.walls : this.solid).some((s) => depthInBox(s.at, s.box, x, z) > -pad)
-      || this.parked.some((p) => Math.hypot(p.x - x, p.z - z) < PARKED + pad * 0.5);
+      || this.parked.some((p) => Math.hypot(p.x - x, p.z - z) < this.room + pad * 0.5);
   }
 
   /** Would the tractor's body or nose hit something in this pose? */
@@ -81,13 +93,14 @@ export class Roads {
     return this.blocked(p.x, p.z, pad, byHand) || this.blocked(p.x + Math.cos(p.h) * NOSE, p.z + Math.sin(p.h) * NOSE, pad * 0.8, byHand);
   }
 
-  private clear(from: Pose, to: Pose): PathPoint[] | null {
+  private clear(from: Pose, to: Pose, hop = false): PathPoint[] | null {
     return dubinsPaths(from, to, this.radius).find((path) => {
-      let corn = 0;
+      let corn = 0, ditch = 0;
       for (let i = 0; i < path.length; i += 3) {
         const p = path[i]!;
         if (this.poseBlocked(p)) return false;
         if (this.standing?.(p.x, p.z) && (corn += 0.75) > THROUGH_CORN) return false;
+        if (hop && inDitch(p) && (ditch += 0.75) > THROUGH_DITCH) return false;
       }
       return !this.poseBlocked(path[path.length - 1]!);
     }) ?? null;
@@ -96,7 +109,11 @@ export class Roads {
   /** Corner points of the easiest way between two spots (A* on a coarse grid). */
   private corners(from: Pt, to: Pt): Pt[] | null {
     let cost = this.cost;
-    if (this.parked.length) { cost = cost.slice(); for (const p of this.parked) this.fence(p.x, p.z, PARKED + 2, (x, z) => Math.hypot(x - p.x, z - p.z) < PARKED + 1.5, cost); }
+    if (this.parked.length) { cost = cost.slice(); for (const p of this.parked) this.fence(p.x, p.z, this.room + 2, (x, z) => Math.hypot(x - p.x, z - p.z) < this.room + 1.5, cost); }
+    for (const f of FIELDS) if (f === fieldAt(to.x, to.z) || this.working(f)) {
+      if (cost === this.cost) cost = cost.slice();
+      for (const c of cellsOf(f)) if (cost[c]! < 10) cost[c] = OWN_FIELD;
+    }
     if (this.standing) {
       if (cost === this.cost) cost = cost.slice();
       for (const { corners } of FIELDS) for (let z = Math.min(...corners.map((p) => p.z)); z < Math.max(...corners.map((p) => p.z)) + CELL; z += CELL) for (let x = Math.min(...corners.map((p) => p.x)); x < Math.max(...corners.map((p) => p.x)) + CELL; x += CELL) {
@@ -174,6 +191,13 @@ export class Roads {
     return out;
   }
 
+  /** How much a way costs in distance, grass and ditches. */
+  private wear(path: PathPoint[]): number {
+    let sum = 0;
+    for (let i = 0; i < path.length; i += 4) { const c = this.cost[cellAt(path[i]!.x, path[i]!.z)] ?? 3; sum += c === Infinity ? 3 : c; }
+    return sum;
+  }
+
   /** The shortest clear way through a list of stops, each passed at one of the given angles off its own. */
   private thread(stops: Pose[], angles: number[]): PathPoint[] | null {
     let at: { pose: Pose; cost: number; legs: PathPoint[][] }[] = [{ pose: stops[0]!, cost: 0, legs: [] }];
@@ -200,8 +224,8 @@ export class Roads {
    * heading to arrive whichever way is easiest. `parked` machines are steered
    * around, unless they're right at either end.
    */
-  plan(from: Pose, to: Goal, parked: Pt[] = [], radius: number = TRACTOR.turnRadius): PathPoint[] {
-    this.radius = radius;
+  plan(from: Pose, to: Goal, parked: Pt[] = [], radius: number = TRACTOR.turnRadius, wide = false): PathPoint[] {
+    this.radius = radius; this.room = wide ? PARKED_WIDE : PARKED;
     this.parked = parked.filter((p) => Math.hypot(p.x - from.x, p.z - from.z) > 7 && Math.hypot(p.x - to.x, p.z - to.z) > 7);
     const path = this.search(from, to);
     this.parked = [];
@@ -211,9 +235,9 @@ export class Roads {
   private search(from: Pose, to: Goal): PathPoint[] {
     const crow = Math.hypot(to.x - from.x, to.z - from.z), field = fieldAt(from.x, from.z), near = crow < 40 || (field !== null && field === fieldAt(to.x, to.z));
     let direct: PathPoint[] | null = null;
-    if (to.h !== undefined) direct = this.clear(from, to as Pose);
+    if (to.h !== undefined) direct = this.clear(from, to as Pose, true);
     else for (const h of near ? TURNS : [Math.atan2(to.z - from.z, to.x - from.x)]) {
-      const p = this.clear(from, { ...to, h });
+      const p = this.clear(from, { ...to, h }, true);
       if (p && (!direct || lengthOf(p) < lengthOf(direct))) direct = p;
     }
     // Short hops, and moves within one field, go straight there.
@@ -223,17 +247,26 @@ export class Roads {
     let best: PathPoint[] | null = null, end: Pose = { ...to, h: to.h ?? Math.atan2(to.z - from.z, to.x - from.x) };
     if (corners && corners.length > 1) {
       // Drop corners so close to either end that they'd force a loop.
-      const mid = corners.slice(1, -1).filter((c) => Math.hypot(c.x - from.x, c.z - from.z) > 6 && Math.hypot(c.x - to.x, c.z - to.z) > 6), last = mid[mid.length - 1];
+      let mid = corners.slice(1, -1).filter((c) => Math.hypot(c.x - from.x, c.z - from.z) > 6 && Math.hypot(c.x - to.x, c.z - to.z) > 6), last = mid[mid.length - 1];
       if (to.h === undefined && last) end = { ...to, h: Math.atan2(to.z - last.z, to.x - last.x) };
-      const stops: Pose[] = [from];
-      mid.forEach((c, i) => {
+      const through = (): Pose[] => [from, ...mid.map((c, i) => {
         const a = i === 0 ? from : mid[i - 1]!, b = i === mid.length - 1 ? to : mid[i + 1]!;
         const h1 = Math.atan2(c.z - a.z, c.x - a.x), h2 = Math.atan2(b.z - c.z, b.x - c.x);
-        stops.push({ x: c.x, z: c.z, h: h1 + wrapPi(h2 - h1) / 2 });
-      });
-      stops.push(end);
-      // Take each corner at the natural angle; if something's in the way, try others.
-      best = this.thread(stops, [0]) ?? this.thread(stops, [0, 0.5, -0.5, 1.1, -1.1]);
+        return { x: c.x, z: c.z, h: h1 + wrapPi(h2 - h1) / 2 };
+      }), end];
+      const crowFlies = lengthAlong([from, ...mid, to]), tryFor = (p: PathPoint[] | null): void => { const w = p ? this.wear(p) : Infinity; if (w < least) { best = p; least = w; } };
+      let least = Infinity;
+      const loops = (): boolean => !best || lengthOf(best) > crowFlies + this.radius * 2.5;
+      // Take each corner at the natural angle; if something's in the way, or it means going right round in a circle, try others.
+      tryFor(this.thread(through(), [0]));
+      if (loops()) tryFor(this.thread(through(), [0, 0.5, -0.5, 1.1, -1.1]));
+      // Two corners too close together to steer through both: meet them halfway.
+      for (let i = 0; loops() && i < mid.length - 1; ) {
+        const a = mid[i]!, b = mid[i + 1]!;
+        if (Math.hypot(b.x - a.x, b.z - a.z) > this.radius * 3) { i++; continue; }
+        mid = [...mid.slice(0, i), { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, ...mid.slice(i + 2)];
+        tryFor(this.thread(through(), [0, 0.5, -0.5, 1.1, -1.1]));
+      }
     }
     // Boxed in: take the shortest way regardless, rather than refuse to move.
     return best ?? direct ?? dubinsPaths(from, end, this.radius)[0]!;

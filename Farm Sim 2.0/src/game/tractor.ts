@@ -15,7 +15,7 @@ import { STEP, dubinsLength, dubinsPaths, guiding, joinPaths, straight, wrapPi }
 import type { PathPoint } from "./dubins";
 import { turnRound } from "./turns";
 import type { Farm } from "./farm";
-import { depthIn } from "./land";
+import { LAP_START, LINE_UP, depthIn } from "./land";
 import type { Pt } from "./land";
 import { CUT, FLATTENS, REAPED, SOWN, TIRE_FRONT, TIRE_REAR, track } from "./marks";
 import type { Track } from "./marks";
@@ -717,6 +717,8 @@ export class Tractor {
     const { back, lead, trail, runout } = OPS[this.op], reap = this.op === "harvest";
     let best: { strip: Strip; start: Pose; length: number; from: number } | null = null, bestCost = Infinity;
     const busy = this.farm.tractors.filter((o) => o !== this && o.field === soil);
+    // Coming in to harvest, start by the landing rather than at the nearest corner.
+    if (reap && depthIn(soil.field, from) < -2) from = { ...from, ...LAP_START[soil.field.id]! };
     for (const strip of soil.strips) {
       if (strip.done || strip === but || (strip.by !== null && strip.by !== this.id)) continue;
       const rank = strip.lap ? (reap ? HEADLAND_STRIPS - strip.rank : 10 + strip.rank) * 1e6 : (reap ? 1e7 : 0) + (this.far ? 900 - strip.rank : strip.rank) * 1e4;
@@ -808,11 +810,14 @@ export class Tractor {
       while (tank.grain > 0.5 && hauling()) { by = this.server ?? by; if (this.server?.stalled) this.server = null; this.waiting = this.work ? null : this.server ? `Waiting for ${this.server.name}` : "Waiting for a wagon"; yield; }
       this.calling = false; this.server = null;
       // Turning while the wagon's still alongside would clip it.
-      for (let t = 0; by && t < 25 && apart(by.pose, this.pose) < 18; t += yield) this.waiting = `Letting ${by.name} pull clear`;
+      for (let t = 0; by && t < 40 && ((t < 25 && apart(by.pose, this.pose) < 18) || by.comingBy(this.pose)); t += yield) this.waiting = `Letting ${by.name} pull clear`;
       this.waiting = null;
     }
     while (tank.grain > 0.5) yield* this.deliver(farm.store(this));
   }
+
+  /** Is it about to pass close to here on its way? */
+  private comingBy(p: Pt): boolean { return this.path?.some((q) => q.s > this.along && q.s < this.along + 60 && apart(q, p) < 8) ?? false; }
 
   /** Take what's aboard to a bin or the elevator, or the next best if that's full. */
   private *deliver(to: Building | null): Job {
@@ -847,7 +852,8 @@ export class Tractor {
     const wagon = this.tool!;
     let staged = false;
     for (;;) {
-      const c = farm.combineOn(id, true);
+      // Once the corn's all in the wagons, the last load can go.
+      const on = farm.combineOn(id, true), c = on && (on.tool!.grain > 0.5 || soil.share(PLANTED) > 0) ? on : null;
       if (c?.server !== this) yield* this.topUp();
       if (wagon.grain > wagon.room - (c?.calling ? 40 : WORTHWHILE) || (!c && wagon.grain > 0.5)) { yield* this.deliver(dest()); staged = false; continue; }
       if (!c) break;
@@ -859,7 +865,12 @@ export class Tractor {
         staged = false;
         continue;
       }
-      if (!staged) { staged = true; const p = farm.waitingSpot(this, soil); if (p) yield* this.travel(p, false, undefined, () => (c.calling || c.meet !== null) && !c.server); continue; }
+      if (!staged) { staged = true; const p = farm.waitingSpot(this, soil); const wanted = (): boolean => (c.calling || c.meet !== null) && !c.server;
+        // Line up first, so the wagon's straight behind and clear of the field.
+        if (p?.h !== undefined) yield* this.travel(ahead({ ...p, h: p.h }, -LINE_UP), false, undefined, wanted);
+        if (p && !wanted()) yield* this.travel(p, false, undefined, wanted);
+        continue;
+      }
       this.waiting = `Waiting for ${c.name} to fill up`;
       yield;
       this.waiting = null;
@@ -972,7 +983,8 @@ export class Tractor {
       else if (want > 0 && (other = this.farm.inTheWay(this, reverse))) {
         // Let them by, or move them along if they're only parked in the row. If nobody gives way for a while, squeeze past.
         want = 0;
-        this.held += dt;
+        // A combine on the move will be out of the way soon enough.
+        if (!other.combine || Math.abs(other.speed) < 0.3) this.held += dt;
         if (down && this.held > 2 && !other.busy && !other.driving && !other.stalled) other.clearOff();
         if (this.held > 12) { this.held = 0; this.barge = 12; }
       } else this.held = 0;

@@ -23,10 +23,14 @@ import { YARD_GL, paintYard, yarded } from "./yard";
 
 const MAP_N = 1024, half = (v: number): number => THREE.DataUtils.toHalfFloat(Math.max(-8, Math.min(BEND + 3, v)));
 
+/** A box round each road, with room to spare. Past that it's too far off to matter. */
+const NEAR_ROAD = ROADS.map((r) => { const x = r.line.map((p) => p.x), z = r.line.map((p) => p.z), m = r.half + 15; return [Math.min(...x) - m, Math.max(...x) + m, Math.min(...z) - m, Math.max(...z) + m] as const; });
 /** Meters from the nearest road's middle (which side by its sign), that road's half width, and how near a crossing it is. */
 function road(p: Pt): { side: number; half: number; depth: number; cross: number } {
   let best = { side: 0, half: 0, depth: -Infinity }, next = -Infinity;
-  for (const r of ROADS) {
+  for (let k = 0; k < ROADS.length; k++) {
+    const r = ROADS[k]!, b = NEAR_ROAD[k]!;
+    if (p.x < b[0] || p.x > b[1] || p.z < b[2] || p.z > b[3]) continue;
     let far = Infinity, side = 0;
     for (let i = 1; i < r.line.length; i++) {
       const a = r.line[i - 1]!, b = r.line[i]!, dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
