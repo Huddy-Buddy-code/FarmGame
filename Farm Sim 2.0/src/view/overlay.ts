@@ -1,9 +1,12 @@
 /** Things drawn on the ground to show what you've picked and where it's going. */
 import * as THREE from "three";
 import type { PathPoint } from "../game/dubins";
+import { corners } from "../game/buildings";
+import { footprint } from "../game/farm";
 import type { Farm } from "../game/farm";
 import type { Field, Pt } from "../game/land";
-import type { Tractor } from "../game/tractor";
+import { Tractor } from "../game/tractor";
+import type { Unit } from "../game/tractor";
 
 const HEIGHT = 0.32;
 export const PICKED = "#ffc93c", ROUTE = "#ffd772", LATER = "#dfe6ea";
@@ -60,6 +63,8 @@ export class Overlay {
   private readonly outline = new Ribbon(PICKED, false, this.wide, this.clock);
   private readonly pings: { mesh: THREE.Mesh; age: number }[] = [];
   private outlined: Field | null = null;
+  /** Outlines of where machines live, with a point at the front. */
+  private readonly plots = new Map<Unit, { line: Ribbon; at: unknown }>();
 
   constructor() { this.group.add(this.outline.mesh); }
 
@@ -78,7 +83,7 @@ export class Overlay {
     this.pings.push({ mesh, age: 0 });
   }
 
-  update(farm: Farm, picked: Tractor[], field: Field | null, zoom: number, real: number): void {
+  update(farm: Farm, picked: Unit[], field: Field | null, homes: Unit[], zoom: number, real: number): void {
     this.clock.value += real;
     this.wide.value = Math.max(0.16, zoom * 0.0026);
     // Rings under what's picked. Bigger from far off, so you can still find it.
@@ -86,14 +91,25 @@ export class Overlay {
     this.rings.forEach((r, i) => {
       const t = picked[i];
       r.visible = t !== undefined;
-      if (t) { r.position.x = t.pose.x + Math.cos(t.pose.h) * 1.1; r.position.z = t.pose.z + Math.sin(t.pose.h) * 1.1; r.scale.setScalar(Math.max(3.4, zoom * 0.016)); }
+      if (t) { const on = t instanceof Tractor ? 1.1 : t.kind === "wagon" ? 0 : -2.4; r.position.x = t.pose.x + Math.cos(t.pose.h) * on; r.position.z = t.pose.z + Math.sin(t.pose.h) * on; r.scale.setScalar(Math.max(3.4, zoom * 0.016)); }
     });
 
     if (this.outlined !== field) { this.outlined = field; this.outline.set(field ? [...field.poly, field.poly[0]!] : null); }
 
+    for (const [m, p] of this.plots) if (!homes.includes(m)) { this.group.remove(p.line.mesh); p.line.mesh.geometry.dispose(); this.plots.delete(m); }
+    for (const m of homes) {
+      let p = this.plots.get(m);
+      if (!p) { p = { line: new Ribbon(LATER, false, this.wide, this.clock), at: null }; this.plots.set(m, p); this.group.add(p.line.mesh); }
+      if (p.at === m.home) continue;
+      p.at = m.home;
+      const box = footprint(m), [a, b, c, d] = corners(m.home, box) as [Pt, Pt, Pt, Pt], tip = { x: (b.x + c.x) / 2 + Math.cos(m.home.h) * 1.1, z: (b.z + c.z) / 2 + Math.sin(m.home.h) * 1.1 };
+      p.line.set([a, b, tip, c, d, a]);
+    }
+
     let pin = 0;
     for (const [t, tr] of this.trails) if (!picked.includes(t)) { this.group.remove(tr.now.mesh, tr.later.mesh); this.trails.delete(t); }
     for (const t of picked) {
+      if (!(t instanceof Tractor)) continue;
       let tr = this.trails.get(t);
       if (!tr) {
         tr = { now: new Ribbon(ROUTE, false, this.wide, this.clock), later: new Ribbon(LATER, true, this.wide, this.clock), path: null, version: -1, legs: [], at: null, todo: [], stops: [] };
@@ -104,15 +120,15 @@ export class Overlay {
       tr.now.from(t.along);
       if (tr.version !== t.version) {
         tr.version = t.version; tr.legs = []; tr.at = null;
-        tr.todo = t.queue.map((o) => farm.whereTo(o)).filter((p) => p !== null);
-        const first = t.order && farm.whereTo(t.order);
+        tr.todo = t.queue.map((o) => farm.whereTo(o, t)).filter((p) => p !== null);
+        const first = t.order && farm.whereTo(t.order, t);
         tr.stops = [...(first ? [first] : []), ...tr.todo];
         tr.later.set(null);
       }
       // Work out where the queued legs will run, one a frame so nothing hitches.
       const next = tr.todo.shift();
       if (next) {
-        const end = t.path?.[t.path.length - 1], from = tr.at ?? { ...((t.order && farm.whereTo(t.order)) || t.pose), h: end?.h ?? t.pose.h }, leg = farm.roads.plan(from, next);
+        const end = t.path?.[t.path.length - 1], from = tr.at ?? { ...((t.order && farm.whereTo(t.order, t)) || t.pose), h: end?.h ?? t.pose.h }, leg = farm.roads.plan(from, next);
         tr.legs.push(...thin(leg)); tr.at = leg[leg.length - 1]!;
         tr.later.set(tr.legs);
       }

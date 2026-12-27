@@ -11,12 +11,13 @@ import { forecast } from "../game/forecast";
 import { CORN } from "../game/crop";
 import type { Pt } from "../game/land";
 import type { SoilGrid } from "../game/soil";
-import { isFieldwork } from "../game/tractor";
-import type { Order, Tractor } from "../game/tractor";
+import { Tractor, isFieldwork } from "../game/tractor";
+import type { Order, Tool, Unit } from "../game/tractor";
 import type { Stage, Target } from "../view/stage";
 
-export type Command = "field" | "unload" | "fuel" | "wash" | "repair" | "park" | "stop" | "drive" | "hitch" | "drop" | "find" | "rescue";
-export interface Placing { kind: BuildKind; at: Pose; moving: Building | null; why: string | null }
+export type Command = "field" | "unload" | "fuel" | "wash" | "repair" | "home" | "stop" | "drive" | "hitch" | "stow" | "find" | "rescue";
+/** A building looking for a site, or a machine for a home. `face` is which way it's been turned. */
+export type Placing = { at: Pose; face: number; why: string | null } & ({ kind: BuildKind; moving: Building | null; who: null } | { kind: null; moving: null; who: Unit });
 
 /** One line of the right-click menu. More than one order means one after the other. */
 export interface Choice { label: string; note: string; orders: Order[]; off?: boolean }
@@ -27,6 +28,10 @@ export class Controls {
   picked: Tractor[];
   building: Building | null = null;
   field: SoilGrid | null = null;
+  /** A parked tool. */
+  tool: Tool | null = null;
+  /** Everyone's playing out their jobs as fast as the computer can go. */
+  rushing = false;
   /** Waiting for a click on the field to work. */
   choosing = false;
   placing: Placing | null = null;
@@ -41,13 +46,17 @@ export class Controls {
 
   // ---- Picking --------------------------------------------------------------
 
-  private show(): void { this.stage.picked = this.picked; this.stage.pickedField = this.field?.field ?? null; this.stage.structures.peek = this.building; }
+  show(): void { this.stage.picked = this.picked; this.stage.pickedField = this.field?.field ?? null; this.stage.structures.peek = this.building; }
 
   pick(t: Tractor[], add = false): void {
     this.picked = add ? (t.length === 1 && this.picked.includes(t[0]!) ? this.picked.filter((p) => p !== t[0]) : [...new Set([...this.picked, ...t])]) : t;
-    this.building = this.field = null;
+    this.building = this.field = this.tool = null;
     this.show();
   }
+  pickTool(t: Tool): void { if (t.by) { this.pick([t.by]); return; } this.pick([]); this.tool = t; }
+
+  /** Machines whose homes are worth showing: what's picked, or all of them while finding a spot for one. */
+  get homes(): Unit[] { return this.placing?.who ? this.farm.units : [...this.picked.flatMap((t) => t.towing ? [t, t.towing] : [t]), ...(this.tool ? [this.tool] : [])]; }
 
   /** Left click. */
   click(target: Target, add: boolean): void {
@@ -58,7 +67,8 @@ export class Controls {
       return;
     }
     if (target.tractor) { this.pick([target.tractor], add); return; }
-    if (target.tool?.by) return;
+    if (target.tool) { this.pickTool(target.tool); return; }
+    this.tool = null;
     this.picked = add ? this.picked : [];
     this.building = target.building ?? null;
     this.field = target.field ? this.farm.soils.find((s) => s.field === target.field) ?? null : null;
@@ -112,13 +122,12 @@ export class Controls {
         const no = f.whyNot("plow", soil) ?? (spare("plow") ? null : "Not enough plows"), late = f.day < CORN.plantFrom || f.day > CORN.plantTo;
         add(`Plow the ${name}`, no, [plow], no ? "" : takes([plow], pullers));
         if (!no && !late && pullers.length === 1) add("Plow it, then plant it", null, [plow, plant], takes([plow, plant], pullers));
-        const shed = f.nearestBay(pullers[0]!);
-        if (!no && shed) add("Plow it, then park in the shed", null, [plow, { kind: "park", building: shed.id }]);
+        if (!no) add("Plow it, then go home", null, [plow, { kind: "home" }]);
       } else if (f.jobFor(soil) === "plant") { const no = f.whyNot("plant", soil) ?? (pullers.length > 1 ? "There's one planter, so pick one tractor" : null); add(`Plant the ${name}`, no, [plant], no ? "" : takes([plant], pullers)); }
       else add(`Work the ${name}`, "Corn is growing", []);
     }
     const tool = pullers.find((q) => q.tool)?.tool;
-    if (tool) out.push({ label: `Leave the ${TOOLS[tool.kind].name} here`, note: "", orders: [here, { kind: "drop" }] });
+    if (tool) out.push({ label: `Put the ${TOOLS[tool.kind].name} away`, note: "", orders: [{ kind: "stow" }] }, { label: `Leave the ${TOOLS[tool.kind].name} here`, note: "", orders: [here, { kind: "drop" }] });
     return out;
   }
   choose(c: Choice, later: boolean, at: Pt | null): void {
@@ -220,10 +229,10 @@ export class Controls {
       case "unload": for (const t of all) if ((t.tool?.grain ?? 0) > 0.5) t.give({ kind: "use", building: f.store(t).id }, later); break;
       case "fuel": case "wash": for (const t of all) { const b = f.nearest(t, c); if (b) this.errand(t, { kind: "use", building: b.id }, later); else this.say(`You don't have a ${c === "fuel" ? "fuel tank" : "wash pad"}. Build one.`, "warn"); } break;
       case "repair": for (const t of all) { const parts = this.worn(t); if (parts.length) this.errand(t, { kind: "fix", parts }, later); else this.say(`${t.name} doesn't need anything yet.`); } break;
-      case "park": for (const t of all) { const b = f.nearestBay(t); if (b) t.give({ kind: "park", building: b.id }, later); else { this.say("No empty bay. Build a shed first.", "warn"); break; } } break;
+      case "home": for (const t of all) if (!later && !t.busy && !t.towing && f.atHome(t)) this.say(`${t.name} is home already.`); else t.give({ kind: "home" }, later); break;
       case "stop": for (const t of all) t.stop(); break;
       case "hitch": { const p = f.tools.filter((q) => !q.by).sort((a, b) => Math.hypot(a.pose.x - one.pose.x, a.pose.z - one.pose.z) - Math.hypot(b.pose.x - one.pose.x, b.pose.z - one.pose.z))[0]; if (p) one.give({ kind: "hitch", tool: p.id }, later); else this.say("There's nothing free to hitch.", "warn"); break; }
-      case "drop": for (const t of all) if (t.towing) t.give({ kind: "drop" }, later); break;
+      case "stow": for (const t of all) if (t.towing) t.give({ kind: "stow" }, later); break;
       case "find": this.stage.watch(one, 34); return;
       case "rescue": for (const t of all) t.rescue(); break;
       case "drive": this.wheel(); return;
@@ -248,8 +257,24 @@ export class Controls {
     const no = moving && this.farm.whyNotMove(moving);
     if (no) { this.say(`${no}.`, "warn"); return; }
     this.choosing = false;
-    this.placing = { kind, at: moving ? { x: moving.x, z: moving.z, h: moving.h } : { x: 0, z: 0, h: this.facing }, moving, why: null };
+    const at = moving ? { x: moving.x, z: moving.z, h: moving.h } : { x: 0, z: 0, h: this.facing };
+    this.placing = { kind, at, face: at.h, moving, who: null, why: null };
     this.aim(this.pointer.x, this.pointer.y);
+  }
+
+  /** Find a machine a new home. It snaps into any shed or barn bay under the pointer. */
+  startHoming(who: Unit): void {
+    this.choosing = false;
+    this.placing = { kind: null, at: { ...who.home }, face: who.home.h, moving: null, who, why: null };
+    this.aim(this.pointer.x, this.pointer.y);
+  }
+  /** Bring a parked tool home, with whoever could do it first. */
+  fetchHome(tool: Tool): void {
+    const t = this.whoFor((q) => !q.combine, { kind: "hitch", tool: tool.id });
+    if (!t) return;
+    if (t.busy) this.say(`Added to ${t.name}'s list.`);
+    t.give({ kind: "hitch", tool: tool.id }, true); t.give({ kind: "stow" }, true);
+    this.wake();
   }
 
   /** Follow the pointer with whatever's being placed. */
@@ -257,7 +282,9 @@ export class Controls {
     this.pointer = { x: px, y: py };
     const p = this.placing;
     if (!p) return;
-    const g = this.stage.groundAt(px, py), k = KINDS[p.kind], mid = (k.area[0] + k.area[2]) / 2;
+    const g = this.stage.groundAt(px, py);
+    if (p.who) { if (g) p.at = this.farm.bayFor(p.who, g) ?? { x: Math.round(g.x * 2) / 2, z: Math.round(g.z * 2) / 2, h: p.face }; this.check(); return; }
+    const k = KINDS[p.kind], mid = (k.area[0] + k.area[2]) / 2;
     // Hold it by the middle of its ground, in half-meter steps.
     if (g) { p.at.x = Math.round((g.x - Math.cos(p.at.h) * mid) * 2) / 2; p.at.z = Math.round((g.z - Math.sin(p.at.h) * mid) * 2) / 2; }
     this.check();
@@ -265,13 +292,14 @@ export class Controls {
 
   private check(): void {
     const p = this.placing!;
+    if (p.who) { p.why = this.farm.whyNotHome(p.who, p.at); this.stage.ghostUnit(p.who, p.at, p.why === null); return; }
     p.why = !p.moving && this.farm.money < KINDS[p.kind].price ? "Not enough money" : this.farm.whyNotBuild({ kind: p.kind, ...p.at }, p.moving ?? undefined);
     this.stage.ghost.show({ kind: p.kind, ...p.at }, p.why === null);
   }
 
   turn(way: 1 | -1): void {
     if (!this.placing) return;
-    this.placing.at.h += TURN * way;
+    this.placing.at.h = this.placing.face += TURN * way;
     this.aim(this.pointer.x, this.pointer.y);
   }
 
@@ -279,12 +307,18 @@ export class Controls {
     const p = this.placing!, f = this.farm;
     this.check();
     if (p.why) { this.say(`${p.why}.`, "warn"); return; }
+    if (p.who) {
+      if (!f.setHome(p.who, p.at)) return;
+      this.say(`${p.who instanceof Tractor ? p.who.name : `The ${p.who.name.toLowerCase()}`} has a new home: ${small(f.homeName(p.who))}.`, "good");
+      this.cancel();
+      return;
+    }
     this.facing = p.at.h;
     const b = p.moving ? (f.move(p.moving, p.at) ? p.moving : null) : f.build(p.kind, p.at);
     if (!b) return;
     if (again && !p.moving) { this.check(); return; }
     this.cancel();
-    this.picked = []; this.field = null; this.building = b;
+    this.picked = []; this.field = this.tool = null; this.building = b;
     this.show();
   }
 
@@ -297,11 +331,21 @@ export class Controls {
   }
 
   /** A sold building or a used-up pick shouldn't linger. */
-  tidy(): void { if (this.building && !this.farm.buildings.includes(this.building)) { this.building = null; this.show(); } }
+  tidy(): void {
+    if (this.building && !this.farm.buildings.includes(this.building)) { this.building = null; this.show(); }
+    if (this.tool?.by) this.tool = null;
+  }
+
+  /** Play out every job on the list, as much of it as fits in a frame. Stops when everyone's done, or stuck. */
+  rush(): void {
+    const f = this.farm, until = performance.now() + 26;
+    if (f.driver || f.passing) this.rushing = false;
+    while (this.rushing && performance.now() < until) { f.update(0.5); if (!f.tractors.some((t) => t.busy && !t.stalled)) { this.rushing = false; this.say("All done.", "good"); } }
+  }
 
   key(code: string, shift: boolean): boolean {
     const f = this.farm, d = f.driver;
-    if (code === "Escape") { if (!this.cancel()) this.pick([]); return true; }
+    if (code === "Escape") { if (this.rushing) this.rushing = false; else if (!this.cancel()) this.pick([]); return true; }
     if (code === "Space") { if (d) d.toggleTool(); else this.pause(); return true; }
     if (code === "KeyF") { this.wheel(); return true; }
     if (d) {
@@ -313,7 +357,7 @@ export class Controls {
     if (code === "KeyR" && this.placing) { this.turn(shift ? -1 : 1); return true; }
     const n = /^Digit([1-9])$/.exec(code);
     if (n) { const t = f.tractors[Number(n[1]) - 1]; if (t) { if (!shift && this.picked.length === 1 && this.picked[0] === t) this.stage.watch(t, 34); this.pick([t], shift); } return true; }
-    const c = ({ KeyP: "field", KeyU: "unload", KeyR: "fuel", KeyC: "wash", KeyT: "repair", KeyG: "park", KeyX: "stop", KeyH: this.picked[0]?.towing ? "drop" : "hitch" } as Record<string, Command>)[code];
+    const c = ({ KeyP: "field", KeyU: "unload", KeyR: "fuel", KeyC: "wash", KeyT: "repair", KeyG: "home", KeyX: "stop", KeyH: this.picked[0]?.towing ? "stow" : "hitch" } as Record<string, Command>)[code];
     if (c) { this.run(c, shift); return true; }
     if (code === "Period" || code === "Comma") { const i = SPEEDS.indexOf(this.speed) + (code === "Period" ? 1 : -1); if (SPEEDS[i] !== undefined) this.setSpeed(SPEEDS[i]!); return true; }
     return false;
@@ -339,9 +383,11 @@ export function describe(f: Farm, o: Order): string {
   if (o.kind === "sell") return "Haul corn to the elevator";
   if (o.kind === "hitch") { const p = f.tools.find((q) => q.id === o.tool); return `Hitch the ${p ? p.name.toLowerCase() : "tool"}`; }
   if (o.kind === "drop") return "Unhitch";
+  if (o.kind === "stow") return "Put the tool away";
+  if (o.kind === "home") return "Go home";
   if (o.kind === "fix") return o.parts.length === 1 ? PART_INFO[o.parts[0]!].job : `${o.parts.length} repairs`;
   if (o.kind === "paint") return "Repaint";
   const b = f.buildings.find((q) => q.id === o.building), s = b && KINDS[b.kind].service;
-  if (o.kind === "park") return o.drop ? "Store it in the shed" : "Park inside";
+  if (o.kind === "park") return "Park inside";
   return s === "fuel" ? "Refuel" : s === "wash" ? "Wash" : s === "grain" ? (b!.kind === "elevator" ? "Sell the load" : "Unload at the bins") : "Go to the shop";
 }

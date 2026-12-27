@@ -35,45 +35,6 @@ export function roofPlane(k: Kit, cx: number, cz: number, alongX: number, a: [nu
   }
 }
 
-function barn(k: Kit, rnd: () => number): void {
-  const cx = -62.5, cz = -42.5, w = 18, d = 12, h = 5.2, red = "#9a3022", white = "#f1eee4";
-  const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2;
-  // Gambrel profile, from the eave at t = 0 to the ridge at t = 0.5.
-  const profile = (t: number): number => { const u = 1 - Math.abs(t - 0.5) * 2; return u < 0.38 ? u * 6.6 : 2.5 + (u - 0.38) * 2.9; };
-  k.box(w + 0.5, 0.5, d + 0.5, "#8d877a", { at: [cx, 0.2, cz] });
-  boards(k, x0, z1, x1, z1, h, red, { y: 0.4 }); boards(k, x0, z0, x1, z0, h, red, { y: 0.4 });
-  boards(k, x1, z0, x1, z1, h, red, { y: 0.4, gable: profile }); boards(k, x0, z0, x0, z1, h, red, { y: 0.4, gable: profile });
-  const e = 0.55, ridge = h + profile(0.5) + 0.1, knee = h + 2.55, kz = d / 2 * 0.62;
-  for (const s of [1, -1]) {
-    roofPlane(k, cx, cz, w + 1.2, [s * (d / 2 + e), h - 0.45], [s * kz, knee], "#56616a", 0, rnd);
-    roofPlane(k, cx, cz, w + 1.2, [s * kz, knee], [0, ridge], "#5c6770", 0, rnd);
-  }
-  k.box(w + 1.3, 0.12, 0.5, "#7d8281", { at: [cx, ridge + 0.05, cz] }, TIN);
-  // Doors on the long side, with crossed bracing.
-  const door = (x: number, dw: number, dh: number): void => {
-    k.box(dw, dh, 0.12, "#7c2c20", { at: [x, 0.4 + dh / 2, z1 + 0.1] }, WOOD);
-    for (const s of [1, -1]) {
-      k.box(0.16, dh, 0.1, white, { at: [x + (s * (dw - 0.16)) / 2, 0.4 + dh / 2, z1 + 0.2] }, WOOD);
-      k.box(dw, 0.16, 0.1, white, { at: [x, 0.4 + dh / 2 + (s * (dh - 0.16)) / 2, z1 + 0.2] }, WOOD);
-      k.box(Math.hypot(dw, dh) - 0.3, 0.14, 0.08, white, { at: [x, 0.4 + dh / 2, z1 + 0.19], rot: [0, 0, s * Math.atan2(dh, dw)] }, WOOD);
-    }
-  };
-  door(cx - 1.35, 2.6, 3.6); door(cx + 1.35, 2.6, 3.6);
-  k.box(6.2, 0.14, 0.24, "#4a4a48", { at: [cx, 4.12, z1 + 0.22] }, STEEL);
-  for (const x of [cx - 6.4, cx + 6.4]) { k.box(1.2, 1.2, 0.1, white, { at: [x, 2.7, z1 + 0.1] }); k.box(0.95, 0.95, 0.1, "#26302f", { at: [x, 2.7, z1 + 0.13] }, { rough: 0.15 }); k.box(0.07, 1, 0.1, white, { at: [x, 2.7, z1 + 0.16] }); k.box(1, 0.07, 0.1, white, { at: [x, 2.7, z1 + 0.16] }); }
-  // Loft door and hay hood on the end facing the yard.
-  k.box(0.12, 2, 1.9, "#2b211b", { at: [x1 + 0.08, 7.4, cz] });
-  for (const s of [1, -1]) k.box(0.1, 2.2, 0.14, white, { at: [x1 + 0.14, 7.4, cz + s * 1] });
-  k.box(0.1, 0.14, 2.14, white, { at: [x1 + 0.14, 8.45, cz] });
-  for (let i = 0; i < 3; i++) k.box(0.5, 0.42, 0.8, "#c6a660", { at: [x1 - 0.1, 6.65 + (i > 1 ? 0.42 : 0), cz + (i === 2 ? 0 : i - 0.5) * 0.85] }, WOOD, 0.1);
-  for (const z of [z0, z1]) for (const x of [x0, x1]) k.box(0.2, h, 0.2, white, { at: [x, h / 2 + 0.4, z] }, WOOD);
-  // Cupola.
-  k.box(1.5, 1.3, 1.5, white, { at: [cx, ridge + 0.6, cz] }, WOOD);
-  for (let i = 0; i < 5; i++) k.box(1.1, 0.08, 1.54, "#b9b29f", { at: [cx, ridge + 0.25 + i * 0.17, cz] });
-  k.add(new THREE.ConeGeometry(1.35, 1, 4).rotateY(Math.PI / 4), "#7d8281", { at: [cx, ridge + 1.75, cz] }, TIN);
-  k.tube(0.03, 0.03, 1, "#33322f", { at: [cx, ridge + 2.6, cz] }); k.box(0.9, 0.05, 0.05, "#33322f", { at: [cx, ridge + 2.75, cz] });
-}
-
 function workshop(k: Kit, rnd: () => number): void {
   const cx = -38, z1 = -39.6, z0 = -48.4, x0 = -45.4, x1 = -30.6, h = 4.6, tin = "#dcdeda", post = "#4a5054", cz = (z0 + z1) / 2;
   k.box(15.6, 0.14, 13.4, "#a5a096", { at: [cx, 0.03, cz + 1.8] });
@@ -286,7 +247,7 @@ export class Scenery {
   constructor(ground: Ground) {
     const rnd = seeded(20), mat = propMaterial();
     const y = new Kit(11), r0 = seeded(20);
-    barn(y, r0); workshop(y, r0); grainBin(y, -21.8, -44, 3.3, 6.4); grainBin(y, -15, -44.6, 2.4, 4.6); farmhouse(y);
+    workshop(y, r0); grainBin(y, -21.8, -44, 3.3, 6.4); grainBin(y, -15, -44.6, 2.4, 4.6); farmhouse(y);
     this.group.add(y.build(mat));
 
     const p = new Kit(12);

@@ -8,25 +8,34 @@ A ground-up rebuild. The old game in the parent folder is reference only; nothin
 A 2.5D farm you run like a strategy game, on real land at true size. Fixed camera angle, real 3D machines. Pick tractors, right-click to send them, queue up jobs, and place buildings. Take the wheel when you feel like it. Services happen on their own once a tractor arrives; you wait, you don't hold a button.
 
 ## What's in it so far
-A yard and four real fields (61 acres). Two tractors, a combine, two plows, a planter and two grain wagons. A full corn year: plow, plant, watch it grow, harvest with wagons hauling, then store or sell. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
+A yard and four real fields (61 acres). Two tractors, a combine, two plows, a planter and two grain wagons. A full corn year: plow, plant, watch it grow, harvest with wagons hauling, then store or sell. Every machine and tool has a home to go back to, in the yard or in a shed or barn bay. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
 The farm saves itself. Not yet: sound, weeds and spraying, cattle, hired hands, buying machines.
 
 ## The corn year
 - The game starts April 18. Plant April 15 to June 5; April 20 to May 10 yields best.
-- **Skip ahead** (click the date) lets days go by in a few seconds. Machines must be idle.
+- **Skip ahead** (click the date) lets days go by in a few seconds. Working machines hold still, then carry on; a field job stops if its season has passed.
 - Corn ripens in about 125 days. It starts wet and dries in the field to 15%; wet corn weighs in lighter. From November the stalks go down and it loses more every day.
 - Goldie the combine holds 240 bushels, a wagon 480, the old bins 4,500. With no wagon around, the combine takes its own load in.
+- **Unloading on the go:** at about 75% full the combine calls a wagon, which drives beside it on the side that's already cut. The wagon stops about 30 m before the end of the row and waits there until the combine has turned and is well into the next one. It can only ride along on every other row, and not on the field edges, where the combine still stops to unload. The numbers are `ROLLING` in `config.ts`.
 - The elevator down the road pays the day's price, lowest from fall to spring and highest in early July.
 - There is one planter. A tractor that needs it waits, or takes it from one that's idle.
 - All the numbers are in `src/game/crop.ts` and `config.ts`.
+
+## Homes
+- Click a parked tool, a tractor or the combine and choose **New home**, then click a bay or open ground. Or click a shed or the barn and pick who lives in each bay. One owner per bay.
+- **Put away** (`H`) takes the tool to its home. **Go home** (`G`) empties the wagon, puts the tool away, then parks the machine. **Leave it here** in the right-click menu drops a tool on the spot and doesn't change its home.
+- If something is in the way, it parks close by and still remembers its home. Homes inside a shed move with the shed.
+
+## Testing tools
+Click the date (or press `J`): jump to any day or hour, season buttons, **Finish every job now**, and **Add $100,000**. Jumping changes only the date (`Farm.jump`): no wear, and corn looks as it would that day.
 
 ## Controls
 - **Left click** picks; drag a box for several. **Right click** sends them: ground, station, shed or plow. On a field it opens a menu that follows the crop: plow, plant, harvest, haul. **Shift** adds to the list; Shift + right click on a field skips the menu and drops a waypoint.
 - Clicking a **To do** card gives the job to whoever would finish it first, and never drops what a busy machine is on. Refuel, wash and repair go to the front of the list, then the machine goes back to work.
 - The **Jobs** panel lists every tractor's orders with farm time and your time at the current speed. Hover a waiting job for the × to remove it.
 - **Right-drag, WASD** slide the view; **wheel** zooms; **1-9** pick a tractor (again to go to it).
-- **P** work a field, **U** unload grain, **R** refuel, **C** wash, **T** repair, **G** park, **H** hitch or drop, **X** stop, **F** take the wheel.
-- **B** build; **R** / **Shift R** turn a building; **Esc** backs out. **Space** pauses, **M** opens the menu, **L** changes the light.
+- **P** work a field, **U** unload grain, **R** refuel, **C** wash, **T** repair, **G** go home, **H** hitch or put away, **X** stop, **F** take the wheel.
+- **B** build; **R** / **Shift R** turn a building; **Esc** backs out. **Space** pauses, **M** opens the menu, **L** changes the light, **J** opens the calendar.
 
 ## The land
 `src/game/land.ts` holds the real fields and gravel roads around a farmstead in Story County, Iowa, traced from the public aerial photo in photo pixels. To add a field, trace its outline there; plowing, routes, clicks and drawing all follow. `woods.ts` marks where the photo shows trees, so the driver goes around them. Only the farmyard itself is made up.

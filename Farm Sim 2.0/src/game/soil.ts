@@ -20,7 +20,7 @@ export interface Strip {
   by: number | null;
 }
 
-interface Plan { x0: number; z0: number; cols: number; rows: number; zone: Uint8Array; total: number; passes: number; length: number; strips: Pick<Strip, "at" | "h" | "headland" | "rank">[] }
+interface Plan { x0: number; z0: number; cols: number; rows: number; zone: Uint8Array; total: number; passes: number; length: number; edge: number; strips: Pick<Strip, "at" | "h" | "headland" | "rank">[] }
 /** Working out a field's shape takes a moment and never changes, so it's kept. */
 const plans = new Map<string, Plan>();
 
@@ -47,6 +47,8 @@ export class SoilGrid {
   /** Rows in the whole field, and their length end to end. */
   readonly passes: number;
   readonly length: number;
+  /** Share of the field that's turning ground. */
+  readonly edge: number;
 
   constructor(field: Field) {
     this.field = field;
@@ -57,7 +59,7 @@ export class SoilGrid {
     this.count = [this.total, 0, 0];
     this.strips = p.strips.map((s) => ({ ...s, done: false, by: null }));
     if (!p.passes) for (const s of this.strips) { const r = this.remaining(s); if (r) { p.passes++; p.length += r.hi - r.lo; } }
-    this.passes = p.passes; this.length = p.length;
+    this.passes = p.passes; this.length = p.length; this.edge = p.edge;
   }
 
   private static survey(field: Field): Plan {
@@ -89,7 +91,7 @@ export class SoilGrid {
         strips.push({ at: { x: mid.x - Math.sin(h) * off, z: mid.z + Math.cos(h) * off }, h, headland: true, rank: HEADLAND_STRIPS - lap });
       }
     });
-    return { x0, z0, cols, rows, zone, total, passes: 0, length: 0, strips };
+    return { x0, z0, cols, rows, zone, total, passes: 0, length: 0, edge: zone.reduce((n, v) => n + Number(v === 1), 0) / total, strips };
   }
 
   private cell(i: number, j: number): Pt { return { x: this.x0 + (i + 0.5) * CELL, z: this.z0 + (j + 0.5) * CELL }; }

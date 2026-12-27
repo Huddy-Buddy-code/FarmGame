@@ -98,6 +98,7 @@ async function start(): Promise<void> {
     if (e.code === "KeyL") hud.nextLook();
     else if (e.code === "KeyM") hud.toggleMenu();
     else if (e.code === "KeyB") hud.toggleBuild();
+    else if (e.code === "KeyJ") hud.toggleSkip();
     else ctl.key(e.code, e.shiftKey);
     hud.refresh();
   });
@@ -118,8 +119,9 @@ async function start(): Promise<void> {
     const skipping = farm.passing;
     farm.pass(real);
     if (skipping && !farm.passing) save();
-    farm.update(real * ctl.speed);
-    stage.update(real * ctl.speed, real);
+    if (ctl.rushing) ctl.rush(); else farm.update(real * ctl.speed);
+    stage.homes = ctl.homes; stage.pickedTool = ctl.tool; stage.structures.peekAll = ctl.placing?.who != null;
+    stage.update(ctl.rushing ? 0 : real * ctl.speed, real);
     hud.update(real);
 
     hover += real;

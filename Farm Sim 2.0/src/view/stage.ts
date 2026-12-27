@@ -3,13 +3,15 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { KINDS, depthInBox, outOf } from "../game/buildings";
 import type { Building } from "../game/buildings";
+import type { Pose } from "../game/config";
+import { footprint } from "../game/farm";
 import type { Farm } from "../game/farm";
 import { REACH, depthIn, fieldAt } from "../game/land";
 import type { Field, Pt } from "../game/land";
 import { season } from "../game/crop";
 import { AUGER, WAGON_REACH } from "../game/config";
 import { beside } from "../game/tractor";
-import type { Tool, Tractor } from "../game/tractor";
+import type { Tool, Tractor, Unit } from "../game/tractor";
 import { CornField, YAW } from "./corn";
 import { Country } from "./country";
 import { Effects } from "./effects";
@@ -54,6 +56,9 @@ export class Stage {
   /** What the player has picked, for drawing. */
   picked: Tractor[] = [];
   pickedField: Field | null = null;
+  pickedTool: Tool | null = null;
+  /** Machines to mark the homes of. */
+  homes: Unit[] = [];
   /** Meters of ground from the top of the window to the bottom. */
   zoom = 62;
   readonly focus = new THREE.Vector3(-30, 0, -10);
@@ -171,6 +176,9 @@ export class Stage {
 
   watch(t: Tractor, zoom?: number): void { this.follow = t; if (zoom) this.wantZoom = Math.min(this.wantZoom, zoom); }
 
+  /** Hold a see-through copy of a machine over a spot it might live. */
+  ghostUnit(m: Unit, at: Pose, ok: boolean): void { this.ghost.showUnit([...this.tractors, ...this.tools].find((q) => q.unit === m)!.root, at, footprint(m), ok); }
+
   // ---- Pointing -------------------------------------------------------------
 
   private aim(px: number, py: number): void {
@@ -253,7 +261,7 @@ export class Stage {
     if (dt > 0) this.service(real);
     this.treeShade.update(this.renderer);
     this.effects.update(farm, this.tractors, this.focus, this.zoom > 260 ? 0 : this.zoom * 1.6 + 20, dt, dt > 0 ? real : 0, this.time);
-    this.overlay.update(farm, this.picked, this.pickedField, this.zoom, real);
+    this.overlay.update(farm, this.pickedTool ? [this.pickedTool] : this.picked, this.pickedField, this.homes, this.zoom, real);
 
     const was = this.aimed.copy(this.wantFocus);
     if (this.follow) { const p = this.follow.pose; this.wantFocus.set(p.x + Math.cos(p.h) * 1.5, 0, p.z + Math.sin(p.h) * 1.5); }

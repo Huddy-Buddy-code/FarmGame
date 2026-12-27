@@ -107,3 +107,11 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 .options { width: 320px; display: grid; gap: 8px; max-height: calc(100vh - 90px); overflow: hidden auto; } .options h2 { padding: 4px 4px 0; } .options p { padding: 0 4px; font-size: 13px; color: var(--soft); }
 .pickers { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; } #ui .pickers button { display: block; padding: 8px 9px; } #ui .pickers span { display: block; margin-top: 4px; font: 12.5px/1.25 Barlow, sans-serif; color: var(--soft); } #ui .pickers .on span { color: inherit; opacity: .75; }
 #ui .options .acts button { display: block; width: auto; text-align: center; } #ui .danger { background: var(--red); color: #fff; border-color: #0000; }
+
+/* Where machines live, and jumping about for testing. */
+.live { display: flex; gap: 4px; } .live button:first-child { flex: 1; min-width: 0; text-align: left; display: grid; gap: 3px; } .live span { font: 12.5px/1.2 Barlow, sans-serif; color: var(--soft); letter-spacing: 0; }
+.bay { flex-wrap: wrap; } .bay label { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--soft); }
+select { font: 600 14px/1 var(--head); color: var(--ink); background: #293238; border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; min-width: 130px; } select:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.skip { max-height: calc(100vh - 90px); overflow: hidden auto; scrollbar-width: thin; } .skip h2:not(:first-child) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.slide { display: block; padding: 0 4px 8px; font-size: 13px; color: var(--soft); } .slide span { display: flex; justify-content: space-between; } .slide b { color: var(--ink); } .slide input { width: 100%; accent-color: var(--accent); cursor: pointer; }
+.days { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 6px; } #ui .skip :is(.days, .acts) button { display: block; width: auto; text-align: center; padding: 8px 4px; font-size: 13.5px; } .skip button:disabled { opacity: .5; cursor: default; }

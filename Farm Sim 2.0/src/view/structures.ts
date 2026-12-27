@@ -1,7 +1,8 @@
 /** The buildings you put up. Modeled facing +z, then turned to face wherever you point them. */
 import * as THREE from "three";
 import { BAY, KINDS, corners } from "../game/buildings";
-import type { Building, BuildKind, Placed } from "../game/buildings";
+import type { Box, Building, BuildKind, Placed } from "../game/buildings";
+import type { Pose } from "../game/config";
 import type { Farm } from "../game/farm";
 import type { Tractor } from "../game/tractor";
 import { Kit, propMaterial, seeded } from "./kit";
@@ -31,6 +32,41 @@ function shed(k: Kit, roof: Kit, kind: BuildKind): void {
   for (const x of [x0, x1]) k.box(0.14, 1, d - 0.1, "#3d454a", { at: [x, 0.5, 0] }, { rough: 0.6 });
   for (let i = 0; i < bays; i++) k.box(0.7, 0.08, 0.16, "#f4f8ff", { at: [(i - (bays - 1) / 2) * BAY.w, front - 0.42, z1 + 0.1] }, { rough: 0.2 });
   roofPlane(roof, 0, 0, w + 0.7, [z0 - 0.5, back - 0.02], [z1 + 0.9, front + 0.16], "#4b565d", 0, rnd);
+}
+
+/** The old barn: red boards and a gambrel roof, with three ways in. Its roof lifts off, too. */
+function barn(k: Kit, roof: Kit): void {
+  const { w, d, bays } = KINDS.barn, h = 5.2, red = "#9a3022", white = "#f1eee4", x0 = -w / 2, x1 = w / 2, z0 = -d / 2, z1 = d / 2, rnd = seeded(20), open = 2.25;
+  const doors = Array.from({ length: bays }, (_, i) => (i - (bays - 1) / 2) * BAY.w);
+  // Gambrel profile, from the eave at t = 0 to the ridge at t = 0.5.
+  const profile = (t: number): number => { const u = 1 - Math.abs(t - 0.5) * 2; return u < 0.38 ? u * 6.6 : 2.5 + (u - 0.38) * 2.9; };
+  k.box(w + 0.3, 0.1, d + 0.3, "#8d877a", { at: [0, 0.02, 0] }, { rough: 0.9 }).box(w - 0.5, 0.02, d - 0.5, "#7f7462", { at: [0, 0.085, 0] }, { rough: 0.95 });
+  boards(k, x0, z0, x1, z0, h, red);
+  boards(k, x0, z1, x1, z1, h, red, { skip: (t) => doors.some((x) => Math.abs(x0 + t * w - x) < open) });
+  // The tops of the gables come away with the roof, so you can see in.
+  for (const x of [x0, x1]) { boards(k, x, z0, x, z1, h, red); boards(roof, x, z0, x, z1, h, red, { y: h - 0.02, gable: profile }); }
+  for (const x of doors) {
+    for (const s of [1, -1]) k.box(0.2, 4.3, 0.2, white, { at: [x + s * open, 2.15, z1 + 0.06] }, WOOD);
+    k.box(open * 2 + 0.2, 0.22, 0.2, white, { at: [x, 4.25, z1 + 0.06] }, WOOD);
+    k.box(0.6, 0.08, 0.16, "#f4e6c0", { at: [x, 4.6, z1 + 0.2] }, { rough: 0.2 });
+  }
+  // Posts between the bays, and hay along the back.
+  for (let i = 1; i < bays; i++) for (const z of [z0 + 0.4, -1, 3.4]) k.box(0.22, h, 0.22, "#6b5138", { at: [(i - bays / 2) * BAY.w, h / 2, z] }, WOOD, 0.1);
+  for (const [i, x] of doors.entries()) for (let j = 0; j < 2 + (i % 2); j++) k.box(1.05, 0.46, 0.5, "#c6a660", { at: [x - 1.5 + j * 1.12, 0.32, z0 + 0.45] }, WOOD, 0.12);
+  for (const z of [z0, z1]) for (const x of [x0, x1]) k.box(0.2, h, 0.2, white, { at: [x, h / 2, z] }, WOOD);
+  const e = 0.55, ridge = h + profile(0.5) + 0.1, knee = h + 2.55, kz = (d / 2) * 0.62;
+  for (const s of [1, -1]) {
+    roofPlane(roof, 0, 0, w + 1.2, [s * (d / 2 + e), h - 0.45], [s * kz, knee], "#56616a", 0, rnd);
+    roofPlane(roof, 0, 0, w + 1.2, [s * kz, knee], [0, ridge], "#5c6770", 0, rnd);
+  }
+  roof.box(w + 1.3, 0.12, 0.5, "#7d8281", { at: [0, ridge + 0.05, 0] }, TIN);
+  // Loft door on the end facing the yard, and a cupola.
+  roof.box(0.12, 2, 1.9, "#2b211b", { at: [x1 + 0.08, 7.2, 0] }).box(0.1, 0.14, 2.14, white, { at: [x1 + 0.14, 8.25, 0] });
+  for (const s of [1, -1]) roof.box(0.1, 2.2, 0.14, white, { at: [x1 + 0.14, 7.2, s] });
+  roof.box(1.5, 1.3, 1.5, white, { at: [0, ridge + 0.6, 0] }, WOOD);
+  for (let i = 0; i < 5; i++) roof.box(1.1, 0.08, 1.54, "#b9b29f", { at: [0, ridge + 0.25 + i * 0.17, 0] });
+  roof.add(new THREE.ConeGeometry(1.35, 1, 4).rotateY(Math.PI / 4), "#7d8281", { at: [0, ridge + 1.75, 0] }, TIN);
+  roof.tube(0.03, 0.03, 1, "#33322f", { at: [0, ridge + 2.6, 0] }); roof.box(0.9, 0.05, 0.05, "#33322f", { at: [0, ridge + 2.75, 0] });
 }
 
 function fuelTank(k: Kit): void {
@@ -97,7 +133,7 @@ function model(kind: BuildKind): { body: THREE.Mesh; roof: THREE.Mesh | null } {
   let m = kits.get(kind);
   if (!m) {
     const k = new Kit(50), roof = new Kit(51), bays = KINDS[kind].bays;
-    if (bays) shed(k, roof, kind);
+    if (kind === "barn") barn(k, roof); else if (bays) shed(k, roof, kind);
     if (kind === "fuel") fuelTank(k);
     if (kind === "wash") washPad(k);
     if (kind === "bin") { grainBin(k, 0, 0, 3.2, 5.8); handling(k, "bin", 0, [0, 8, 0], [0, 5.9, 3]); }
@@ -147,6 +183,8 @@ export class Structures {
   private built = -1;
   /** A shed to lift the roof off, to see inside. */
   peek: Building | null = null;
+  /** Lift them all. */
+  peekAll = false;
 
   get pickers(): THREE.Mesh[] { return [...this.all.values()].map((s) => { s.picker.userData.building = s.b; return s.picker; }); }
 
@@ -166,7 +204,7 @@ export class Structures {
       s.age += real;
       const t = Math.min(1, s.age / 0.7), up = 1 - (1 - t) ** 3 * Math.cos(t * 5);
       s.root.scale.y = Math.max(0.01, up);
-      if (s.roof) s.roof.visible = s.b !== this.peek && !open.has(s.b);
+      if (s.roof) s.roof.visible = !this.peekAll && s.b !== this.peek && !open.has(s.b);
       if (s.hose) s.hose.visible = farm.tractors.some((q) => q.at === s.b && q.work?.kind === "fuel");
     }
   }
@@ -180,10 +218,14 @@ export class Ghost {
   private readonly inner = new THREE.Group();
   private kind: BuildKind | null = null;
 
-  constructor() { this.group.add(this.inner, this.pad); this.pad.renderOrder = 3; this.group.visible = false; }
+  private readonly body = new THREE.Group();
+  private unit: THREE.Object3D | null = null;
+
+  constructor() { this.group.add(this.inner, this.body, this.pad); this.pad.renderOrder = 3; this.group.visible = false; }
 
   show(p: Placed | null, ok: boolean): void {
-    this.group.visible = p !== null;
+    this.group.visible = this.inner.visible = p !== null;
+    this.body.visible = false;
     if (!p) return;
     if (this.kind !== p.kind) {
       this.kind = p.kind;
@@ -195,9 +237,29 @@ export class Ghost {
     }
     this.inner.position.set(p.x, 0.05, p.z);
     this.inner.rotation.y = -p.h;
-    const color = ok ? "#7fd06a" : "#ff5a3c", k = KINDS[p.kind], c = corners(p, k.area), front = [corners(p, [k.area[2], -1.6, k.area[2] + 3, 1.6])].map((q) => [q[0]!, { x: (q[1]!.x + q[2]!.x) / 2, z: (q[1]!.z + q[2]!.z) / 2 }, q[3]!])[0]!;
+    this.lay(p, KINDS[p.kind].area, ok);
+  }
+
+  /** The same for a machine: a glass copy of `model`, which it's drawn with now. */
+  showUnit(model: THREE.Object3D, at: Pose, box: Box, ok: boolean): void {
+    this.group.visible = this.body.visible = true;
+    this.inner.visible = false;
+    if (this.unit !== model) {
+      this.unit = model;
+      this.body.clear();
+      model.updateMatrixWorld(true);
+      const back = new THREE.Matrix4().makeRotationY(model.rotation.y).setPosition(model.position).invert();
+      model.traverseVisible((o) => { if (!(o instanceof THREE.Mesh)) return; const m = new THREE.Mesh(o.geometry as THREE.BufferGeometry, this.glass); m.matrixAutoUpdate = false; m.matrix.multiplyMatrices(back, o.matrixWorld); this.body.add(m); });
+    }
+    this.body.position.set(at.x, 0.05, at.z);
+    this.body.rotation.y = -at.h;
+    this.lay(at, box, ok);
+  }
+
+  /** The ground it needs, with an arrow out of the front, and the color that says whether it fits. */
+  private lay(p: Pose, box: Box, ok: boolean): void {
+    const color = ok ? "#7fd06a" : "#ff5a3c", c = corners(p, box), front = [corners(p, [box[2], -1.6, box[2] + 3, 1.6])].map((q) => [q[0]!, { x: (q[1]!.x + q[2]!.x) / 2, z: (q[1]!.z + q[2]!.z) / 2 }, q[3]!])[0]!;
     this.glass.color.set(color); this.pad.material.color.set(color);
-    // The ground it needs, with an arrow out of the front.
     this.pad.geometry.setAttribute("position", new THREE.Float32BufferAttribute([c[0], c[1], c[2], c[0], c[2], c[3], front[0], front[1], front[2]].flatMap((q) => [q!.x, 0.3, q!.z]), 3));
     this.pad.geometry.computeBoundingSphere();
   }

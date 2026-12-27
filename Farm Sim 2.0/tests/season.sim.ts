@@ -95,21 +95,39 @@ describe("a season", () => {
     expect(f.money - before).toBeCloseTo(stored * price(f.day), -1);
   });
 
-  it("days can only be skipped when nobody's working, and winter takes standing corn", () => {
+  it("days can be skipped any time, whoever's working carries on, and winter takes standing corn", () => {
     const { f, a } = farm();
     plantNow(f, "front", dayOf(5, 1));
     a.give({ kind: "move", x: 60, z: -150 });
-    expect(f.skip(1)).toBe(false);
-    runUntil(f, idle(a), 200);
-    const day = f.day;
+    run(f, 5);
+    const day = f.day, where = { ...a.pose };
     expect(f.skip(1)).toBe(true);
+    expect(f.skip(1)).toBe(false); // one skip at a time
     runReal(f, 3);
+    expect(a.pose).toEqual(where);
+    runUntil(f, idle(a), 200);
+    expect(gap(a.pose, { x: 60, z: -150 })).toBeLessThan(1);
     expect(f.day).toBe(day + 1);
     expect(f.minutes).toBeCloseTo(450, 0);
     skipTo(f, dayOf(4, 10));
     expect(f.year).toBe(2);
     expect(f.soil("front").share(2)).toBe(0);
     expect(f.whyNot("plant", f.soil("front"))).toContain("Plow");
+  });
+
+  it("a field job stops when its season is skipped past, and jumping about the year changes nothing else", () => {
+    const { f, a } = farm(), s = f.soil("middle");
+    a.give({ kind: "plow", field: "middle" });
+    runUntil(f, () => s.share(1) > 0.05, 3000);
+    f.jump(dayOf(1, 20));
+    runUntil(f, idle(a), 1200);
+    expect(a.busy).toBe(false);
+    expect(s.share(1)).toBeLessThan(0.2);
+    plantNow(f, "front", dayOf(5, 1));
+    const seen = [dayOf(7, 10), dayOf(10, 20), dayOf(6, 1), dayOf(7, 10)].map((d) => { f.jump(d, 720); return f.soil("front").corn(f.day)!.height; });
+    expect(seen[0]).toBe(seen[3]);
+    expect(seen[2]).toBeLessThan(seen[0]!);
+    expect(f.minutes).toBe(720);
   });
 
   it("a wagon follows its tractor round corners without jackknifing", () => {

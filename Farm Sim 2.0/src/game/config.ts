@@ -54,6 +54,13 @@ export const WAGON_REACH = WAGON.pin + WAGON.tongue;
 /** Where the combine's auger lets grain fall: ahead of its axle, and off its left side. */
 export const AUGER = { ahead: -0.9, side: 4.6 };
 
+/**
+ * Unloading while the combine keeps picking. It calls once its tank will be
+ * this full by the end of the row, and the wagon keeps this many meters clear
+ * of each end, so there's always room to turn.
+ */
+export const ROLLING = { call: 0.75, start: 25, end: 30 };
+
 export const SPEEDS = [0, 1, 5, 20, 60];
 
 /** Sized and geared like a 130-horsepower row-crop tractor. */
@@ -125,7 +132,6 @@ export const WEATHERING = 0.004;
 
 /** Old farm buildings that stay put. Drivers route around these and you can't drive through them. */
 export const OBSTACLES: Rect[] = [
-  { x0: -72, z0: -49, x1: -53, z1: -36 }, // barn
   { x0: -45.5, z0: -48.5, x1: -30.5, z1: -39.5 }, // workshop
   { x0: -25.5, z0: -50, x1: -12, z1: -38 }, // grain bins
   { x0: -73, z0: 16, x1: -60, z1: 28 }, // farmhouse

@@ -7,7 +7,7 @@ import { AUGER, TOOLS, WAGON_REACH } from "./config";
 import type { Pose } from "./config";
 import type { Pt } from "./land";
 
-export type BuildKind = "leanto" | "shed" | "longshed" | "fuel" | "wash" | "shop" | "bin" | "bins" | "elevator";
+export type BuildKind = "leanto" | "shed" | "longshed" | "barn" | "fuel" | "wash" | "shop" | "bin" | "bins" | "elevator";
 export type Service = "fuel" | "wash" | "shop" | "grain";
 /** A box in a building's own frame: [f0, s0, f1, s1]. */
 export type Box = [number, number, number, number];
@@ -40,6 +40,7 @@ export const KINDS: Record<BuildKind, KindInfo> = {
   leanto: shed("Lean-to", "Room for one machine out of the weather.", 2400, 1),
   shed: shed("Machine shed", "Two bays, open front.", 4300, 2),
   longshed: shed("Long shed", "Four bays for a growing fleet.", 7800, 4),
+  barn: { ...shed("Old barn", "", 0, 3), height: 9, w: 18, d: 12, area: [-6, -9, 13, 9], solid: [[-6, -9, 6, 9]], walls: [[-6, -9, -5.6, 9], [-6, -9, 6, -8.7], [-6, 8.7, 6, 9]] },
   fuel: { name: "Fuel tank", blurb: "Put one near far fields to save the drive.", price: 1900, height: 4, w: 6, d: 3.4, bays: 0, area: [-1.8, -5, 7.8, 5], solid: [[-1.5, -2.6, 1.7, 2.6]], walls: [[-1.5, -2.6, 1.7, 2.6]], service: "fuel", spot: { f: 5.7, s: -0.5, h: -Math.PI / 2 } },
   wash: { name: "Wash pad", blurb: "Mud holds rust. This gets it off.", price: 1600, height: 2.5, w: 12, d: 9.5, bays: 0, area: [-1.6, -6.4, 9.2, 6.4], solid: [[-1.1, -2.7, 1.1, 2.7]], walls: [[-1.1, -2.7, 1.1, 2.7]], service: "wash", spot: { f: 5.6, s: 0, h: -Math.PI / 2 } },
   shop: { name: "Workshop", blurb: "", price: 0, height: 6, w: 15, d: 9, bays: 0, area: [-4.5, -7.5, 12, 7.5], solid: [], walls: [], service: "shop", spot: { f: 10.6, s: 1.5, h: -Math.PI / 2 } },
@@ -78,13 +79,17 @@ export function spotOf(b: Building, combine = false): Pose {
   return { x: at.x + Math.cos(at.h) * along - Math.sin(at.h) * off, z: at.z + Math.sin(at.h) * along + Math.cos(at.h) * off, h: at.h };
 }
 
-/** Where a machine stands in a bay: nose to the front, tail (and plow) clear of the back wall. */
-export function bayPose(b: Building, bay: number): Pose {
+/** Where a machine stands in a bay: nose to the front, tail (and plow) clear of the back wall. A wagon stands on its own axle. */
+export function bayPose(b: Building, bay: number, wagon = false): Pose {
   const k = KINDS[b.kind];
-  return { ...outOf(b, -k.d / 2 + TOOLS.plow.tail + 0.8, (bay - (k.bays - 1) / 2) * BAY.w), h: b.h };
+  return { ...outOf(b, -k.d / 2 + (wagon ? 2.8 : TOOLS.plow.tail) + 0.8, (bay - (k.bays - 1) / 2) * BAY.w), h: b.h };
 }
+/** The bay a spot under the roof is in. */
+export const bayAt = (b: Building, p: Pt): number => { const n = KINDS[b.kind].bays; return Math.min(n - 1, Math.max(0, Math.floor(into(b, p.x, p.z).s / BAY.w + n / 2))); };
 /** How far a machine in a bay drives forward before it can turn. */
 export const BAY_EXIT = BAY.d + 0.6;
+/** The same, from any spot in any shed. */
+export const wayOut = (b: Building, p: Pt): number => KINDS[b.kind].d / 2 + 6.4 - into(b, p.x, p.z).f;
 
 /** Do two boxes, each in its own frame, overlap? */
 export function overlap(a: Pose, boxA: Box, b: Pose, boxB: Box): boolean {

@@ -2,8 +2,8 @@
  * The interface. Builds its panels once, then refreshes the numbers. Every
  * button does what a click on the land or a key would, through Controls.
  */
-import { FOR_SALE, KINDS } from "../game/buildings";
-import type { BuildKind } from "../game/buildings";
+import { FOR_SALE, KINDS, bayAt, bayPose } from "../game/buildings";
+import type { Building, BuildKind } from "../game/buildings";
 import { OPS, PART_IDS, PART_INFO, PRICES, SPEEDS, TOOLS } from "../game/config";
 import type { PartId } from "../game/config";
 import { CORN, dateText, dayOf, price, seasonName } from "../game/crop";
@@ -11,8 +11,8 @@ import { REFUND } from "../game/farm";
 import type { Farm, Tone } from "../game/farm";
 import { forecast } from "../game/forecast";
 import type { SoilGrid } from "../game/soil";
-import { isFieldwork } from "../game/tractor";
-import type { Order, Tractor } from "../game/tractor";
+import { Tractor, isFieldwork } from "../game/tractor";
+import type { Order, Tool, Unit } from "../game/tractor";
 import { LOOKS } from "../view/looks";
 import type { LookId } from "../view/looks";
 import type { Stage, Target } from "../view/stage";
@@ -25,6 +25,13 @@ const PAINTS: [string, string][] = [["#2f6f9f", "Marlow blue"], ["#a8321f", "Bar
 const money = (v: number): string => `$${Math.floor(v).toLocaleString("en-US")}`;
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const num = (v: number): string => Math.floor(v).toLocaleString("en-US");
+
+/** How buttons refer to a machine or a tool. */
+const tag = (m: Unit): string => `${m instanceof Tractor ? "t" : "p"}${m.id}`;
+/** Handy days for looking at the seasons. */
+const SEASONS: [string, number][] = [["Early spring", dayOf(4, 5)], ["Late spring", dayOf(5, 20)], ["Midsummer", dayOf(7, 10)], ["Late summer", dayOf(9, 1)], ["Fall color", dayOf(10, 12)], ["Late fall", dayOf(11, 20)], ["Winter", dayOf(1, 20)]];
+const TEST_MONEY = 100_000;
+const hourText = (m: number): string => { const h = Math.floor(m / 60); return `${h % 12 || 12}:${String(Math.floor(m) % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
 
 /** A small front view of each building, for the menu. */
 const sketch = (k: BuildKind): string => {
@@ -63,7 +70,7 @@ export class Hud {
       <div class="badges" data-r="badges">${farm.tractors.map((t, i) => `<button class="badge" data-pick="${i}"><b>${t.id}</b><span></span><i><u></u></i></button>`).join("")}</div>
       <header class="panel bar">
         <div class="brand">Farm Sim <b>2.0</b></div>
-        <button class="when" data-act="skip" data-r="skipBtn" title="Skip ahead"><span data-r="date"></span><b data-r="clock"></b></button>
+        <button class="when" data-act="skip" data-r="skipBtn" title="Skip ahead or jump to any day (J)"><span data-r="date"></span><b data-r="clock"></b></button>
         <div class="speeds" role="group" aria-label="Game speed">${SPEEDS.map((s) => `<button data-speed="${s}" title="${s ? `${s} times real speed` : "Pause (Space)"}">${s ? `${s}×` : "❚❚"}</button>`).join("")}</div>
         <div class="cash" data-r="cash"></div>
         <button data-act="build" data-r="buildBtn" title="Build (B)">Build</button>
@@ -108,6 +115,20 @@ export class Hud {
 
     ctl.say = (text, tone) => this.toast(text, tone);
     root.addEventListener("click", (e) => this.click(e));
+    // Sliders for the day and hour, and lists for who lives in which bay.
+    root.addEventListener("input", (e) => {
+      const n = e.target as HTMLInputElement, day = n.dataset.jump ? Number(n.value) : farm.day, at = n.dataset.hour ? Number(n.value) : farm.minutes;
+      if (!n.dataset.jump && !n.dataset.hour) return;
+      farm.jump(day, at);
+      n.previousElementSibling!.lastElementChild!.textContent = n.dataset.jump ? dateText(day) : hourText(at);
+      this.set("date", `${dateText(farm.day)}, year ${farm.year}`);
+    });
+    root.addEventListener("change", (e) => {
+      const n = e.target as HTMLSelectElement, b = farm.buildings.find((q) => q.id === Number(n.dataset.id));
+      if (n.dataset.bay && b) this.assign(b, Number(n.dataset.bay), n.value);
+      n.blur();
+      this.refresh();
+    });
     root.addEventListener("pointerdown", () => { this.pressed = true; });
     for (const n of ["pointerup", "pointercancel", "blur"]) window.addEventListener(n, () => { this.pressed = false; });
     const name = this.el.name as HTMLInputElement;
@@ -207,6 +228,8 @@ export class Hud {
     if (d.fix) c.order({ kind: "fix", parts: [d.fix as PartId] }, later);
     if (d.paint) c.order({ kind: "paint", color: d.paint }, later);
     if (d.field) c.start(f.soil(d.field));
+    if (d.day) { f.jump(Number(d.day)); this.toast(`${dateText(f.day)}.`); }
+    const who = f.units.find((m) => tag(m) === d.who);
     if (d.skip) this.skipAhead(Number(d.skip));
     const unit = f.tractors.find((t) => t.id === Number(d.unit));
     if (d.forget && unit) unit.forget(Number(d.forget));
@@ -217,13 +240,19 @@ export class Hud {
       case "fresh": if (this.sure) this.startOver(); else { this.sure = true; this.showSaved(); } break;
       case "log": case "paint": this.open = this.open === d.act ? null : d.act; break;
       case "skip": this.toggleSkip(); break;
+      case "money": f.money += TEST_MONEY; this.toast(`${money(TEST_MONEY)} added.`, "good"); break;
+      case "rush": c.rushing = !c.rushing; break;
+      case "home": if (who) c.startHoming(who); break;
+      case "see": if (who) this.stage.goTo(who.home.x, who.home.z, Math.min(this.stage.zoom, 45)); break;
+      case "fetch": if (who && !(who instanceof Tractor)) c.fetchHome(who); break;
+      case "bays": { const b = f.buildings.find((q) => this.spare(q) > 0); if (b) { c.pick([]); c.building = b; c.show(); this.stage.goTo(b.x, b.z, Math.min(this.stage.zoom, 55)); } break; }
       case "sell": { const job: Order = { kind: "sell", from: Number(d.id) }, t = c.whoFor((q) => !q.combine, job)!; c.pick([t]); if (t.busy) this.toast(`Added to ${t.name}'s list.`); t.give(job, true); c.wake(); break; }
       case "left": c.turn(-1); break;
       case "right": c.turn(1); break;
       case "cancel": c.cancel(); break;
       case "move": if (building) c.startPlacing(building.kind, building); break;
       case "remove": if (building && f.remove(building)) this.toast(`Taken down. ${money(KINDS[building.kind].price * REFUND)} back.`); break;
-      case "park": case "store": if (unit && building) { c.wake(); unit.give({ kind: "park", building: building.id, drop: d.act === "store" }, later); } break;
+      case "park": if (unit && building) { c.wake(); unit.give({ kind: "park", building: building.id }, later); } break;
       case "todoFuel": case "todoWash": case "todoFix": if (unit) { c.pick([unit]); c.run(d.act === "todoFuel" ? "fuel" : d.act === "todoWash" ? "wash" : "repair", later); } break;
     }
     b.blur();
@@ -236,6 +265,22 @@ export class Hud {
     this.toggleSkip(false);
     if (!f.skip(days)) return;
     if (corn && days > 14 && !f.soils.some((s) => s.at(this.stage.focus.x, this.stage.focus.z) === 2)) { const { poly, center } = corn.field, p = poly.reduce((a, b) => b.z - b.x > a.z - a.x ? b : a); this.stage.goTo(p.x + (center.x - p.x) * 0.25, p.z + (center.z - p.z) * 0.25, 48); }
+  }
+
+  /** Bays nobody lives in. */
+  private spare(b: Building): number { let n = 0; for (let i = 0; i < KINDS[b.kind].bays; i++) if (!this.farm.bayOwner(b, i)) n++; return n; }
+
+  /** Give a bay to a machine. Whoever had it moves to where that machine was. */
+  private assign(b: Building, bay: number, key: string): void {
+    const f = this.farm, was = f.bayOwner(b, bay), m = f.units.find((q) => tag(q) === key);
+    if (was === m) return;
+    // Out of the shed: just in front of it if there's room, or the nearest clear ground.
+    if (!m) { if (was) this.ctl.startHoming(was); return; }
+    const old = { ...m.home }, shed = f.shedAt(old), wagon = (q: Unit): boolean => !(q instanceof Tractor) && q.kind === "wagon";
+    if (was) was.home = shed ? bayPose(shed, bayAt(shed, old), wagon(was)) : old;
+    m.home = bayPose(b, bay, wagon(m));
+    if (was && f.whyNotHome(was, was.home)) { this.ctl.startHoming(was); this.toast(`Now find ${was.name} a new home.`); return; }
+    this.toast(`${m.name} lives in ${KINDS[b.kind].name.toLowerCase()} bay ${bay + 1} now.${was ? ` ${was.name} took its old spot.` : ""}`, "good");
   }
 
   /** A few words on the state of a field. */
@@ -265,7 +310,8 @@ export class Hud {
       if (e.lastElementChild!.textContent !== text) e.lastElementChild!.textContent = text;
     });
     const go = this.el.passing!, now = f.passing;
-    go.hidden = !now;
+    go.hidden = !now && !this.ctl.rushing;
+    if (this.ctl.rushing) { go.children[0]!.textContent = hourText(f.minutes); go.children[1]!.textContent = "Finishing every job. Press Esc to stop."; }
     if (now) { go.children[0]!.textContent = dateText(f.day); go.children[1]!.textContent = `${seasonName(f.day)}, year ${f.year}`; }
     if (f.driver) {
       const v = Math.abs(f.driver.speed), a = -78 + (v / f.driver.spec.roadSpeed) * 140;
@@ -290,7 +336,7 @@ export class Hud {
     for (const b of document.querySelectorAll<HTMLElement>("[data-speed]")) b.classList.toggle("on", Number(b.dataset.speed) === c.speed);
     for (const b of this.el.build!.querySelectorAll<HTMLButtonElement>("[data-build]")) { b.classList.toggle("on", c.placing?.kind === b.dataset.build); b.classList.toggle("dear", f.money < KINDS[b.dataset.build as BuildKind].price); }
 
-    this.el.card!.hidden = !c.picked.length && !c.building && !c.field;
+    this.el.card!.hidden = !c.picked.length && !c.building && !c.field && !c.tool;
     this.el.solo!.hidden = !one;
     for (const k of ["log", "paint"] as const) { const shown = one !== null && this.open === k; this.el[`${k}Fold`]!.hidden = !one; this.el[`${k}Fold`]!.setAttribute("aria-expanded", String(shown)); this.el[k]!.hidden = !shown; }
     if (one) {
@@ -300,7 +346,7 @@ export class Hud {
       if (this.open === "log") this.set("log", [...one.log].reverse().map((l) => `<li><b>${l.year < 0 ? `${-l.year} years back` : l.year === 0 ? "Last spring" : `Year ${l.year}, ${dateText(l.day)}`}</b> ${esc(l.text)} <i>${num(l.hours)} h</i></li>`).join(""));
       if (this.open === "paint") this.set("paint", `<div class="paints">${PAINTS.map(([p, n]) => `<button data-paint="${p}" style="--c:${p}" title="${n}" aria-label="${n}"${f.money < PRICES.paint ? " disabled" : ""}${one.paint === p ? ' class="on"' : ""}></button>`).join("")}</div><p class="model">${money(PRICES.paint)}, done in the shop. Takes the rust off too.</p>`);
     }
-    this.set("any", one ? this.unitCard(one) : c.picked.length ? this.groupCard() : c.building ? this.buildingCard() : c.field ? this.fieldCard() : "");
+    this.set("any", one ? this.unitCard(one) : c.picked.length ? this.groupCard() : c.tool ? this.toolCard(c.tool) : c.building ? this.buildingCard() : c.field ? this.fieldCard() : "");
     // Hold still while the mouse is on the jobs below, so they don't jump out from under a click.
     if (!this.el.jobs!.matches(":hover")) this.set("todo", this.todo());
     // Twice a second is plenty for the times, unless the orders or speed just changed.
@@ -311,7 +357,7 @@ export class Hud {
     if (f.driver) this.set("keys", this.keys(f.driver));
     const p = c.placing;
     this.el.placing!.hidden = !p;
-    if (p) this.set("placing", `<div class="keys"><span><b>${KINDS[p.kind].name}</b>${p.moving ? "" : money(KINDS[p.kind].price)}</span><span class="${p.why ? "no" : ""}">${p.why ?? "Click to place it. The arrow is the front."}</span></div><div class="acts"><button data-act="left" title="Turn left (Shift R)">⟲</button><button data-act="right" title="Turn right (R)">⟳</button><button data-act="cancel">Cancel</button></div>`);
+    if (p) this.set("placing", `<div class="keys"><span><b>${p.who ? `A home for ${esc(p.who.name)}` : KINDS[p.kind].name}</b>${p.who || p.moving ? "" : money(KINDS[p.kind].price)}</span><span class="${p.why ? "no" : ""}">${p.why ?? (p.who ? (f.shedAt(p.at) ? "Click to give it this bay." : "Click a bay or open ground. The arrow is the front.") : "Click to place it. The arrow is the front.")}</span></div><div class="acts"><button data-act="left" title="Turn left (Shift R)">⟲</button><button data-act="right" title="Turn right (R)">⟳</button><button data-act="cancel">Cancel</button></div>`);
   }
 
   // ---- Cards ------------------------------------------------------------------
@@ -332,7 +378,7 @@ export class Hud {
 
   private commands(all: Tractor[]): string {
     const b = (cmd: Command, text: string, key: string, on = false): string => `<button data-cmd="${cmd}" title="${text} (${key}). Hold Shift to add it to the list."${on ? ' class="on"' : ""}><kbd>${key}</kbd>${text}</button>`;
-    const one = all[0]!, load = all.some((t) => (t.tool?.grain ?? 0) > 0.5), out = [b("field", all.some((t) => t.combine) ? "Harvest" : "Field work", "P", this.ctl.choosing), b("fuel", "Refuel", "R"), b("wash", "Wash", "C"), b("repair", "Repair", "T"), b("park", "Park", "G"), load || one.combine ? b("unload", "Unload", "U") : one.towing ? b("drop", "Unhitch", "H") : b("hitch", "Hitch", "H"), b("drive", one.driving ? "Hand back" : "Drive", "F"), b("stop", "Stop", "X")];
+    const one = all[0]!, load = all.some((t) => (t.tool?.grain ?? 0) > 0.5), out = [b("field", all.some((t) => t.combine) ? "Harvest" : "Field work", "P", this.ctl.choosing), b("fuel", "Refuel", "R"), b("wash", "Wash", "C"), b("repair", "Repair", "T"), b("home", "Go home", "G"), load || one.combine ? b("unload", "Unload", "U") : one.towing ? b("stow", "Put away", "H") : b("hitch", "Hitch", "H"), b("drive", one.driving ? "Hand back" : "Drive", "F"), b("stop", "Stop", "X")];
     return `<div class="cmds">${out.join("")}</div>`;
   }
 
@@ -343,7 +389,22 @@ export class Hud {
     out.push(this.gauge("Fuel", t.fuel / t.spec.tankGal, `${t.fuel.toFixed(0)} gal`, 0.15), this.gauge("Clean", clean, clean > 0.95 ? "Spotless" : clean > 0.6 ? "Dusty" : clean > 0.3 ? "Muddy" : "Caked"));
     if (t.tool?.room) out.push(this.gauge(t.combine ? "Tank" : "Wagon", t.tool.grain / t.tool.room, `${num(t.tool.grain)} bu`, 0));
     out.push(`<div class="parts">${PART_IDS.map((p) => { const v = t.condition(p), i = PART_INFO[p]; return v === null ? "" : `<div title="${i.effect}">${this.gauge(i.name, v, `${Math.round(v * 100)}%`, 0.25, v < 0.5 ? `<button class="fix" data-fix="${p}" title="${i.job}">Fix ${money(i.price)}</button>` : "")}</div>`; }).join("")}</div>`);
-    out.push(this.commands([t]));
+    out.push(this.commands([t]), this.homeRow(t), t.towing ? this.homeRow(t.towing) : "");
+    return out.join("");
+  }
+
+  /** Where a machine lives, and a way to change it. */
+  private homeRow(m: Unit): string {
+    return `<div class="live"><button class="quiet" data-act="see" data-who="${tag(m)}" title="Look at its spot"><b>${m instanceof Tractor ? "Home" : esc(m.name)}</b><span>${this.farm.homeName(m)}</span></button><button class="quiet" data-act="home" data-who="${tag(m)}">New home</button></div>`;
+  }
+
+  /** A tool standing on its own. */
+  private toolCard(p: Tool): string {
+    const f = this.farm, home = f.atHome(p), out = [`<h1>${esc(p.name)}</h1><p class="status">${home ? "In its place" : "Not in its place"}${f.shedAt(p.pose) ? ", under cover" : ""}</p>`];
+    if (p.room) out.push(this.gauge("Corn", p.grain / p.room, `${num(p.grain)} bu`, 0));
+    if (p.kind === "plow") out.push(this.gauge("Shares", p.shares, `${Math.round(p.shares * 100)}%`));
+    out.push(this.homeRow(p), `<p class="model">Tractors bring it back here when they put it away. ${this.ctl.farm.shedAt(p.home) ? "" : "Paint fades out in the weather."}</p>`);
+    if (!home) out.push(`<button class="main" data-act="fetch" data-who="${tag(p)}">Take it home</button>`);
     return out.join("");
   }
 
@@ -355,10 +416,12 @@ export class Hud {
   private buildingCard(): string {
     const f = this.farm, b = this.ctl.building!, k = KINDS[b.kind], out = [`<h1>${k.name}</h1>`];
     if (k.bays) {
-      out.push(`<ul class="rows">${Array.from({ length: k.bays }, (_, i) => { const { tractor, tool } = f.inBay(b, i), who = [tractor && esc(tractor.name), tool?.name].filter(Boolean).join(" and "); return `<li class="bay${who ? "" : " empty"}"><b>Bay ${i + 1}</b><span>${who || "Empty"}</span></li>`; }).join("")}</ul>`);
+      out.push(`<ul class="rows">${Array.from({ length: k.bays }, (_, i) => { const { tractor, tool } = f.inBay(b, i), who = [tractor && esc(tractor.name), tool?.name].filter(Boolean).join(" and "), owner = f.bayOwner(b, i);
+        return `<li class="bay${who ? "" : " empty"}"><b>Bay ${i + 1}</b><span>${who ? `${who} inside` : "Empty now"}</span><label>Home of <select data-bay="${i}" data-id="${b.id}"><option value="">nobody</option>${f.units.map((m) => `<option value="${tag(m)}"${m === owner ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label></li>`;
+      }).join("")}</ul>`);
       const free = f.tractors.filter((t) => f.shedAt(t.pose) !== b && f.freeBay(b, t) !== null);
-      if (free.length) out.push(`<div class="acts">${free.map((t) => `<button data-act="park" data-id="${b.id}" data-unit="${t.id}">Park ${esc(t.name)}</button>${t.towing && t.towing.kind !== "wagon" ? `<button data-act="store" data-id="${b.id}" data-unit="${t.id}">Store ${esc(t.name)}'s ${TOOLS[t.towing.kind].name}</button>` : ""}`).join("")}</div>`);
-      out.push('<p class="model">Paint doesn\'t fade under a roof.</p>');
+      if (free.length) out.push(`<div class="acts">${free.map((t) => `<button data-act="park" data-id="${b.id}" data-unit="${t.id}">Park ${esc(t.name)} here</button>`).join("")}</div>`);
+      out.push('<p class="model">Pick who lives in each bay. They come back to it when they go home. Paint doesn\'t fade under a roof.</p>');
     } else if (k.service === "grain") {
       const now = price(f.day), have = b.grain ?? 0, up = `Corn is $${now.toFixed(2)} a bushel today. It usually peaks in early July, near $${price(CORN.peakDay).toFixed(2)}.`;
       if (b.kind === "elevator") out.push(`<p class="status">$${now.toFixed(2)} a bushel</p><p class="model">Pays when you dump. The price is lowest from fall to spring and peaks in early July, near $${price(CORN.peakDay).toFixed(2)}.</p>${f.sold > 50 ? `<p class="model">You've sold ${num(f.sold)} bushels here.</p>` : ""}<p class="model">Pick a loaded wagon or combine and right-click here to sell.</p>`);
@@ -386,8 +449,9 @@ export class Hud {
 
   /** Dates to skip to. */
   private skipPanel(): string {
-    const f = this.farm, no = f.whyNotSkip;
-    return `<h2>Skip ahead</h2><p class="model">${no ? `${esc(no)}. Stop them or let them finish first.` : `It's ${dateText(f.day)}. Machines rest while the days go by.`}</p><ul>${f.dates.map((d) => `<li><button data-skip="${d.days}"${no ? " disabled" : ""}><b>${d.label}</b><em>${d.days} day${d.days > 1 ? "s" : ""}</em><span${d.warn ? ' class="warn"' : ""}>${d.note}</span></button></li>`).join("")}</ul>`;
+    const f = this.farm, busy = f.tractors.some((t) => t.busy), slide = (name: string, now: string, attr: string, max: number, v: number, min = 0): string => `<label class="slide"><span>${name}<b>${now}</b></span><input type="range" min="${min}" max="${max}" value="${Math.round(v)}" ${attr} aria-label="${name}" /></label>`;
+    const test = `<h2>Testing</h2><p class="model">Jump straight to any day or hour. Nothing wears out, and corn looks as it would that day.</p>${slide("Day", dateText(f.day), 'data-jump="1"', 365, f.day, 1)}${slide("Hour", hourText(f.minutes), 'data-hour="1"', 1439, f.minutes)}<div class="days">${SEASONS.map(([n, d]) => `<button data-day="${d}">${n}</button>`).join("")}</div><div class="acts"><button data-act="rush"${busy ? "" : " disabled"}>${this.ctl.rushing ? "Stop" : "Finish every job now"}</button><button data-act="money">Add ${money(TEST_MONEY)}</button></div>`;
+    return `<h2>Skip ahead</h2><p class="model">${busy ? "Machines hold still while the days go by, then carry on." : "Let the days go by and watch the farm change."}</p><ul>${f.dates.map((d) => `<li><button data-skip="${d.days}"><b>${d.label}</b><em>${d.days} day${d.days > 1 ? "s" : ""}</em><span${d.warn ? ' class="warn"' : ""}>${d.note}</span></button></li>`).join("")}</ul>${test}`;
   }
 
   /** Work nobody has been given yet. Once it's ordered, it moves to the jobs list. */
@@ -408,8 +472,12 @@ export class Hud {
     }
     for (const b of f.buildings) if ((b.grain ?? 0) > 200 && !f.tractors.some((t) => t.has((o) => o.kind === "sell" && o.from === b.id))) row(`Sell the corn in the ${KINDS[b.kind].name.toLowerCase()}`, `${num(b.grain!)} bushels at $${price(f.day).toFixed(2)}, ${money(b.grain! * price(f.day))}`, `data-act="sell" data-id="${b.id}"`, price(f.day) > CORN.price * 1.09 ? "good" : "");
     for (const t of f.tractors) { const worn = this.ctl.worn(t).filter((p) => t.condition(p)! < 0.4 && !t.has((o) => o.kind === "fix" && o.parts.includes(p))); if (worn.length) row(`Repair ${esc(t.name)}`, worn.map((p) => PART_INFO[p].name).join(", "), `data-act="todoFix" data-unit="${t.id}"`, worn.some((p) => t.condition(p)! < 0.15) ? "hot" : ""); }
-    if (f.tractors.some((t) => !f.shedAt(t.pose)) && !f.buildings.some((b) => KINDS[b.kind].bays)) row("Build a shed", "Paint fades out in the weather", 'data-act="build"');
-    if (!f.whyNotSkip && !this.skipping && !out.some((r) => r.includes("data-field"))) { const next = f.dates.find((d) => d.days > 7); row("Skip ahead", next ? `${next.label}: ${next.note}` : "Pick a date", 'data-act="skip"', "good"); }
+    if (f.units.some((m) => !f.shedAt(m.home))) {
+      const b = f.buildings.find((q) => this.spare(q) > 0), n = b ? this.spare(b) : 0;
+      if (b) row("Move in under a roof", `${KINDS[b.kind].name}: ${n} bay${n > 1 ? "s" : ""} with nobody in ${n > 1 ? "them" : "it"}`, 'data-act="bays"');
+      else if (f.tractors.some((t) => !f.shedAt(t.home))) row("Build a shed", "Paint fades out in the weather", 'data-act="build"');
+    }
+    if (!f.passing && !f.tractors.some((t) => t.busy) && !this.skipping && !out.some((r) => r.includes("data-field"))) { const next = f.dates.find((d) => d.days > 7); row("Skip ahead", next ? `${next.label}: ${next.note}` : "Pick a date", 'data-act="skip"', "good"); }
     return out.join("") || '<li class="none">Nothing pressing. Enjoy the view.</li>';
   }
 

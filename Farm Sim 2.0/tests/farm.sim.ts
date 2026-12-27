@@ -26,7 +26,7 @@ describe("getting around", () => {
 
   it("routes between every pair of stops avoid buildings, and are worked out quickly", () => {
     const { f } = farm();
-    const stops: Pose[] = [...f.tractors.map((t) => t.pose), ...f.buildings.map((b) => spotOf(b)), ...FIELDS.map((q, i) => ({ ...q.center, h: i }))];
+    const stops: Pose[] = [...f.tractors.map((t) => t.pose), ...f.buildings.filter((b) => KINDS[b.kind].spot).map((b) => spotOf(b)), ...FIELDS.map((q, i) => ({ ...q.center, h: i }))];
     let slowest = 0, n = 0, sum = 0;
     for (const a of stops) for (const b of stops) {
       if (a === b) continue;
@@ -232,10 +232,11 @@ describe("buildings", () => {
 
   it("stores a plow on its own, and another tractor can fetch it from there", () => {
     const { f, a, b } = farm(), shed = f.build("shed", OPEN)!;
-    a.give({ kind: "hitch", tool: 1 });
-    a.give({ kind: "park", building: shed.id, drop: true }, true);
-    runUntil(f, idle(a), 600);
     const p = f.tools[0]!;
+    expect(f.setHome(p, bayPose(shed, 0))).toBe(true);
+    a.give({ kind: "hitch", tool: 1 });
+    a.give({ kind: "stow" }, true);
+    runUntil(f, idle(a), 600);
     expect(a.plow).toBeNull();
     expect(f.shedAt(p.pose)).toBe(shed);
     expect(f.shedAt(a.pose)).toBeNull();
