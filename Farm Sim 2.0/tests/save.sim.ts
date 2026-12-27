@@ -29,6 +29,29 @@ describe("saving", () => {
     expect(g.build("fuel", { x: -25, z: 24, h: Math.PI / 2 })!.id).toBeGreaterThan(shed.id);
   });
 
+  it("brings the fields back from the tracks on them, if a save lost what state they were in", () => {
+    const { f, a, b } = farm();
+    f.day = dayOf(5, 2);
+    a.give({ kind: "plow", field: "corner" }); a.give({ kind: "plant", field: "corner" }, true);
+    b.give({ kind: "plow", field: "middle" });
+    runUntil(f, () => f.soil("corner").share(2) > 0.3, 20000);
+    const s = f.pack();
+    for (const q of s.soils) { q.state.fill(0); q.planted = 0; }
+    const g = new Farm(); g.unpack(s);
+    for (const q of f.soils) for (const k of [0, 1, 2]) expect(g.soil(q.field.id).share(k)).toBeCloseTo(q.share(k), 1);
+    expect(g.soil("back").share(0)).toBe(1);
+    expect(Math.abs(g.soil("corner").planted - dayOf(5, 2))).toBeLessThan(2); // no logbook entry until the field is done, so it has to guess
+  });
+
+  it("carries over fields saved when they had square corners", () => {
+    const { f } = farm(), s = f.pack(), { corners } = f.soil("front").field, xs = corners.map((p) => p.x), zs = corners.map((p) => p.z), over = (v: number[]): number => Math.ceil((Math.max(...v) - Math.min(...v)) / 0.4);
+    const q = s.soils.find((x) => x.id === "front")!;
+    q.state = new Uint8Array(over(xs) * over(zs)).fill(1);
+    delete (q as { shape?: number }).shape;
+    const g = new Farm(); g.unpack(s);
+    expect(g.soil("front").share(1)).toBe(1);
+  });
+
   it("survives being squeezed into text when the page closes", () => {
     const { f, a, b } = farm();
     a.give({ kind: "plow", field: "middle" });

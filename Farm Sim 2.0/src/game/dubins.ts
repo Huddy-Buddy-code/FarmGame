@@ -116,6 +116,26 @@ export function straight(from: Pose, length: number): PathPoint[] {
   });
 }
 
+/**
+ * How a machine has to drive for its tool to follow a line. A tool fixed `back`
+ * meters behind the axle swings wide in a bend, so the axle keeps to the inside.
+ */
+export function guiding(line: Pose[], back: number): PathPoint[] {
+  const n = line.length, h = line.map((q) => q.h), fade = (i: number, j: number): number => Math.exp(-Math.hypot(line[i]!.x - line[j]!.x, line[i]!.z - line[j]!.z) / Math.abs(back));
+  // A tool behind only settles working back from the end of the line, and one in front from its start.
+  if (back > 0) for (let i = n - 2; i >= 0; i--) h[i] = line[i]!.h + wrapPi(h[i + 1]! - line[i]!.h) * fade(i, i + 1);
+  else for (let i = 1; i < n; i++) h[i] = line[i]!.h + wrapPi(h[i - 1]! - line[i]!.h) * fade(i, i - 1);
+  const out: PathPoint[] = [];
+  let s = 0;
+  line.forEach((q, i) => {
+    const p = { x: q.x + Math.cos(h[i]!) * back, z: q.z + Math.sin(h[i]!) * back, h: h[i]! }, was = out[i - 1], d = was ? Math.hypot(p.x - was.x, p.z - was.z) : 0;
+    s += d;
+    if (was) was.k = wrapPi(p.h - was.h) / Math.max(d, 1e-6);
+    out.push({ ...p, s, k: was?.k ?? 0 });
+  });
+  return out;
+}
+
 /** Join paths end to end into one, renumbering distance. */
 export function joinPaths(...paths: PathPoint[][]): PathPoint[] {
   const out: PathPoint[] = [];

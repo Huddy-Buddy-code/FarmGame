@@ -12,7 +12,7 @@
  * b = packed by tires (above 1: rolled over standing corn), a = when it was turned.
  */
 import * as THREE from "three";
-import { CUT_WIDTH } from "../game/config";
+import { CUT_WIDTH, HEADLAND_STRIPS, PLOW_WIDTH, ROW } from "../game/config";
 import { LAND } from "../game/land";
 import { CUT, SOWN, STRIDE } from "../game/marks";
 import type { Marks } from "../game/marks";
@@ -50,8 +50,18 @@ export const TRACE = /* glsl */ `uniform sampler2D tG0, tG1, tG2, tG3, tLand; un
   // r = meters inside a field, g = meters inside a road, b = woods, a = meters inside a building's ground; negative is outside.
   vec4 landAt(vec2 w){ return textureLod(tLand, (w - vec2(${f1(LAND.x0)}, ${f1(LAND.z0)})) / ${f1(LAND.size)}, 0.0); }`;
 
+/** How deep the laps round the edge of a field go. Rows there bend with the edge; further in, they run straight. */
+export const BEND = HEADLAND_STRIPS * PLOW_WIDTH;
+/** `inRow(w)` slides something standing near the edge of a field onto the nearest row there. What was spread across the row ends up spread along it. */
+export const IN_ROW = /* glsl */ `vec2 inRow(vec2 w){ float d = landAt(w).r; if (d < 0.0 || d > ${f1(BEND)}) return w;
+    vec2 g = vec2(landAt(w + vec2(1.5, 0.0)).r - landAt(w - vec2(1.5, 0.0)).r, landAt(w + vec2(0.0, 1.5)).r - landAt(w - vec2(0.0, 1.5)).r); g /= max(length(g), 0.001);
+    float off = (floor(d / ${f1(ROW)}) + 0.5) * ${f1(ROW)} - d; return w + (g + vec2(-g.y, g.x)) * off; }`;
+
 const VERT = /* glsl */ `attribute vec4 a, b, c; attribute vec2 k; uniform vec4 uRect; uniform float uNow, uFirst; varying vec2 vUv, vP; varying float vT, vSeed, vKind;
-  void main(){ vP = mix(mix(a.xy, a.zw, position.x), mix(b.xy, b.zw, position.x), position.y); vUv = vec2(position.x, mix(c.x, c.y, position.y)); vT = mix(c.z, c.w, position.y); vSeed = k.y; vKind = k.x;
+  void main(){
+    // The combine clears a touch wider than its rows, so no sliver is left between two passes round a bend.
+    float side = k.x > ${SOWN}.5 ? mix(-0.06, 1.06, position.x) : position.x;
+    vP = mix(mix(a.xy, a.zw, side), mix(b.xy, b.zw, side), position.y); vUv = vec2(position.x, mix(c.x, c.y, position.y)); vT = mix(c.z, c.w, position.y); vSeed = k.y; vKind = k.x;
     // Depth is time: whatever happened last ends up on top, whatever order it's drawn in.
     gl_Position = vec4((vP - uRect.xy) / uRect.zw * 2.0 - 1.0, 0.98 - 1.96 * (vT - uFirst) / (uNow - uFirst + 1.0), 1.0); }`;
 

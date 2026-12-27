@@ -11,7 +11,7 @@ export const STRIDE = 14;
 export const TIRE_REAR = 0, TIRE_FRONT = 1, CUT = 2, SOWN = 3, REAPED = 4;
 /** Added to a tire's kind while it rolls over standing corn. Only then is the corn knocked down: driving over seed does it no harm. */
 export const FLATTENS = 0.25;
-const BIN = 16, LONGEST = 40, STRAIGHT = Math.cos(0.08), MOST = 90000;
+const BIN = 16, LONGEST = 40, MOST = 90000;
 
 /** One wheel, one plow bottom, or the full width of a planter or corn head, as it goes along. */
 export interface Track { kind: number; seed: number; d: number; last: [number, number, number, number, number] | null; open: number }
@@ -56,7 +56,9 @@ export class Marks {
       // Still going the same way, and not swinging round?
       const sx = (D[o + 4]! + D[o + 6]! - D[o]! - D[o + 2]!) / 2, sz = (D[o + 5]! + D[o + 7]! - D[o + 1]! - D[o + 3]!) / 2, s = Math.hypot(sx, sz);
       const ex = bx - ax, ez = bz - az, qx = D[o + 2]! - D[o]!, qz = D[o + 3]! - D[o + 1]!;
-      if ((sx * mx + sz * mz) / (s * moved) > STRAIGHT && (ex * qx + ez * qz) / (Math.hypot(ex, ez) * Math.hypot(qx, qz)) > STRAIGHT) {
+      // The longer it is, the less it may turn, or it would cut the corner of a wide bend.
+      const straight = Math.cos(Math.min(0.08, 0.12 / s));
+      if ((sx * mx + sz * mz) / (s * moved) > straight && (ex * qx + ez * qz) / (Math.hypot(ex, ez) * Math.hypot(qx, qz)) > straight) {
         D.set([ax, az, bx, bz], o + 4); D[o + 9] = d; D[o + 11] = time;
         extended = true;
       }

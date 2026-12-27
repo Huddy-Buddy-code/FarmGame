@@ -8,7 +8,7 @@ A ground-up rebuild. The old game in the parent folder is reference only; nothin
 A 2.5D farm you run like a strategy game, on real land at true size. Fixed camera angle, real 3D machines. Pick tractors, right-click to send them, queue up jobs, and place buildings. Take the wheel when you feel like it. Services happen on their own once a tractor arrives; you wait, you don't hold a button.
 
 ## What's in it so far
-A yard and four real fields (61 acres). Two tractors, a combine, two plows, a planter and two grain wagons. A full corn year: plow, plant, watch it grow, harvest with wagons hauling, then store or sell. Every machine and tool has a home to go back to, in the yard or in a shed or barn bay. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
+A yard and four real fields (about 58 acres). Two tractors, a combine, two plows, a planter and two grain wagons. A full corn year: plow, plant, watch it grow, harvest with wagons hauling, then store or sell. Every machine and tool has a home to go back to, in the yard or in a shed or barn bay. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
 The farm saves itself. Not yet: sound, weeds and spraying, cattle, hired hands, buying machines.
 
 ## The corn year
@@ -38,7 +38,11 @@ Click the date (or press `J`): jump to any day or hour, season buttons, **Finish
 - **B** build; **R** / **Shift R** turn a building; **Esc** backs out. **Space** pauses, **M** opens the menu, **L** changes the light, **J** opens the calendar.
 
 ## The land
-`src/game/land.ts` holds the real fields and gravel roads around a farmstead in Story County, Iowa, traced from the public aerial photo in photo pixels. To add a field, trace its outline there; plowing, routes, clicks and drawing all follow. `woods.ts` marks where the photo shows trees, so the driver goes around them. Only the farmyard itself is made up.
+`src/game/land.ts` holds the real fields and gravel roads around a farmstead in Story County, Iowa, traced from the public aerial photo in photo pixels. To add a field, trace its outline there; plowing, routes, clicks and drawing all follow. The third number on a corner is how wide to round it (in meters; under 8 stays sharp), and `wear` lets the sides drift a little. `woods.ts` marks where the photo shows trees, so the driver goes around them. Only the farmyard itself is made up.
+
+Work goes round the edge of a field in laps, and in straight rows across the middle. A lap that never bends tighter than a machine can follow is one closed loop, done in a single trip; a sharp corner splits it, and the machine lifts and turns there. `soil.ts` plans both, and `dubins.ts` (`guiding`) works out where the tractor must drive so the tool behind it stays on the line. In the laps (`BEND` in `trace.ts`), corn, stubble and row marks follow the edge too.
+
+If a save loses what state a field was in, `Soil.retrace` works it out again from the furrows, seed rows and cut strips on the ground.
 
 `ground.ts` draws the land around the fields. Its color is our own grass; the aerial photo only adds soft light and dark, so nothing in the photo shows a hard edge. The `roads` map says how far each spot is from the middle of a road, which places wheel tracks, loose stone, ditches and ragged verges. The yard's two-rut paths are painted into the plan there.
 
@@ -96,6 +100,7 @@ Moving the view must stay smooth at every zoom. The graphics card is the limit, 
 - The ground draws after everything solid, so nothing is spent on what trees and roofs hide.
 
 ## Commits
+- Never stash or check out older code here while the game is open in a browser: it reloads into the old code and saves over the farm. Try risky changes in a copy of the folder, on another port.
 - Each finished round of work gets one local commit on `master`, once the typecheck and all tests pass. The message says in plain words what changed for the player.
 - Commits stay on this computer. Pushing to GitHub happens only when Hudson asks.
 - `git log --oneline -- "Farm Sim 2.0"` in the parent folder lists them.

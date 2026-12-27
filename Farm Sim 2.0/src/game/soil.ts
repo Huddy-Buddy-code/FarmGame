@@ -1,28 +1,60 @@
 /** What state the ground is in, stubble, plowed or planted: a 0.4 m grid over each field. */
 import { BOTTOMS, HEADLAND_STRIPS, PLOW_WIDTH, ROW } from "./config";
-import type { Op } from "./config";
+import type { Op, Pose } from "./config";
 import { bushels, growth, ripeDay, stand } from "./crop";
 import type { Stand } from "./crop";
+import { wrapPi } from "./dubins";
 import { depthIn } from "./land";
-import type { Field, Pt } from "./land";
+import type { Edge, Field, Pt } from "./land";
+import { CUT, SOWN, STRIDE } from "./marks";
+import type { Marks } from "./marks";
 
 const CELL = 0.4;
+/** Goes up when the fields are drawn differently. */
+const SHAPE = 2;
+/** An open lap is followed this far past its ends, to reach into the corner. */
+const PAST = 12;
 export const STUBBLE = 0, PLOWED = 1, PLANTED = 2;
 /** The ground each job works on, and what it leaves. */
 export const BEFORE: Record<Op, number> = { plow: STUBBLE, plant: PLOWED, harvest: PLANTED }, AFTER: Record<Op, number> = { plow: PLOWED, plant: PLANTED, harvest: STUBBLE };
 
-/** One pass across the field: a line through `at` heading `h`, covering cells of one group. */
+/** A way round just inside the edge of a field: a line of poses, a meter or so apart. */
+export interface Lap { line: (Pose & { s: number })[]; long: number; closed: boolean }
+/** One pass across the field: a line through `at` heading `h`, or a lap round the turning ground. */
 export interface Strip {
-  at: Pt; h: number; headland: boolean; rank: number;
+  at: Pt; h: number; lap: Lap | null; rank: number;
   /** Nothing left to do here. */
   done: boolean;
   /** The tractor working it, so two never take the same one. */
   by: number | null;
 }
 
-interface Plan { x0: number; z0: number; cols: number; rows: number; zone: Uint8Array; total: number; passes: number; length: number; edge: number; strips: Pick<Strip, "at" | "h" | "headland" | "rank">[] }
+interface Plan { x0: number; z0: number; cols: number; rows: number; zone: Uint8Array; total: number; passes: number; length: number; edge: number; strips: Pick<Strip, "at" | "h" | "lap" | "rank">[] }
 /** Working out a field's shape takes a moment and never changes, so it's kept. */
 const plans = new Map<string, Plan>();
+
+/** The way round a field, so many meters in from its edge. */
+export function lapInside(edge: Edge, deep: number): Lap {
+  const { line, closed } = edge, n = line.length, near = (i: number): Pt => line[closed ? (i + n) % n : Math.max(0, Math.min(n - 1, i))]!;
+  const out: Lap["line"] = [];
+  let s = 0;
+  for (let i = 0; i < n + (closed ? 1 : 0); i++) {
+    const a = near(i - 1), b = near(i + 1), c = near(i), h = Math.atan2(b.z - a.z, b.x - a.x), p = { x: c.x - Math.sin(h) * deep, z: c.z + Math.cos(h) * deep, h }, was = out[i - 1];
+    if (was) s += Math.hypot(p.x - was.x, p.z - was.z);
+    out.push({ ...p, s });
+  }
+  return { line: out, long: s, closed };
+}
+/** Where you are `s` meters round a lap. An open one carries straight on past its ends. */
+export function onLap(lap: Lap, s: number): Pose {
+  const { line, long, closed } = lap, last = line.length - 1;
+  if (closed) s = ((s % long) + long) % long;
+  else if (s <= 0 || s >= long) { const e = line[s <= 0 ? 0 : last]!, d = s <= 0 ? s : s - long; return { x: e.x + Math.cos(e.h) * d, z: e.z + Math.sin(e.h) * d, h: e.h }; }
+  let lo = 0, hi = last;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (line[m]!.s <= s) lo = m; else hi = m; }
+  const a = line[lo]!, b = line[hi]!, f = (s - a.s) / (b.s - a.s);
+  return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, h: a.h + wrapPi(b.h - a.h) * f };
+}
 
 export class SoilGrid {
   readonly field: Field;
@@ -81,16 +113,12 @@ export class SoilGrid {
     const along = field.center.x * nz - field.center.z * nx, n = Math.ceil((hi + CELL / 2 - lo) / PLOW_WIDTH - 0.05);
     for (let r = 0; r < n; r++) {
       const v = lo + (r + 0.5) * PLOW_WIDTH;
-      strips.push({ at: { x: nx * v + nz * along, z: nz * v - nx * along }, h: field.rows, headland: false, rank: r });
+      strips.push({ at: { x: nx * v + nz * along, z: nz * v - nx * along }, h: field.rows, lap: null, rank: r });
     }
-    field.poly.forEach((a, i) => {
-      const b = field.poly[(i + 1) % field.poly.length]!, h = Math.atan2(b.z - a.z, b.x - a.x), mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-      const s = depthIn(field, { x: mid.x - Math.sin(h) * 0.5, z: mid.z + Math.cos(h) * 0.5 }) > 0 ? 1 : -1;
-      for (let lap = 0; lap < HEADLAND_STRIPS; lap++) {
-        const off = (lap + 0.5) * PLOW_WIDTH * s;
-        strips.push({ at: { x: mid.x - Math.sin(h) * off, z: mid.z + Math.cos(h) * off }, h, headland: true, rank: HEADLAND_STRIPS - lap });
-      }
-    });
+    for (const e of field.edges) for (let n = 0; n < HEADLAND_STRIPS; n++) {
+      const lap = lapInside(e, (n + 0.5) * PLOW_WIDTH);
+      strips.push({ at: lap.line[0]!, h: lap.line[0]!.h, lap, rank: HEADLAND_STRIPS - n });
+    }
     return { x0, z0, cols, rows, zone, total, passes: 0, length: 0, edge: zone.reduce((n, v) => n + Number(v === 1), 0) / total, strips };
   }
 
@@ -130,15 +158,48 @@ export class SoilGrid {
   private set(n: number, state: number): void { this.count[this.state[n]!]!--; this.state[n] = state; this.count[state]!++; }
 
   /** Everything worth saving about it. */
-  pack() { const { op, planted, sown, picked } = this; return { op, planted, sown, picked, state: this.state.slice() }; }
+  pack() { const { op, planted, sown, picked } = this; return { op, planted, sown, picked, state: this.state.slice(), shape: SHAPE }; }
   unpack(s: ReturnType<SoilGrid["pack"]>): void {
-    if (s.state.length !== this.state.length) return; // the field has been redrawn since
-    const { op, planted, sown, picked } = s;
+    const { op, planted, sown, picked } = s, state = s.shape === SHAPE ? s.state : this.reshaped(s.state);
+    if (state.length !== this.state.length) return;
     Object.assign(this, { op, planted, sown, picked });
-    this.state.set(s.state);
+    this.state.set(state);
     this.count = [0, 0, 0];
     this.state.forEach((v, n) => { if (this.zone[n]) this.count[v]!++; });
     for (const t of this.strips) { t.done = false; t.by = null; }
+  }
+
+  /** Carry over what was saved when the fields still had square corners. */
+  private reshaped(old: Uint8Array): Uint8Array {
+    const { corners, center } = this.field, xs = corners.map((p) => p.x), zs = corners.map((p) => p.z), x0 = Math.min(...xs), z0 = Math.min(...zs), cols = Math.ceil((Math.max(...xs) - x0) / CELL);
+    if (old.length !== cols * Math.ceil((Math.max(...zs) - z0) / CELL)) return old;
+    const square = { ...this.field, poly: corners };
+    return this.state.map((_, n) => {
+      if (!this.zone[n]) return 0;
+      let p = this.cell(n % this.cols, Math.floor(n / this.cols));
+      // A little ground was added, too. It's as good as what's next to it.
+      while (depthIn(square, p) < CELL) { const d = Math.hypot(center.x - p.x, center.z - p.z); p = { x: p.x + (center.x - p.x) / d, z: p.z + (center.z - p.z) / d }; }
+      return old[Math.floor((p.z - z0) / CELL) * cols + Math.floor((p.x - x0) / CELL)]!;
+    });
+  }
+
+  /** Work out the state of the ground again from the marks machines left on it, oldest first. For a save that lost it. */
+  retrace(marks: Marks, day: number): void {
+    const D = marks.data, now = new Uint8Array(this.state.length);
+    for (let i = 0; i < marks.count; i++) {
+      const o = i * STRIDE, kind = D[o + 12]!;
+      if (kind < CUT) continue;
+      const q = [0, 2, 6, 4].map((k) => ({ x: D[o + k]!, z: D[o + k + 1]! })), xs = q.map((p) => p.x), zs = q.map((p) => p.z), to = kind === CUT ? PLOWED : kind === SOWN ? PLANTED : STUBBLE;
+      for (let j = Math.max(0, Math.floor((Math.min(...zs) - this.z0) / CELL)); j <= Math.min(this.rows - 1, (Math.max(...zs) - this.z0) / CELL); j++) for (let c = Math.max(0, Math.floor((Math.min(...xs) - this.x0) / CELL)); c <= Math.min(this.cols - 1, (Math.max(...xs) - this.x0) / CELL); c++) {
+        const p = this.cell(c, j), sides = q.map((a, k) => { const b = q[(k + 1) % 4]!; return ((b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x)) / Math.max(0.01, Math.hypot(b.x - a.x, b.z - a.z)); });
+        if (sides.every((v) => v > -0.1) || sides.every((v) => v < 0.1)) now[j * this.cols + c] = to;
+      }
+    }
+    now.forEach((v, n) => { if (this.zone[n] && v) this.set(n, v); });
+    // Next to nothing? Then it really was bare, but for a few scraps.
+    if (this.share(STUBBLE) > 0.95) { this.finish("harvest"); for (let n = 0; n < this.state.length; n++) if (this.state[n]) this.set(n, STUBBLE); return; }
+    for (const op of ["plow", "plant"] as const) if (this.share(BEFORE[op]) < 0.03 && this.share(AFTER[op]) > 0.9) this.finish(op);
+    this.planted = day;
   }
 
   /** The corn on it, if there is any. */
@@ -165,11 +226,11 @@ export class SoilGrid {
     const j0 = Math.max(0, Math.floor((mz - r - this.z0) / CELL)), j1 = Math.min(this.rows - 1, Math.floor((mz + r - this.z0) / CELL));
     let did = 0;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const n = j * this.cols + i, was = this.state[n]!;
+      const n = j * this.cols + i, was = this.state[n]!, slack = 0.02 + 0.3 * len; // in a bend the far side moves faster
       // A plow will turn standing corn under, too, if you steer it there.
       if (!this.zone[n] || !(was === BEFORE[op] || (op === "plow" && was === PLANTED))) continue;
       const p = this.cell(i, j), dx = p.x - from.x, dz = p.z - from.z, a = dx * cos + dz * sin, c = (dz * cos - dx * sin) * side;
-      if (a < -0.02 || a > len + 0.02 || c < -0.02 || c > wide + 0.02) continue;
+      if (a < -slack || a > len + slack || c < -0.02 || c > wide + 0.02) continue;
       this.set(n, AFTER[op]); did++;
     }
     return (did / this.total) * this.field.acres;
@@ -177,22 +238,26 @@ export class SoilGrid {
   /** Note the day some corn went in. */
   sow(acres: number, day: number): void { const all = this.share(PLANTED) * this.field.acres; if (all > 0) this.planted += (day - this.planted) * Math.min(1, acres / all); }
 
-  /** The stretch of a strip still to be done, measured from its middle, or null. */
+  /** The stretch of a strip still to be done, or null. It's measured from the middle of a row, or from the start of a lap, where it may run on past the end and round again. */
   remaining(s: Strip): { lo: number; hi: number } | null {
     if (s.done) return null;
-    const cos = Math.cos(s.h), sin = Math.sin(s.h), reach = Math.hypot(this.cols, this.rows) * CELL, zone = s.headland ? 1 : 2;
-    let lo = Infinity, hi = -Infinity, bare = 0;
-    for (let a = -reach; a <= reach; a += CELL) {
+    const lap = s.lap, reach = Math.hypot(this.cols, this.rows) * CELL, zone = lap ? 1 : 2, from = lap ? (lap.closed ? 0 : -PAST) : -reach, to = lap ? (lap.closed ? lap.long - CELL / 2 : lap.long + PAST) : reach;
+    let lo = Infinity, hi = -Infinity, bare = 0, gap = 0, after = 0;
+    for (let a = from; a <= to; a += CELL) {
+      const p = lap ? onLap(lap, a) : { x: s.at.x + Math.cos(s.h) * a, z: s.at.z + Math.sin(s.h) * a, h: s.h }, cos = Math.cos(p.h), sin = Math.sin(p.h);
       let here = 0;
       for (let c = -PLOW_WIDTH / 2 + 0.2; c < PLOW_WIDTH / 2; c += CELL) {
-        const n = this.index(s.at.x + cos * a - sin * c, s.at.z + sin * a + cos * c);
+        const n = this.index(p.x - sin * c, p.z + cos * c);
         if (n >= 0 && this.zone[n]! >= zone && this.state[n] === BEFORE[this.op]) here++;
       }
-      if (here < (s.headland ? 2 : 1)) continue;
+      if (here < (lap ? 2 : 1)) continue;
       bare += here;
+      if (hi > -Infinity && a - hi > gap) { gap = a - hi; after = a; }
       lo = Math.min(lo, a); hi = Math.max(hi, a);
     }
     if (bare < BOTTOMS * 3) { s.done = true; return null; }
+    // Part of the way round is done: start after the longest such part, and end where it begins.
+    if (lap?.closed && gap > lo + lap.long - hi) { hi = after - gap + lap.long; lo = after; }
     return { lo: lo - CELL / 2, hi: hi + CELL / 2 };
   }
 }

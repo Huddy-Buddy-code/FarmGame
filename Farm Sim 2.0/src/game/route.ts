@@ -99,7 +99,7 @@ export class Roads {
     if (this.parked.length) { cost = cost.slice(); for (const p of this.parked) this.fence(p.x, p.z, PARKED + 2, (x, z) => Math.hypot(x - p.x, z - p.z) < PARKED + 1.5, cost); }
     if (this.standing) {
       if (cost === this.cost) cost = cost.slice();
-      for (const f of FIELDS) for (let z = Math.min(...f.poly.map((p) => p.z)); z < Math.max(...f.poly.map((p) => p.z)) + CELL; z += CELL) for (let x = Math.min(...f.poly.map((p) => p.x)); x < Math.max(...f.poly.map((p) => p.x)) + CELL; x += CELL) {
+      for (const { corners } of FIELDS) for (let z = Math.min(...corners.map((p) => p.z)); z < Math.max(...corners.map((p) => p.z)) + CELL; z += CELL) for (let x = Math.min(...corners.map((p) => p.x)); x < Math.max(...corners.map((p) => p.x)) + CELL; x += CELL) {
         const c = cellAt(x, z), p = spot(c);
         if (c >= 0 && this.standing(p.x, p.z)) cost[c] = cost[c]! * 7;
       }

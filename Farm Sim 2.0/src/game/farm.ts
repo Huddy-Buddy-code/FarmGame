@@ -9,7 +9,7 @@ import { DAY_START_MIN, OBSTACLES, PROPS, TOOLS, WEATHERING, YARD, YARD_TREES } 
 import type { Op, Pose, ToolKind } from "./config";
 import { CORN, YEAR, dateText, dayOf, dryDay, luckText } from "./crop";
 import type { PathPoint } from "./dubins";
-import { FIELDS, REACH, depthInRoad, fieldAt, wooded } from "./land";
+import { FIELDS, REACH, depthIn, depthInRoad, fieldAt, wooded } from "./land";
 import type { Pt } from "./land";
 import { CUT, Marks, STRIDE } from "./marks";
 import { Roads } from "./route";
@@ -121,7 +121,14 @@ export class Farm {
     this.roads.setBuildings(this.buildings);
     this.built++;
     this.marks.load(s.marks, s.first);
-    for (const q of s.soils) this.soils.find((x) => x.field.id === q.id)?.unpack(q);
+    for (const q of s.soils) {
+      const soil = this.soils.find((x) => x.field.id === q.id);
+      soil?.unpack(q);
+      if (!soil || soil.share(0) < 1) continue;
+      // Bare all over, but is that what the tracks say? Fields were once lost when they were redrawn.
+      const sowed = s.tractors.flatMap((t) => t.log).filter((e) => e.year === year && e.text.startsWith("Planted") && e.text.includes(soil.field.name.toLowerCase())).map((e) => e.day);
+      soil.retrace(this.marks, sowed.length ? Math.max(...sowed) : Math.min(day, dayOf(5, 1)));
+    }
     for (const q of s.tools) this.tools.find((x) => x.id === q.id)?.unpack(q);
     for (const q of s.tractors) this.tractors.find((x) => x.id === q.id)?.unpack(q);
     // Everyone gets their list before anyone starts, since some jobs need two machines.
@@ -204,10 +211,10 @@ export class Farm {
 
   /** Off the nearest corner of a field, clear of where machines turn and of anyone else standing or headed there. */
   waitingSpot(t: Tractor, soil: SoilGrid): Pt | null {
-    const { poly, center } = soil.field, taken = this.tractors.filter((o) => o !== t).flatMap((o) => [o.pose, ...(o.tool?.kind === "wagon" ? [o.tool.pose] : []), ...(o.path ? [o.path[o.path.length - 1]!] : [])]);
-    for (const p of [...poly].sort((a, b) => far(a, t.pose) - far(b, t.pose))) for (const out of t.tool?.kind === "wagon" ? [28, 36, 44] : [20, 30, 40]) {
+    const { corners, center } = soil.field, taken = this.tractors.filter((o) => o !== t).flatMap((o) => [o.pose, ...(o.tool?.kind === "wagon" ? [o.tool.pose] : []), ...(o.path ? [o.path[o.path.length - 1]!] : [])]);
+    for (const p of [...corners].sort((a, b) => far(a, t.pose) - far(b, t.pose))) for (const out of t.tool?.kind === "wagon" ? [28, 36, 44] : [20, 30, 40]) {
       const d = far(p, center), ok = this.roads.standable(p.x + ((p.x - center.x) / d) * out, p.z + ((p.z - center.z) / d) * out);
-      if (ok && !fieldAt(ok.x, ok.z) && depthInRoad(ok) < -2 && !taken.some((q) => far(q, ok) < 11)) return ok;
+      if (ok && !fieldAt(ok.x, ok.z) && depthIn(soil.field, ok) < (t.tool?.kind === "wagon" ? -19 : -13) && depthInRoad(ok) < -2 && !taken.some((q) => far(q, ok) < 11)) return ok;
     }
     return null;
   }

@@ -11,7 +11,7 @@ import { CORN_GL, cornIs } from "./corn";
 import { NOISE } from "./kit";
 import { shade } from "./looks";
 import { scatter } from "./scatter";
-import { TRACE, traced } from "./trace";
+import { BEND, TRACE, traced } from "./trace";
 import { soften } from "./treeshade";
 
 /** Size of the seamless square, in meters. */
@@ -161,8 +161,10 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         vec4 f = traceGrad(p, dx, dy); f.b = min(f.b, 1.0); vec4 s1 = textureGrad(tSoil, p / ${TILE.toFixed(1)}, dx / ${TILE.toFixed(1)}, dy / ${TILE.toFixed(1)}), s2 = textureGrad(tSoil, TURN * p / 2.1 + 0.37, TURN * dx / 2.1, TURN * dy / 2.1);
         float plowed = smoothstep(0.3, 0.7, f.g), big = settle(f), lump = 0.62 * s1.r + 0.38 * s2.r, tone = mix(s1.g, s2.g, 0.4), grain = mix(s1.a, s2.a, 0.5);
         float patchy = fbm(p * 0.6 + 7.0), afar = smoothstep(0.03, 0.14, px);
+        // Round the edge, everything runs with the edge.
+        float deep = landAt(p).r; vec2 run_ = deep < ${BEND.toFixed(1)} ? vec2(p.x + p.y, deep) : p;
         // How the ground lies: slow swells, long streaks the way the machines run, and only a little cloudiness.
-        float swell = vnoise(mat2(0.9, 0.44, -0.44, 0.9) * p * vec2(0.008, 0.017) + 11.0) * 0.6 + vnoise(p * 0.03 + 5.0) * 0.4, streak = vnoise(vec2(p.x * 0.012, p.y * 0.33)) * 0.6 + vnoise(vec2(p.x * 0.03 + 9.0, p.y * 0.9)) * 0.4;
+        float swell = vnoise(mat2(0.9, 0.44, -0.44, 0.9) * p * vec2(0.008, 0.017) + 11.0) * 0.6 + vnoise(p * 0.03 + 5.0) * 0.4, streak = vnoise(run_ * vec2(0.012, 0.33)) * 0.6 + vnoise(run_ * vec2(0.03, 0.9) + vec2(9.0, 0.0)) * 0.4;
         float cloudy = fbm(p * 0.09), calm = 0.5 + (cloudy - 0.47) * 0.35 + (swell - 0.5) * 0.4 + (streak - 0.5) * 0.35, broad = mix(cloudy, calm, max(afar, 1.0 - plowed));
 
         // Turned earth: dark where it's fresh or low, pale where sun and wind reach it.
@@ -176,7 +178,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         soil = mix(soil, stalk1 * 0.82, clamp(s1in * some, 0.0, 1.0) * 0.95);
 
         // Stubble ground: crusted soil under a mat of stalks and leaf, thinner between rows.
-        float row = 0.5 + 0.5 * cos((p.y - 0.4) * 7.854 + (patchy - 0.5) * 1.2) * (1.0 - smoothstep(0.12, 0.32, px));
+        float row = 0.5 + 0.5 * cos((run_.y - 0.4) * 7.854 + (patchy - 0.5) * 1.2) * (1.0 - smoothstep(0.12, 0.32, px));
         vec3 crust = mix(${lin("#493d2b")}, ${lin("#716247")}, clamp(tone * 0.5 + lump * 0.6 + (broad - 0.5), 0.0, 1.0)) * (0.7 + 0.5 * grain) * (1.0 - 0.45 * uWet);
         // Fresh behind the combine it's all husks and leaf. A winter rots most of that away.
         vec4 corn = cornAt(p); float husks = corn.w * (1.0 - 0.45 * smoothstep(0.2, 0.7, f.b));
@@ -192,7 +194,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         float lip = 1.0 - smoothstep(0.3, 2.2, inside + (patchy - 0.5) * 2.0);
         mat_ = mix(mat_, crust, lip * 0.7);
         // Under corn it's shaded; from high up, the corn is painted on.
-        float shut = smoothstep(0.3, 1.7, corn.x); roofed = bed * max(smoothstep(0.3, 1.0, corn.x), smoothstep(0.05, 0.2, corn.x) * smoothstep(0.06, 0.2, px)); float line = 0.5 + 0.5 * cos((p.y - 0.4) * 7.854), thin = 1.0 - smoothstep(0.1, 0.35, px);
+        float shut = smoothstep(0.3, 1.7, corn.x); roofed = bed * max(smoothstep(0.3, 1.0, corn.x), smoothstep(0.05, 0.2, corn.x) * smoothstep(0.06, 0.2, px)); float line = 0.5 + 0.5 * cos((run_.y - 0.4) * 7.854), thin = 1.0 - smoothstep(0.1, 0.35, px);
         line = mix(0.4, pow(line, 3.0), thin);
         vec3 leafy = cornFar(corn, 0.25 + 0.5 * (vnoise(p * 0.09) * 0.6 + vnoise(p * 0.31) * 0.4));
         soil = mix(soil, mix(soil * 0.45, leafy * 0.42, 0.65), shut * bed); // light comes down through the leaves in their color

@@ -5,6 +5,7 @@ import { Kit, propMaterial, seeded } from "./kit";
 import type { Finish } from "./kit";
 import { GRASS } from "./grass";
 import type { Ground } from "./ground";
+import { IN_ROW } from "./trace";
 import { shade } from "./looks";
 import { Grove } from "./trees";
 import { scatter, scatterAt, thin, wind } from "./scatter";
@@ -230,7 +231,8 @@ export class Scenery {
     this.group.add(this.clods, scatter({
       across: ACROSS, count: perRow * rows, shape: stalk, upright: true,
       place: (i) => (rnd() < 0.18 ? null : { ...bit(1, 1, 0.6 + rnd() * 0.8, 0.7), x: ((i % perRow) + 0.3 + rnd() * 0.4) * STEP, z: (Math.floor(i / perRow) + 0.5) * 0.8 + (rnd() - 0.5) * 0.12 }),
-      vertex: /* glsl */ `vec4 soil = trace(root, 0.0);
+      head: IN_ROW,
+      vertex: /* glsl */ `root = inRow(root); vec4 soil = trace(root, 0.0);
         keep *= step(0.55, landAt(root).r) * (1.0 - step(0.4, soil.g));
         p.y *= 1.0 - 0.85 * smoothstep(0.2, 0.5, soil.b);
         tint = mix(vec3(0.584, 0.423, 0.181), vec3(0.266, 0.165, 0.061), tone);

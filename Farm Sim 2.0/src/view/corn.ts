@@ -8,11 +8,14 @@
  */
 import * as THREE from "three";
 import type { Farm } from "../game/farm";
-import { FIELDS } from "../game/land";
+import { ROW } from "../game/config";
+import { FIELDS, depthIn } from "../game/land";
+import { lapInside, onLap } from "../game/soil";
 import { NOISE } from "./kit";
 import { shade } from "./looks";
 import { scatter } from "./scatter";
 import type { Bit } from "./scatter";
+import { BEND, IN_ROW } from "./trace";
 
 /** Which way the camera looks across the land, as in the stage. */
 export const YAW = (38 * Math.PI) / 180;
@@ -122,21 +125,37 @@ const LEVELS = /* glsl */ `
   float rowsHere(vec2 w){ return inPatch(w, ${f1(ROWS / 2)}) * upTo(w, 165.0, 235.0); }
   float rowsOnly(vec2 w){ return inPatch(w, ${f1(ROWS / 2 - 10)}) * upTo(w, 110.0, 160.0); }`;
 
+/** Where rows stand in the laps round every field. They bend, so they're short cards where they run toward the camera and long ones where they run across. */
+function edgeRows(bit: (x: number, z: number) => Bit): Bit[] {
+  const out: Bit[] = [];
+  for (const f of FIELDS) for (const e of f.edges) for (let row = 0; row < BEND / ROW; row++) {
+    const deep = (row + 0.5) * ROW, lap = lapInside(e, deep), past = e.closed ? 0 : 12;
+    for (let s = -past, step = 0; s < lap.long + past; s += step) {
+      const p = onLap(lap, s), level = Math.abs(Math.sin(p.h));
+      step = level < 0.07 ? ROW_LONG : level < 0.35 ? 0.9 : 0.5;
+      // Where two sides meet at a sharp corner, each row stops at the other side's.
+      if (e.closed || Math.abs(depthIn(f, p) - deep) < 0.15) out.push({ ...bit(p.x, p.z), turn: step === ROW_LONG ? ROW_LONG : step * Math.abs(Math.cos(p.h)) + 0.5, leanX: row % 2 });
+    }
+  }
+  return out;
+}
+
 export class CornField {
   readonly group = new THREE.Group();
   private readonly near: THREE.Mesh;
   private readonly rows: THREE.Mesh;
   private readonly wide: THREE.Mesh;
+  private readonly edges: THREE.Mesh;
   private readonly litter = FIELDS.map(() => 0.2);
 
   constructor(r: THREE.WebGLRenderer, rnd: () => number) {
     const bit = (x: number, z: number, size = 1): Bit => ({ x, z, turn: rnd() * 6.283, size, tall: 1, leanX: 0, leanZ: 0, tone: rnd() });
     const GAP = 0.25, across = NEAR / GAP;
     this.near = scatter({
-      across: NEAR, count: across * (NEAR / 0.8), shape: plant(rnd, 8), upright: true, fade: "", uniforms: { ...cornIs, uSun: shade.uSun }, head: `attribute vec4 aPart; uniform vec3 uSun; ${CORN_GL} ${LEVELS}`,
+      across: NEAR, count: across * (NEAR / 0.8), shape: plant(rnd, 8), upright: true, fade: "", uniforms: { ...cornIs, uSun: shade.uSun }, head: `attribute vec4 aPart; uniform vec3 uSun; ${IN_ROW} ${CORN_GL} ${LEVELS}`,
       place: (i) => bit(((i % across) + 0.5 + (rnd() - 0.5) * 0.4) * GAP, (Math.floor(i / across) + 0.5) * 0.8 + (rnd() - 0.5) * 0.05),
-      vertex: /* glsl */ `vec4 corn = cornAt(root), under = trace(root, 0.0);
-        keep = step(0.02 + 0.96 * hash21(floor(root * vec2(5.0, 1.25))), nearHere(root)) * step(0.03, corn.x) * step(2.3, under.g) * step(under.b, 1.2);
+      vertex: /* glsl */ `root = inRow(root); vec4 corn = cornAt(root), under = trace(root, 0.0);
+        keep = step(0.0, landAt(root).r) * step(0.02 + 0.96 * hash21(floor(root * vec2(5.0, 1.25))), nearHere(root)) * step(0.03, corn.x) * step(2.3, under.g) * step(under.b, 1.2);
         float size = corn.x / ${FULL} * (0.9 + 0.16 * vnoise(root * 0.06) + 0.1 * tone), spread = pow(size, 0.55), up = position.y / ${FULL};
         p = position;
         if (aPart.x > 1.5) p = mix(vec3(0.0, aPart.x > 2.5 ? 1.05 : 2.25, 0.0), p, corn.z); // no tassel or ear yet
@@ -154,23 +173,29 @@ export class CornField {
 
     const [look, ups] = photograph(r, rnd), photo = { value: look }, photoUp = { value: ups }, card = new THREE.BufferGeometry();
     card.setAttribute("position", new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3)); card.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); card.setIndex([0, 1, 2, 0, 2, 3]);
-    const cards = (size: number, long: number, apart: number, shows: string): THREE.Mesh => {
-      const cols = Math.round(size / long), rows = Math.round(size / apart), varying = "varying vec3 vRow; varying vec2 vRoot;";
+    /** Upright cards along every row. `round` has the ones that follow the edges of the fields: where they stand and how wide they are. */
+    const cards = (size: number, long: number, apart: number, shows: string, round?: Bit[]): THREE.Mesh => {
+      const cols = Math.round(size / long), rows = Math.round(size / apart), varying = "varying vec3 vRow; varying vec2 vRoot, vSide;", wide = round ? "aSpot.z" : f1(long);
       return scatter({
-        across: size, count: cols * rows, shape: card, upright: true, fade: "", shadow: true, noShadow: `mod(floor(root.y / ${f1(apart)}), 2.0) > 0.5`, uniforms: { ...cornIs, tRow: photo, tUp: photoUp },
+        across: size, count: round?.length ?? cols * rows, shape: card, upright: true, fade: "", shadow: true, noShadow: round ? "aMore.y > 0.5" : `mod(floor(root.y / ${f1(apart)}), 2.0) > 0.5`, uniforms: { ...cornIs, tRow: photo, tUp: photoUp },
         head: `${varying} ${CORN_GL}`, fragmentHead: `${varying} uniform sampler2D tRow, tUp; uniform vec3 uAt; ${NOISE} ${CORN_GL} ${LEVELS}`,
-        place: (i) => bit(((i % cols) + 0.5) * long, (Math.floor(i / cols) + 0.5) * apart),
+        place: (i) => round?.[i] ?? bit(((i % cols) + 0.5) * long, (Math.floor(i / cols) + 0.5) * apart),
         vertex: /* glsl */ `vec4 corn = cornAt(root);
           keep = step(0.03, corn.x);
           float size = corn.x / ${FULL} * (0.94 + 0.16 * vnoise(root * 0.06) + 0.05 * tone);
-          p = vec3(position.x * ${f1(long)}, mix(${LOW.toFixed(2)}, ${HIGH.toFixed(2)}, position.y) * size, (tone - 0.5) * 0.1);
-          vRow = vec3(position.x * ${(long / ROW_LONG).toFixed(2)} + floor(tone * 15.0) / 15.0, position.y * 0.498 + 0.001 + 0.5 * step(corn.y, 0.35 + 0.3 * tone), tone); vMore = corn; vRoot = root + p.xz;
+          p = vec3(position.x * ${wide}, mix(${LOW.toFixed(2)}, ${HIGH.toFixed(2)}, position.y) * size, (tone - 0.5) * 0.1);
+          vSide = vec2(position.x, ${wide});
+          vRow = vec3(position.x * ${wide} / ${f1(ROW_LONG)} + floor(tone * 15.0) / 15.0, position.y * 0.498 + 0.001 + 0.5 * step(corn.y, 0.35 + 0.3 * tone), tone); vMore = corn; vRoot = root + p.xz;
           p.x += sin(uWind * 1.5 + root.x * 0.13 + root.y * 0.09) * 0.12 * position.y * position.y * size;`,
         // Gone where it's been cut, driven down, or never planted. No tassels before their time.
         cutout: /* glsl */ `vec4 row = texture2D(tRow, vRow.xy), kind = texture2D(tUp, vRow.xy) / max(row.a, 0.01); float finest = length(fwidth(vRoot));
           // From far off the gaps between leaves close up. Pinholes there would only glitter.
-          if (row.a * (1.0 - kind.g * (1.0 - vMore.z)) < mix(0.4, 0.06, smoothstep(0.05, 0.2, finest))) discard;
-          ${apart > 1
+          // A narrow card's sides are ragged, so no leaf ends in a straight cut.
+          if (row.a * (1.0 - kind.g * (1.0 - vMore.z))${round ? " * (vSide.y > 3.0 ? 1.0 : smoothstep(-0.05, 0.24, (0.5 - abs(vSide.x)) * vSide.y))" : ""} < mix(0.4, 0.06, smoothstep(0.05, 0.2, finest))) discard;
+          ${round ? "" : `if (landAt(vRoot).r < ${f1(BEND)}) discard;`}
+          ${round
+          ? "aim(vRoot); vec4 underC = trace(vRoot, 0.0); if (finest > 0.12) underC = max(max(underC, trace(vRoot + vec2(0.0, 0.6), 0.0)), max(trace(vRoot - vec2(0.0, 0.6), 0.0), max(trace(vRoot + vec2(0.6, 0.0), 0.0), trace(vRoot - vec2(0.6, 0.0), 0.0)))); if (underC.g < 2.3 || (finest < 0.12 && underC.b > 1.2)) discard;"
+          : apart > 1
           // From far off the map is coarse, so look to either side of the seam between two passes.
           ? "aim(vRoot); if (max(trace(vRoot + vec2(0.0, 0.6), 0.0).g, trace(vRoot - vec2(0.0, 0.6), 0.0).g) < 2.3) discard;"
           : "aim(vRoot); vec4 underC = trace(vRoot, 0.0); if (underC.g < 2.3 || underC.b > 1.2) discard;"}`,
@@ -186,7 +211,8 @@ export class CornField {
     const cell = "hash21(floor(vRoot * vec2(5.0, 1.25)))", clump = "hash21(floor(vRoot * vec2(1.0, 1.25)) + 3.0)";
     this.rows = cards(ROWS, ROW_LONG, 0.8, `0.02 + 0.96 * ${cell} < nearOnly(vRoot) || 0.02 + 0.96 * ${clump} > rowsHere(vRoot)`);
     this.wide = cards(WIDE, 6.4, 1.6, `0.02 + 0.96 * ${clump} < rowsOnly(vRoot)`);
-    this.group.add(this.near, this.rows, this.wide);
+    this.edges = cards(1e5, 1, 0.8, `0.02 + 0.96 * ${cell} < nearOnly(vRoot)`, edgeRows(bit));
+    this.group.add(this.near, this.rows, this.wide, this.edges);
   }
 
   update(farm: Farm, zoom: number): void {
@@ -198,6 +224,6 @@ export class CornField {
       any ||= c.height > 0.02;
       v.set(c.height, c.tan, THREE.MathUtils.smoothstep(c.progress, 0.55, 0.68), 1);
     });
-    this.near.visible = any && zoom < 42; this.rows.visible = any && zoom < 178; this.wide.visible = any && zoom > 30;
+    this.near.visible = any && zoom < 42; this.rows.visible = any && zoom < 178; this.wide.visible = any && zoom > 30; this.edges.visible = any;
   }
 }
