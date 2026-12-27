@@ -1,0 +1,74 @@
+# Farm Sim 2.0
+
+A ground-up rebuild. The old game in the parent folder is reference only; nothing here depends on it.
+
+**Play:** double-click `start-game.bat`, or run `npm run dev` here (port 5180).
+
+## The idea
+A 2.5D farm you run like a strategy game, on real land at true size. Fixed camera angle, real 3D machines. Pick tractors, right-click to send them, queue up jobs, and place buildings. Take the wheel when you feel like it. Services happen on their own once a tractor arrives; you wait, you don't hold a button.
+
+## What's in it so far
+A yard and four real fields (61 acres). Two tractors, a combine, two plows, a planter and two grain wagons. A full corn year: plow, plant, watch it grow, harvest with wagons hauling, then store or sell. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
+The farm saves itself. Not yet: sound, weeds and spraying, cattle, hired hands, buying machines.
+
+## The corn year
+- The game starts April 18. Plant April 15 to June 5; April 20 to May 10 yields best.
+- **Skip ahead** (click the date) lets days go by in a few seconds. Machines must be idle.
+- Corn ripens in about 125 days. It starts wet and dries in the field to 15%; wet corn weighs in lighter. From November the stalks go down and it loses more every day.
+- Goldie the combine holds 240 bushels, a wagon 480, the old bins 4,500. With no wagon around, the combine takes its own load in.
+- The elevator down the road pays the day's price, lowest from fall to spring and highest in early July.
+- There is one planter. A tractor that needs it waits, or takes it from one that's idle.
+- All the numbers are in `src/game/crop.ts` and `config.ts`.
+
+## Controls
+- **Left click** picks; drag a box for several. **Right click** sends them: ground, station, shed or plow. On a field it opens a menu that follows the crop: plow, plant, harvest, haul. **Shift** adds to the list; Shift + right click on a field skips the menu and drops a waypoint.
+- Clicking a **To do** card gives the job to whoever would finish it first, and never drops what a busy machine is on. Refuel, wash and repair go to the front of the list, then the machine goes back to work.
+- The **Jobs** panel lists every tractor's orders with farm time and your time at the current speed. Hover a waiting job for the × to remove it.
+- **Right-drag, WASD** slide the view; **wheel** zooms; **1-9** pick a tractor (again to go to it).
+- **P** work a field, **U** unload grain, **R** refuel, **C** wash, **T** repair, **G** park, **H** hitch or drop, **X** stop, **F** take the wheel.
+- **B** build; **R** / **Shift R** turn a building; **Esc** backs out. **Space** pauses, **M** opens the menu, **L** changes the light.
+
+## The land
+`src/game/land.ts` holds the real fields and gravel roads around a farmstead in Story County, Iowa, traced from the public aerial photo in photo pixels. To add a field, trace its outline there; plowing, routes, clicks and drawing all follow. `woods.ts` marks where the photo shows trees, so the driver goes around them. Only the farmyard itself is made up.
+
+Everything is true size, and 1x is real time (a 10-acre field is close to two hours of plowing), so speeds go up to 60x.
+
+## Saving
+- The farm saves itself every half minute, after days are skipped, and when the page is closed or hidden. **Menu** has "Save now" and "Start a new farm".
+- Saves live in the browser you play in, one farm each. `src/ui/store.ts` writes them. Regular saves use the browser's database, which can't finish while a page closes, so the closing save goes in localStorage (`flat.ts` squeezes it to fit); `Farm.pack()` and `Farm.unpack()` decide what's in them.
+- Everything comes back, half-done jobs included. If the shape of a save ever changes, raise `VERSION` in `farm.ts` and say how to read the old one, or old farms won't open (they are set aside, not deleted).
+- Add `?farm=test` to the address to play a separate farm. Use it for testing, so nobody's real farm gets touched.
+
+## Looks
+**Menu** (or `L`) changes the light and weather (`src/view/looks.ts`). Pictures are in `looks/`.
+- **Dust & sun** is the main look. **Mud season**, **Clear day**, **Harvest evening** and **Old photograph** are meant to come and go with the weather and time of day later on.
+- All are set in a real place. `country.ts` loads public USDA/USGS aerial photos of Story County, Iowa while playing (needs internet; falls back to plain ground), shifts them from summer to late fall, and stands 3D trees where the photo shows woods. `finish.ts` adds contact shading, haze and film grain.
+- Machines and buildings are the modern set only. `shapes.ts` has the tractor and combine bodies. The old set and the "Model farm" look were removed; the code as it was then is in `attic/before-modern-only.zip`.
+
+Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`).
+
+## Soil
+- `src/game/marks.ts` is the lasting record: every furrow and tire track as a shape, with straight runs merged into one. A plow bottom only marks the ground while it's down and moving forward.
+- `src/view/trace.ts` draws that record into four maps: fine around the camera, coarser further out, coarsest for the whole land. The near three wrap around as the camera moves, so only newly seen strips get drawn. Cost doesn't grow with more land or more machines.
+- `src/view/soilart.ts` turns the maps into shaped ground: one mesh that follows the camera, finest in the middle. `Curl` is the slice of earth rolling off each blade.
+- `src/view/scatter.ts` does the same for stalks, grass and clods: one patch that wraps around the camera.
+- Turned soil starts dark and dries paler over the day. The plow throws soil toward ground that's already turned.
+
+## Corn
+`src/view/corn.ts` draws it three ways: whole plants near the camera, cut-out pictures of rows further off, and painted ground from way up. The pictures are taken at load from the game's own camera angle, so the switch barely shows. All of them read the soil maps, so corn disappears exactly where the combine has cut. `season()` in `crop.ts` sets how green the grass and trees are.
+
+## Where things are
+- `src/game/`: the rules. No graphics, fully tested. Start with `config.ts` (all the numbers) and `farm.ts`. `tractor.ts` carries out orders, `route.ts` finds the way, `forecast.ts` estimates how long orders take (tests hold it to within 10% on every field), `buildings.ts` is what can be built.
+- `src/view/`: the picture. `machines.ts` is the tractor and plow, `harvest.ts` the planter, wagon and combine, `ground.ts` the yard, grass and roads, `structures.ts` the placeable buildings, `overlay.ts` rings and routes.
+- `src/ui/`: `controls.ts` turns clicks and keys into orders, `hud.ts` is the panels, `minimap.ts` the corner map.
+- `tests/*.sim.ts`: named that way so the old game's test run doesn't pick them up. Each field has its own file so they run at once.
+
+## Commits
+- Each finished round of work gets one local commit on `master`, once the typecheck and all tests pass. The message says in plain words what changed for the player.
+- Commits stay on this computer. Pushing to GitHub happens only when Hudson asks.
+- `git log --oneline -- "Farm Sim 2.0"` in the parent folder lists them.
+
+## Worth knowing
+- `Stage.warmUp` draws everything once at load, so nothing stutters the first time it appears.
+- Two materials with the same shader-editing code need their own `customProgramCacheKey`, or three.js silently shares one shader between them.
+- The preview pane slows a page to a few frames a second while hidden. Drive `window.__farm` by hand to test.

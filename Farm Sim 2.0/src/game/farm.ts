@@ -1,0 +1,426 @@
+/**
+ * The farm: land, buildings, machines, money and time. Knows nothing about
+ * graphics: the view reads this every frame, and the tests run it with no
+ * screen at all.
+ */
+import { BAY, KINDS, bayPose, depthInBox, into, outOf, overlap, spotOf } from "./buildings";
+import type { Building, BuildKind, Placed, Service } from "./buildings";
+import { DAY_START_MIN, OBSTACLES, PROPS, TOOLS, WEATHERING, YARD_TREES } from "./config";
+import type { Op, Pose, ToolKind } from "./config";
+import { CORN, YEAR, dateText, dayOf, dryDay, luckText } from "./crop";
+import type { PathPoint } from "./dubins";
+import { FIELDS, REACH, depthInRoad, fieldAt, wooded } from "./land";
+import type { Pt } from "./land";
+import { CUT, Marks, STRIDE } from "./marks";
+import { Roads } from "./route";
+import { BEFORE, PLANTED, SoilGrid } from "./soil";
+import { Tool, Tractor, ahead } from "./tractor";
+import type { Order } from "./tractor";
+
+export type Tone = "good" | "info" | "warn";
+export type FarmEvent =
+  | { type: "notice"; text: string; tone: Tone }
+  | { type: "hitched"; tractor: Tractor }
+  | { type: "built"; building: Building }
+  | { type: "newYear" };
+
+const far = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.z - b.z);
+/** What you get back for a building you take down. */
+export const REFUND = 0.5;
+
+/** Goes up when saved farms from before can no longer be opened. */
+const VERSION = 1;
+export type SavedFarm = ReturnType<Farm["pack"]>;
+
+export class Farm {
+  year = 1;
+  /** Day of the year, 1 to 365. */
+  day = dayOf(4, 18);
+  minutes = DAY_START_MIN;
+  money = 16000;
+  /** Bushels sold so far. */
+  sold = 0;
+  /** Working time since days were last skipped, in thousands of minutes. Marks on the ground record it. */
+  clock = 0;
+  /** Days going by in a blur, on the way to a date. */
+  passing: { from: number; days: number; done: number; seconds: number } | null = null;
+
+  readonly soils = FIELDS.map((f) => new SoilGrid(f));
+  readonly marks = new Marks();
+  readonly roads = new Roads();
+  readonly tractors: Tractor[] = [
+    new Tractor(this, 1, "Bluebell", "Marlow 130, 2009", { x: -52, z: -27, h: 0.25 }, "#2f6f9f", 15, 4812, 0.72, { oil: 0.24, filter: 0.38, tires: 0.55 }),
+    new Tractor(this, 2, "Rooster", "Marlow 130, 2012", { x: -46, z: -21, h: 0.1 }, "#a8321f", 31, 3377, 0.45, { oil: 0.6, filter: 0.7, tires: 0.8 }),
+    new Tractor(this, 3, "Goldie", "Harlan 4-row, 2008", { x: -9, z: 12, h: Math.PI }, "#e2ae00", 38, 2240, 0.3, { oil: 0.7, filter: 0.6, tires: 0.7 }, "combine"),
+  ];
+  readonly tools: Tool[] = [
+    new Tool(1, "plow", "Old plow", { x: -57, z: -12, h: 0 }, 0.62), new Tool(2, "plow", "Spare plow", { x: -57, z: -5, h: 0 }, 0.8),
+    new Tool(3, "planter", "Planter", { x: -9, z: -21, h: Math.PI }), new Tool(4, "wagon", "Red wagon", { x: -3, z: -2, h: Math.PI }), new Tool(5, "wagon", "Grey wagon", { x: -3, z: 4.5, h: Math.PI }),
+  ];
+  buildings: Building[] = [
+    { id: 1, kind: "shop", x: -38, z: -44, h: Math.PI / 2, fixed: true },
+    { id: 2, kind: "fuel", x: -27, z: -20.1, h: Math.PI / 2 },
+    { id: 3, kind: "wash", x: -43.5, z: 2.4, h: Math.PI / 2 },
+    { id: 4, kind: "bins", x: -18.4, z: -44, h: Math.PI / 2, fixed: true, grain: 0 },
+    { id: 5, kind: "elevator", x: 440, z: -90, h: Math.PI / 2, fixed: true },
+  ];
+  /** Goes up when a building is put up, moved or taken down. */
+  built = 0;
+  /** The tractor you're driving yourself, if any. */
+  driver: Tractor | null = null;
+  private lastId = 100;
+  private listeners: ((e: FarmEvent) => void)[] = [];
+
+  constructor() {
+    const [bluebell, rooster, goldie] = this.tractors as [Tractor, Tractor, Tractor];
+    bluebell.log.push(
+      { year: -9, day: 1, hours: 2950, text: "Grandpa rebuilt the engine over the winter." },
+      { year: -3, day: 1, hours: 4390, text: "Front axle welded after the culvert incident." },
+      { year: 0, day: 90, hours: 4812, text: "Handed down to you, with the farm." },
+    );
+    rooster.log.push({ year: -5, day: 1, hours: 2610, text: "Bought at the Hanson sale. Runs better than it looks." }, { year: 0, day: 90, hours: 3377, text: "Handed down to you, with the farm." });
+    goldie.log.push({ year: -2, day: 230, hours: 1980, text: "New chains and snouts on the corn head." }, { year: 0, day: 90, hours: 2240, text: "Handed down to you, with the farm." });
+    this.roads.setBuildings(this.buildings);
+  }
+
+  on(fn: (e: FarmEvent) => void): void { this.listeners.push(fn); }
+  emit(e: FarmEvent): void { for (const fn of this.listeners) fn(e); }
+  notice(text: string, tone: Tone = "info"): void { this.emit({ type: "notice", text, tone }); }
+
+  /** The day, with how much of it has gone by while days are being skipped. */
+  get moment(): number { return this.day + (this.passing ? this.passing.done % 1 : 0); }
+  soil(id: string): SoilGrid { return this.soils.find((s) => s.field.id === id)!; }
+
+  // ---- Saving -----------------------------------------------------------------
+
+  /** The whole farm as plain data. Change what's in here and `VERSION` must go up. */
+  pack() {
+    const { year, day, minutes, sold, clock, lastId, buildings, marks } = this;
+    return structuredClone({
+      version: VERSION, year, day, minutes, sold, clock, lastId, buildings,
+      money: this.money + this.tractors.reduce((n, t) => n + t.owed, 0),
+      soils: this.soils.map((s) => ({ id: s.field.id, ...s.pack() })),
+      tools: this.tools.filter((p) => !p.by).map((p) => p.pack()), tractors: this.tractors.map((t) => t.pack()),
+      marks: marks.data.slice(0, marks.count * STRIDE), first: marks.first,
+    });
+  }
+
+  /** Carry on a saved farm. Only for a new one that nothing has looked at yet. */
+  unpack(saved: SavedFarm): void {
+    if (saved.version !== VERSION) throw new Error(`Saved by another version of the game (${saved.version})`);
+    const s = structuredClone(saved), { year, day, minutes, sold, clock, lastId, buildings, money } = s;
+    Object.assign(this, { year, day, minutes, sold, clock, lastId, buildings, money });
+    this.roads.setBuildings(this.buildings);
+    this.built++;
+    this.marks.load(s.marks, s.first);
+    for (const q of s.soils) this.soils.find((x) => x.field.id === q.id)?.unpack(q);
+    for (const q of s.tools) this.tools.find((x) => x.id === q.id)?.unpack(q);
+    for (const q of s.tractors) this.tractors.find((x) => x.id === q.id)?.unpack(q);
+    // Everyone gets their list before anyone starts, since some jobs need two machines.
+    for (const q of s.tractors) {
+      const t = this.tractors.find((x) => x.id === q.id), [now, ...later] = q.orders;
+      if (!t || !now) continue;
+      // Done, and just pulling off the field.
+      if ((now.kind === "plow" || now.kind === "plant") && !this.soil(now.field).share(BEFORE[now.kind])) { t.queue.push(...later); continue; }
+      // The field was already cut, and only the last load was left to put away.
+      if ((now.kind === "harvest" || now.kind === "haul") && !this.soil(now.field).share(PLANTED)) { if ((t.tool?.grain ?? 0) > 0.5) t.queue.push({ kind: "use", building: this.store(t).id }); } else t.queue.push(now);
+      t.queue.push(...later);
+    }
+    for (const t of this.tractors) t.resume();
+  }
+
+  // ---- Machines ---------------------------------------------------------------
+
+  /** Everything parked or standing that isn't `t` or on it. */
+  others(t: Tractor): Pt[] {
+    const parked = this.tractors.filter((o) => o !== t && !o.driving && (!o.busy || (!o.path && (o.at !== null || (o.order?.kind === "haul" && o.waiting !== null)))));
+    // Someone about to pull up to a station is as good as there.
+    const soon = this.tractors.flatMap((o) => { if (o === t || !o.bound) return []; const s = spotOf(o.bound, o.combine); return o.tool?.kind === "wagon" ? [s, ahead(s, -6)] : [s]; });
+    return [...soon, ...parked.flatMap((o) => o.combine ? [ahead(o.pose, 2), ahead(o.pose, -3.5)] : [ahead(o.pose, 1)]), ...parked.flatMap((o) => o.tool?.kind === "wagon" ? [o.tool.pose] : []), ...this.tools.filter((p) => !p.by && p !== t.fetching).map((p) => p.kind === "wagon" ? p.pose : ahead(p.pose, -3))];
+  }
+
+  route(t: Tractor, to: Pt & { h?: number }): PathPoint[] {
+    const tall = this.soils.filter((s) => (s.corn(this.day)?.height ?? 0) > 0.5);
+    this.roads.standing = tall.length ? (x, z) => tall.some((s) => s.at(x, z) === PLANTED) : null;
+    return this.roads.plan(t.pose, to, this.others(t), t.radius);
+  }
+
+  /** The machine right in front of this one, or right behind if it's backing up. */
+  inTheWay(t: Tractor, reverse: boolean): Tractor | null {
+    // Everything between its nose and where it would stop, not just the far end, or it misses someone crossing.
+    const { x, z, h } = t.pose, a0 = reverse ? -4.5 : t.spec.nose + 0.5, a1 = reverse ? -4.5 : t.spec.nose + 2.7 + Math.abs(t.speed) * 0.6;
+    const near = (p: Pt): boolean => { const dx = p.x - x, dz = p.z - z, on = dx * Math.cos(h) + dz * Math.sin(h); return Math.hypot(on - Math.min(a1, Math.max(a0, on)), dz * Math.cos(h) - dx * Math.sin(h)) <= 2.9; };
+    return this.tractors.find((o) => {
+      if (o === t || (!o.busy && this.shedAt(o.pose))) return false;
+      const nose = near(ahead(o.pose, 1.2));
+      if (!nose && !((o.combine || o.towing) && near(ahead(o.pose, -3.5))) && !(o.tool?.kind === "wagon" && near(o.tool.pose))) return false;
+      // Nose to nose, or each waiting on the other: the first tractor goes.
+      const facing = nose && Math.cos(o.pose.h - t.pose.h) < -0.3 && o.busy;
+      return !(facing || o.yielding) || o.id < t.id;
+    }) ?? null;
+  }
+
+  /** How far to pull over to the right for anyone coming the other way. */
+  pullOver(t: Tractor): number {
+    const me = t.lane ?? t.pose, cos = Math.cos(me.h), sin = Math.sin(me.h);
+    let over = 0;
+    for (const o of this.tractors) {
+      if (o === t || !o.busy || Math.abs(o.speed) < 0.5) continue;
+      const it = o.lane ?? o.pose, dx = it.x - me.x, dz = it.z - me.z, on = dx * cos + dz * sin, side = dz * cos - dx * sin;
+      // Four meters apart will do, each giving half, or all of it for one working a row.
+      if (Math.cos(it.h - me.h) < -0.5 && on > -10 && on < 55 && Math.abs(side) < 4) over = Math.max(over, (4 + side) * (o.pass ? 1 : 0.5));
+    }
+    return over;
+  }
+
+  freeTool(t: Tractor, kind: ToolKind): Tool | null {
+    return this.tools.filter((p) => p.kind === kind && !p.by && !this.tractors.some((o) => o !== t && o.fetching === p)).sort((a, b) => far(a.pose, t.pose) - far(b.pose, t.pose))[0] ?? null;
+  }
+
+  /** Tractors carting corn off a field right now. */
+  haulers(field: string): Tractor[] { return this.tractors.filter((t) => t.order?.kind === "haul" && t.order.field === field && !t.stalled); }
+  /** The combine on a field, or with `soon`, one that has it on its list. */
+  combineOn(field: string, soon = false): Tractor | null {
+    const is = (o: Order | null): boolean => o?.kind === "harvest" && o.field === field;
+    return this.tractors.find((t) => is(t.order) || (soon && t.queue.some(is))) ?? null;
+  }
+  roomIn(b: Building): number { return (KINDS[b.kind].room ?? 0) - (b.grain ?? 0); }
+  /** The nearest bin with space, or the elevator if they're all full. */
+  store(t: Tractor): Building {
+    const open = this.buildings.filter((b) => KINDS[b.kind].service === "grain" && this.roomIn(b) > 1), bins = open.filter((b) => b.kind !== "elevator");
+    return (bins.length ? bins : open).sort((a, b) => far(a, t.pose) - far(b, t.pose))[0]!;
+  }
+  /** All the corn in store, and all the space there is for it. */
+  get stored(): number { return this.buildings.reduce((n, b) => n + (b.grain ?? 0), 0); }
+  get storage(): number { return this.buildings.reduce((n, b) => n + (b.kind === "elevator" ? 0 : KINDS[b.kind].room ?? 0), 0); }
+
+  /** Off the nearest corner of a field, clear of where machines turn and of anyone else standing or headed there. */
+  waitingSpot(t: Tractor, soil: SoilGrid): Pt | null {
+    const { poly, center } = soil.field, taken = this.tractors.filter((o) => o !== t).flatMap((o) => [o.pose, ...(o.tool?.kind === "wagon" ? [o.tool.pose] : []), ...(o.path ? [o.path[o.path.length - 1]!] : [])]);
+    for (const p of [...poly].sort((a, b) => far(a, t.pose) - far(b, t.pose))) for (const out of [20, 30, 40]) {
+      const d = far(p, center), ok = this.roads.standable(p.x + ((p.x - center.x) / d) * out, p.z + ((p.z - center.z) / d) * out);
+      if (ok && !fieldAt(ok.x, ok.z) && depthInRoad(ok) < -2 && !taken.some((q) => far(q, ok) < 11)) return ok;
+    }
+    return null;
+  }
+
+  /** The nearest building offering a service, a free one if possible. */
+  nearest(t: Tractor, s: Service): Building | null {
+    const cost = (b: Building): number => far(b, t.pose) + (this.tractors.some((o) => o !== t && (o.at === b || o.bound === b)) ? 150 : 0);
+    return this.buildings.filter((b) => KINDS[b.kind].service === s).sort((a, b) => cost(a) - cost(b))[0] ?? null;
+  }
+
+  /** The nearest shed with a bay free, or null. */
+  nearestBay(t: Tractor): Building | null {
+    return this.buildings.filter((b) => KINDS[b.kind].bays && this.freeBay(b, t) !== null).sort((a, b) => far(a, t.pose) - far(b, t.pose))[0] ?? null;
+  }
+
+  /** What stands in a bay. */
+  inBay(b: Building, bay: number): { tractor: Tractor | null; tool: Tool | null } {
+    const here = (p: Pose): boolean => { const { f, s } = into(b, p.x, p.z); return Math.abs(f) < KINDS[b.kind].d / 2 && Math.abs(s - (bay - (KINDS[b.kind].bays - 1) / 2) * BAY.w) < BAY.w / 2; };
+    const tractor = this.tractors.find((t) => here(t.pose)) ?? null;
+    return { tractor, tool: tractor?.towing ?? this.tools.find((p) => !p.by && here(p.pose)) ?? null };
+  }
+  bayFree(b: Building, bay: number, t: Tractor): boolean {
+    const { tractor, tool } = this.inBay(b, bay);
+    return (!tractor || tractor === t) && (!tool || tool.by === t) && !this.tractors.some((o) => o !== t && o.berth?.building === b.id && o.berth.bay === bay);
+  }
+  freeBay(b: Building, t: Tractor): number | null {
+    const free = Array.from({ length: KINDS[b.kind].bays }, (_, i) => i).filter((i) => this.bayFree(b, i, t));
+    return free.sort((i, j) => far(bayPose(b, i), t.pose) - far(bayPose(b, j), t.pose))[0] ?? null;
+  }
+
+  /** The shed over a spot, if there is one. */
+  shedAt(p: Pt): Building | null { return this.buildings.find((b) => KINDS[b.kind].bays > 0 && depthInBox(b, KINDS[b.kind].solid[0]!, p.x, p.z) > 0) ?? null; }
+
+  /** Where an order will take a tractor, for drawing it. */
+  whereTo(o: Order): Pt | null {
+    if (o.kind === "move") return o;
+    if ("field" in o) return this.soil(o.field).field.center;
+    if (o.kind === "hitch") return this.tools.find((p) => p.id === o.tool)?.hitch ?? null;
+    if (o.kind === "fix" || o.kind === "paint") { const s = this.buildings.find((b) => b.kind === "shop"); return s ? outOf(s, 10.6, 1.5) : null; }
+    if (o.kind === "drop") return null;
+    const b = this.buildings.find((q) => q.id === (o.kind === "sell" ? o.from : o.building)), k = b && KINDS[b.kind];
+    return b && k ? outOf(b, k.spot?.f ?? k.d / 2 + 5, k.spot?.s ?? 0) : null;
+  }
+
+  // ---- Building -----------------------------------------------------------------
+
+  /** Why something can't go here, or null if it can. `moving` is ignored, being on its way out. */
+  whyNotBuild(p: Placed, moving?: Building): string | null {
+    const k = KINDS[p.kind], [f0, s0, f1, s1] = k.area;
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) {
+      const { x, z } = outOf(p, f0 + ((f1 - f0) * i) / 8, s0 + ((s1 - s0) * j) / 8);
+      if (x < REACH.x0 + 4 || x > REACH.x1 - 4 || z < REACH.z0 + 4 || z > REACH.z1 - 4) return "Off your land";
+      if (fieldAt(x, z)) return "That's crop ground";
+      if (depthInRoad({ x, z }) > -1) return "Too close to the road";
+      if (wooded(x, z)) return "Trees in the way";
+      if ([...OBSTACLES, ...PROPS].some((o) => x > o.x0 - 0.6 && x < o.x1 + 0.6 && z > o.z0 - 0.6 && z < o.z1 + 0.6)) return "Something's already there";
+    }
+    if (YARD_TREES.some(([x, z]) => depthInBox(p, k.area, x, z) > -1.5)) return "Trees in the way";
+    for (const b of this.buildings) {
+      if (b === moving) continue;
+      const q = KINDS[b.kind];
+      if (k.solid.some((s) => overlap(p, s, b, q.area)) || q.solid.some((s) => overlap(p, k.area, b, s))) return `Too close to the ${q.name.toLowerCase()}`;
+    }
+    const near = (m: Pose, nose: number, tail: number): boolean => k.solid.some((s) => overlap(p, s, m, [-tail, -1.8, nose, 1.8]));
+    if (this.tractors.some((t) => near(t.pose, t.spec.nose, t.towing && t.tool!.kind !== "wagon" ? TOOLS[t.tool!.kind].tail : t.spec.tail) || (t.tool?.kind === "wagon" && near(t.tool.pose, 5, 2.8))) || this.tools.some((q) => !q.by && (q.kind === "wagon" ? near(q.pose, 5, 2.8) : near(q.pose, 0, TOOLS[q.kind].tail)))) return "A machine is parked there";
+    return null;
+  }
+
+  build(kind: BuildKind, at: Pose): Building | null {
+    const no = this.money < KINDS[kind].price ? "Not enough money" : this.whyNotBuild({ kind, ...at });
+    if (no) { this.notice(`${no}.`, "warn"); return null; }
+    this.money -= KINDS[kind].price;
+    const b: Building = { id: ++this.lastId, kind, x: at.x, z: at.z, h: at.h };
+    if (KINDS[kind].room) b.grain = 0;
+    this.buildings.push(b);
+    this.changed(b);
+    return b;
+  }
+
+  /** Why a building can't be moved or taken down, or null. */
+  whyNotMove(b: Building): string | null {
+    if (b.fixed) return "That's been there longer than you have";
+    if (this.tractors.some((t) => t.at === b || t.bound === b || t.berth?.building === b.id)) return "It's in use";
+    for (let i = 0; i < KINDS[b.kind].bays; i++) { const { tractor, tool } = this.inBay(b, i); if (tractor || tool) return "Clear it out first"; }
+    if ((b.grain ?? 0) > 1) return "Empty the corn out first";
+    return null;
+  }
+
+  move(b: Building, at: Pose): boolean {
+    const no = this.whyNotMove(b) ?? this.whyNotBuild({ kind: b.kind, ...at }, b);
+    if (no) { this.notice(`${no}.`, "warn"); return false; }
+    b.x = at.x; b.z = at.z; b.h = at.h;
+    this.changed(b);
+    return true;
+  }
+
+  remove(b: Building): boolean {
+    const no = this.whyNotMove(b);
+    if (no) { this.notice(`${no}.`, "warn"); return false; }
+    this.buildings = this.buildings.filter((q) => q !== b);
+    this.money += Math.round(KINDS[b.kind].price * REFUND);
+    this.changed();
+    return true;
+  }
+
+  private changed(b?: Building): void {
+    this.roads.setBuildings(this.buildings);
+    this.built++;
+    if (b) this.emit({ type: "built", building: b });
+  }
+
+  // ---- Fields ---------------------------------------------------------------------
+
+  /** Why a job can't be done on a field today, or null if it can. */
+  whyNot(op: Op, s: SoilGrid): string | null {
+    const corn = s.corn(this.day);
+    if (op === "harvest") {
+      if (!corn) return "Nothing to harvest";
+      if (!s.isRipe(this.day)) return s.ripe ? `Not ripe until ${dateText(s.ripe + 1)}` : "It won't ripen before winter";
+      return corn.moisture > CORN.tooWet ? `Too wet to pick until ${dateText(s.ripe! + (CORN.wet - CORN.tooWet) / CORN.dryPerDay + 1)}` : null;
+    }
+    if (op === "plow") return corn ? "There's corn growing" : this.day < dayOf(3, 10) || this.day > dayOf(12, 8) ? "The ground is frozen" : s.share(BEFORE.plow) <= 0 ? "Already plowed" : null;
+    if (s.next !== "plant") return corn ? "Already planted" : "Plow it first";
+    return this.day < CORN.plantFrom ? `Too cold to plant until ${dateText(CORN.plantFrom)}` : this.day > CORN.plantTo ? "Too late for corn this year" : null;
+  }
+
+  /** The job a field is ready for, or will be next. */
+  jobFor(s: SoilGrid): Op { return s.isRipe(this.day) ? "harvest" : s.next; }
+
+  // ---- The year -------------------------------------------------------------------
+
+  /** Why days can't be skipped now, or null. */
+  get whyNotSkip(): string | null {
+    const t = this.tractors.find((q) => q.busy || q.driving);
+    return this.passing ? "Days are going by" : t ? `${t.name} is still working` : null;
+  }
+
+  /** Dates worth skipping to, soonest first. `days` is how many away. */
+  get dates(): { label: string; note: string; days: number; warn?: boolean }[] {
+    const out: { label: string; note: string; days: number; warn?: boolean }[] = [], until = (d: number): number => Math.ceil(d) - this.day;
+    const add = (label: string, days: number, note = dateText(this.day + days), warn = false): void => { if (days > 0) out.push({ label, note, days, warn }); };
+    add("Tomorrow", 1); add("Next week", 7);
+    const corn = this.soils.filter((s) => s.corn(this.day)), ripe = corn.flatMap((s) => s.ripe ?? []), dry = corn.flatMap((s) => dryDay(s.planted) ?? []);
+    if (!corn.length && this.day < CORN.plantFrom) add("Planting time", until(CORN.plantFrom));
+    if (ripe.length) {
+      add("When the corn is ripe", until(Math.max(...ripe) + (CORN.wet - CORN.tooWet) / CORN.dryPerDay + 1), `${dateText(Math.max(...ripe) + 10)}, still wet`);
+      add("When the corn is dry", until(Math.min(Math.max(...dry), CORN.fallsFrom)), `${dateText(Math.min(Math.max(...dry), CORN.fallsFrom))}, full weight`);
+    }
+    if (this.stored > 1 && this.day !== CORN.peakDay) add("When corn sells highest", (CORN.peakDay - this.day + YEAR) % YEAR, `${dateText(CORN.peakDay)}${corn.length && this.day > CORN.peakDay ? ", loses what's standing" : ""}`, corn.length > 0 && this.day > CORN.peakDay);
+    add("Next spring", YEAR - this.day + dayOf(4, 10), corn.length ? "Loses the corn still standing" : dateText(dayOf(4, 10)), corn.length > 0);
+    return out.sort((a, b) => a.days - b.days);
+  }
+
+  /** Let days go by. They take a few seconds, so you can watch things grow. */
+  skip(days: number): boolean {
+    const no = this.whyNotSkip;
+    if (no) { this.notice(`${no}.`, "warn"); return false; }
+    this.passing = { from: this.minutes, days, done: 0, seconds: Math.min(16, 1.4 + days * 0.11) };
+    return true;
+  }
+  /** Carry the skipping on by some real seconds. */
+  pass(real: number): void {
+    const p = this.passing;
+    if (!p) return;
+    const was = Math.floor(p.done);
+    p.done = Math.min(p.days, p.done + (real / p.seconds) * p.days);
+    for (let i = was; i < Math.floor(p.done); i++) this.newDay();
+    this.clock += (real / p.seconds) * 3; // plowed ground dries out
+    // Stay in daylight rather than flash day and night, and end on a morning.
+    const f = p.done / p.days;
+    this.minutes = p.from + (DAY_START_MIN - p.from) * f + 330 * Math.sin(Math.PI * f) * Math.max(0, 1 - Math.abs(p.from - 600) / 900);
+    if (p.done < p.days) return;
+    this.minutes = DAY_START_MIN;
+    this.passing = null;
+    this.settle();
+  }
+
+  /** Wind the marks' clock back to zero, so their times stay small. */
+  private settle(): void {
+    for (const t of this.tractors) t.liftTracks();
+    this.marks.rewind(this.clock);
+    this.clock = 0;
+  }
+
+  private newDay(): void {
+    this.day++;
+    this.weather(0.12 / 180);
+    if (this.day <= YEAR) return;
+    this.day = 1;
+    this.year++;
+    for (const s of this.soils) if (s.lose()) this.notice(`Winter took the corn on the ${s.field.name.toLowerCase()}.`, "warn");
+    // Snow and frost wipe the ground clean, except where it's been plowed.
+    this.marks.keep((kind, x, z) => kind === CUT && fieldAt(x, z) !== null && this.soils.some((s) => s.field === fieldAt(x, z) && !s.share(BEFORE.plow)));
+    this.emit({ type: "newYear" });
+  }
+
+  /** A line on how the crop is doing, for the panels. */
+  outlook(s: SoilGrid): string | null {
+    const c = s.corn(this.day);
+    if (!c) return null;
+    if (c.progress >= 1) return `Ripe, ${c.moisture.toFixed(0)}% water. About ${Math.round(s.yield(this.day, this.year))} bushels an acre.`;
+    const what = c.height < 0.05 ? "Not up yet" : c.height < 1 ? `Knee-high at ${Math.round(c.height * 39.4)} inches` : `${(c.height * 3.28).toFixed(0)} feet tall`;
+    return `${c.height < 0.45 && c.height >= 0.05 ? `Up ${Math.round(c.height * 39.4)} inches` : what}. ${s.ripe ? `Ripe about ${dateText(s.ripe + 1)}${this.day > 200 ? `, after ${luckText(this.year)}` : ""}.` : "It went in too late to ripen."}`;
+  }
+
+  /** Advance by `seconds` of farm time (already scaled by the speed buttons). */
+  update(seconds: number): void {
+    if (seconds <= 0) return;
+    if (this.passing) return;
+    const steps = Math.max(1, Math.ceil(seconds * 30)), dt = seconds / steps;
+    for (let i = 0; i < steps; i++) {
+      for (const t of this.tractors) t.step(dt);
+      this.minutes += dt / 60;
+      this.clock += dt / 60000;
+      if (this.minutes >= 1440) { this.minutes -= 1440; this.newDay(); }
+    }
+    this.weather((WEATHERING * seconds) / 3600);
+  }
+
+  /** Sun and rain on anything not under a roof. */
+  private weather(amount: number): void {
+    for (const m of [...this.tractors, ...this.tools]) if (!this.shedAt(m instanceof Tool && m.by ? m.by.pose : m.pose)) m.fade = Math.min(1, m.fade + amount);
+  }
+}

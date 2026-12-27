@@ -1,0 +1,179 @@
+/**
+ * How long a machine's list of jobs will take, and what it will use. Worked
+ * out from distances, rows and wear rather than played ahead, so it's quick
+ * enough to keep on screen. The tests hold it to what really happens.
+ */
+import { BAY_EXIT, KINDS, spotOf } from "./buildings";
+import type { Building } from "./buildings";
+import { OPS, PART_IDS, PART_INFO, PRICES, SERVICE, TOOLS, TRACTOR, WEAR_PER_HOUR } from "./config";
+import type { Op, PartId, ToolKind } from "./config";
+import { CORN } from "./crop";
+import type { Pt } from "./land";
+import { AFTER, BEFORE } from "./soil";
+import type { SoilGrid } from "./soil";
+import { LOW, isFieldwork, passExtra } from "./tractor";
+import type { Order, Parts, Tractor } from "./tractor";
+
+export interface Leg {
+  order: Order;
+  /** Seconds of farm time left on it. */
+  seconds: number;
+  /** Ground it will cover, corn it will move, and trips to the tank along the way. */
+  acres: number; bushels: number; stops: number;
+}
+export interface Forecast {
+  legs: Leg[]; seconds: number;
+  /** Fuel burned, and what it'll cost to buy along the way. */
+  gallons: number; cost: number;
+  /** The first part that will be worn out before it's all done. */
+  wearsOut: PartId | null;
+}
+
+/** Turning round between rows, and getting going or stopping on a drive. */
+const TURN: Record<Op, number> = { plow: 9.5, plant: 9.5, harvest: 13 }, START_STOP = 6;
+/** Each time the combine stops for a wagon: backing up, and the wagon pulling in. */
+const MEET = 45;
+/** Roads and gates make a drive longer than the crow flies. */
+const WINDING = 1.2;
+/** Backing up to something, there and lined up. */
+const BACK_IN = BAY_EXIT / TRACTOR.reverseSpeed + 2;
+
+/** `plan` asks "what if it did this instead?", with `crew` tractors sharing any field work. */
+export function forecast(t: Tractor, plan?: Order[], crew = 1): Forecast {
+  const farm = t.farm, out: Forecast = { legs: [], seconds: 0, gallons: 0, cost: 0, wearsOut: null };
+  const live = !plan && t.order !== null, orders = plan ?? [...(t.order ? [t.order] : []), ...t.queue];
+  let at: Pt = t.pose, fuel = t.fuel, tool: ToolKind | null = t.towing?.kind ?? null, washed = false;
+  const tank = t.spec.tankGal, road = t.spec.roadSpeed;
+  /** Share of each field in each state, as the jobs ahead of this one will leave it. */
+  const ground = new Map<SoilGrid, number[]>(), shares = (s: SoilGrid): number[] => { let g = ground.get(s); if (!g) ground.set(s, g = [0, 1, 2].map((n) => s.share(n))); return g; };
+  // Parts wear as it goes, which slows it down and burns more fuel.
+  const parts: Parts = { ...t.parts, shares: t.plow?.shares ?? 1 }, fixed = new Set<PartId>();
+  const wear = (seconds: number, strain: number, plowing = 0): void => {
+    for (const id of PART_IDS) {
+      const was = parts[id];
+      parts[id] = Math.max(0, was - (WEAR_PER_HOUR[id] * (id === "shares" ? plowing : strain) * seconds) / 3600);
+      if (was > 0.03 && parts[id] <= 0.03) out.wearsOut ??= id;
+    }
+  };
+
+  const burn = (gal: number): void => { out.gallons += gal; fuel -= gal; };
+  const fill = (): number => { const room = Math.max(0, tank - fuel); fuel += room; out.cost += room * PRICES.fuelPerGal; return room / SERVICE.gallonsPerSecond; };
+  const moving = (s: number): number => { wear(s, 0.2); burn((t.burn(t.spec.fuelRoad, parts.oil) * s) / 3600); return s; };
+  const drive = (to: Pt): number => { const d = Math.hypot(to.x - at.x, to.z - at.z) * WINDING; at = to; return d < 1 ? 0 : moving(d / (road * t.pull(null, parts)) + START_STOP); };
+  /** The rest of the leg it's on right now. */
+  const rest = (): number => { const p = t.path; return p ? moving((p[p.length - 1]!.s - t.along) / Math.max(1.5, Math.min(road * t.pull(null), Math.abs(t.speed) + 3))) : 0; };
+  const nearest = (service: "fuel" | "shop"): Building | null => farm.nearest(t, service);
+  /** Whoever is at a station now has to finish first. */
+  const line = (b: Building): number => t.waiting ? farm.tractors.reduce((s, o) => s + (o !== t && (o.at === b || o.bound === b) ? o.work?.left ?? 20 : 0), 0) : 0;
+
+  /** Pick up a tool, putting away whatever's on. */
+  const fetch = (kind: ToolKind): number => {
+    if (tool === kind) return 0;
+    const p = t.fetching?.kind === kind ? t.fetching : farm.freeTool(t, kind);
+    if (!p) return 0;
+    const away = tool && t.tool ? drive(t.tool.home) + 12 : 0;
+    tool = kind;
+    if (kind === "plow") parts.shares = p.shares;
+    return away + drive(p.hitch) + 10;
+  };
+  const elevator = farm.buildings.find((q) => q.kind === "elevator")!;
+  /** Trips to a bin and back to `home`, for so many bushels in loads of `size`. */
+  const trips = (bushels: number, size: number, to: Building, home: Pt, rate: number): number => {
+    const n = Math.ceil(bushels / size - 0.02);
+    let s = bushels / rate;
+    for (let k = 0; k < n; k++) s += drive(spotOf(to, t.combine)) + drive(home);
+    return s;
+  };
+  /** Seconds of field work, by one machine, for a share of a field. */
+  const work = (op: Op, soil: SoilGrid, left: number, m: Tractor): [number, number] => [left * (soil.length + soil.passes * passExtra(op)) / (OPS[op].speed * m.pull(op, m === t ? parts : undefined)), left * soil.passes * TURN[op] / m.pull(null, m === t ? parts : undefined)];
+
+  orders.forEach((o, i) => {
+    const now = live && i === 0, leg: Leg = { order: o, seconds: 0, acres: 0, bushels: 0, stops: 0 }, b = "building" in o ? farm.buildings.find((q) => q.id === o.building) ?? null : null;
+    /** Get to a station: carry on if it's already on the way, there, or being served. */
+    const reach = (s: Building): number => { const spot = spotOf(s, t.combine); if (now && t.at === s) { at = spot; return 0; } if (now && t.bound === s) { at = spot; return rest(); } return (now ? line(s) : 0) + drive(spot); };
+    switch (o.kind) {
+      case "move": if (now) { leg.seconds = rest(); at = o; } else leg.seconds = drive(o); break;
+      case "use": {
+        if (!b) break;
+        if (now && !t.work && !t.bound && !t.waiting && t.at !== b) { leg.seconds = rest(); break; } // served, and pulling clear
+        leg.seconds = reach(b);
+        const s = KINDS[b.kind].service;
+        if (s === "fuel") leg.seconds += fill();
+        if (s === "grain") leg.seconds += now && t.work ? t.work.left : (t.tool?.grain ?? 0) / (t.combine ? SERVICE.unload : SERVICE.dump);
+        if (s === "wash") { leg.seconds += now && t.work ? t.work.left : washed ? 0 : SERVICE.washBase + SERVICE.washPerDirt * Math.max(t.dirt.level, tool ? t.towing?.dirt.level ?? 0 : 0); washed = true; }
+        break;
+      }
+      case "fix": case "paint": {
+        const shop = t.at?.kind === "shop" ? t.at : nearest("shop");
+        if (!shop) break;
+        leg.seconds = reach(shop);
+        if (o.kind === "paint") { leg.seconds += now && t.work ? t.work.left : SERVICE.paint; out.cost += now && t.work ? 0 : PRICES.paint; break; }
+        for (const p of o.parts) if (!fixed.has(p) && t.whyNotFix(p) === null) { leg.seconds += PART_INFO[p].seconds; out.cost += PART_INFO[p].price; fixed.add(p); parts[p] = 1; }
+        // Some of the part on the bench is already done, and paid for.
+        if (now && t.work && t.work.done < 1) leg.seconds = Math.max(t.work.left, leg.seconds - (t.work.left * t.work.done) / (1 - t.work.done));
+        break;
+      }
+      case "park": if (b) { leg.seconds = now && t.speed < -0.1 ? rest() : drive(spotFor(b)) + BACK_IN + (o.drop ? 12 : 0); if (o.drop) tool = null; } break;
+      case "hitch": { const p = farm.tools.find((q) => q.id === o.tool); if (p) { leg.seconds = p.by === t ? 0 : drive(p.hitch) + 10; tool = p.kind; if (p.kind === "plow") parts.shares = p.shares; } break; }
+      case "drop": tool = null; break;
+      case "sell": {
+        const from = farm.buildings.find((q) => q.id === o.from), aboard = t.tool?.kind === "wagon" ? t.tool.grain : 0;
+        if (!from) break;
+        leg.bushels = (from.grain ?? 0) + (now ? aboard : 0);
+        leg.seconds = fetch("wagon") + (from.grain ?? 0) / SERVICE.dump + drive(spotOf(from));
+        leg.seconds += trips(leg.bushels, TOOLS.wagon.room, elevator, spotOf(from), SERVICE.dump);
+        break;
+      }
+      case "haul": {
+        const soil = farm.soil(o.field), c = farm.combineOn(o.field, true), dest = farm.buildings.find((q) => q.id === o.to) ?? elevator, aboard = t.tool?.kind === "wagon" ? t.tool.grain : 0;
+        const crewed = Math.max(1, farm.haulers(o.field).length + (now ? 0 : crew - 1));
+        leg.bushels = ((c ? soil.share(2) * soil.field.acres * soil.yield(farm.day, farm.year) + c.tool!.grain : 0)) / crewed + (now ? aboard : 0);
+        leg.seconds = fetch("wagon");
+        // It lasts as long as the picking does, then there's the last load to put away.
+        const [cut, turn] = c ? work("harvest", soil, soil.share(2), c) : [0, 0], loads = leg.bushels / TOOLS.wagon.room;
+        leg.seconds = Math.max(leg.seconds, cut + turn + (loads * crewed * TOOLS.wagon.room) / SERVICE.unload + loads * crewed * 2 * MEET) + trips(Math.min(TOOLS.wagon.room, leg.bushels), TOOLS.wagon.room, dest, spotOf(dest), SERVICE.dump);
+        burn((t.burn(t.spec.fuelIdle, parts.oil) * leg.seconds) / 3600);
+        for (let k = 1; k < loads; k++) { drive(spotOf(dest)); drive(soil.field.center); }
+        break;
+      }
+      case "plow": case "plant": case "harvest": {
+        const op = o.kind, soil = farm.soil(o.field), state = shares(soil), started = now && t.field === soil;
+        if (state[BEFORE[op]]! <= 0) break;
+        if (!started) { if (!t.combine) leg.seconds += fetch(OPS[op].tool); leg.seconds += drive(soil.field.center); }
+        at = soil.field.center;
+        const all = Math.max(crew, farm.tractors.filter((q) => q === t || (isFieldwork(q.order) && q.order.kind === op && q.order.field === o.field)).length), left = state[BEFORE[op]]! / all;
+        state[AFTER[op]]! += state[BEFORE[op]]!; state[BEFORE[op]] = 0;
+        leg.acres = left * soil.field.acres;
+        if (op === "plant") out.cost += leg.acres * CORN.seedPerAcre;
+        for (let n = 0; n < 4; n++) {
+          const [cut, turn] = work(op, soil, left / 4, t);
+          burn((t.burn(OPS[op].fuel, parts.oil) * cut + t.burn(t.spec.fuelRoad, parts.oil) * turn) / 3600);
+          wear(cut, 1, op === "plow" ? 1 : 0); wear(turn, 0.2);
+          leg.seconds += cut + turn;
+        }
+        if (op === "harvest") {
+          leg.bushels = leg.acres * soil.yield(farm.day, farm.year);
+          const load = leg.bushels + (now ? t.tool!.grain : 0), hauled = farm.haulers(o.field).length > 0 || crew > 1;
+          if (hauled) { const s = load / SERVICE.unload + Math.ceil(load / 210) * MEET; leg.seconds += s; burn((t.burn(t.spec.fuelIdle, parts.oil) * s) / 3600); }
+          else leg.seconds += trips(load, 210, farm.store(t), soil.field.center, SERVICE.unload);
+        }
+        // Off to the tank whenever it runs low.
+        const pump = nearest("fuel"), low = tank * LOW, buy = (tank - t.fuel) * PRICES.fuelPerGal;
+        if (now && t.bound?.kind === "fuel") { leg.stops++; const s = rest(); leg.seconds += s + (tank - t.fuel) / SERVICE.gallonsPerSecond; fuel += tank - t.fuel; out.cost += buy; }
+        else if (now && t.work?.kind === "fuel") { leg.stops++; leg.seconds += t.work.left; fuel += tank - t.fuel; out.cost += buy; }
+        while (pump && fuel < low && leg.stops < 9) {
+          const bought = tank - low;
+          leg.stops++; fuel += bought; out.cost += bought * PRICES.fuelPerGal;
+          leg.seconds += drive(spotOf(pump)) + drive(soil.field.center) + bought / SERVICE.gallonsPerSecond;
+        }
+        break;
+      }
+    }
+    out.legs.push(leg);
+    out.seconds += leg.seconds;
+  });
+
+  return out;
+}
+
+const spotFor = (b: Building): Pt => ({ x: b.x + Math.cos(b.h) * BAY_EXIT, z: b.z + Math.sin(b.h) * BAY_EXIT });

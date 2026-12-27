@@ -1,0 +1,196 @@
+/**
+ * Building models out of simple shapes.
+ *
+ * A Kit collects shapes, each with its own color and finish, and welds them
+ * into one mesh, so a whole barn or tractor costs one draw call.
+ */
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { Dirt } from "../game/dirt";
+import { soften } from "./treeshade";
+import { shade } from "./looks";
+
+export interface Place3 { at?: [number, number, number]; rot?: [number, number, number]; scale?: [number, number, number] | number }
+export interface Finish {
+  /** Takes the machine's paint color; the shape's own color only shades it. */
+  paint?: boolean;
+  metal?: number;
+  rough?: number;
+}
+
+/** Repeatable randomness, so the farm looks the same every time. */
+export function seeded(seed: number): () => number {
+  let s = seed;
+  return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+const color = new THREE.Color();
+const matrix = new THREE.Matrix4(), quat = new THREE.Quaternion(), euler = new THREE.Euler(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
+
+export class Kit {
+  private parts: THREE.BufferGeometry[] = [];
+  private rnd: () => number;
+  constructor(seed = 1) { this.rnd = seeded(seed); }
+
+  /** `jitter` varies brightness per shape, so repeated boards don't look stamped. */
+  add(geo: THREE.BufferGeometry, hex: string, place: Place3 = {}, finish: Finish = {}, jitter = 0): this {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    for (const name of Object.keys(g.attributes)) if (name !== "position" && name !== "normal") g.deleteAttribute(name);
+    const [x, y, z] = place.at ?? [0, 0, 0], [rx, ry, rz] = place.rot ?? [0, 0, 0];
+    const s = place.scale ?? 1;
+    if (typeof s === "number") scl.setScalar(s); else scl.set(...s);
+    matrix.compose(pos.set(x, y, z), quat.setFromEuler(euler.set(rx, ry, rz)), scl);
+    g.applyMatrix4(matrix);
+    color.set(hex);
+    if (jitter) color.multiplyScalar(1 + (this.rnd() - 0.5) * 2 * jitter);
+    const n = g.attributes.position!.count;
+    const c = new Float32Array(n * 3), f = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { color.toArray(c, i * 3); f[i * 3] = finish.paint ? 1 : 0; f[i * 3 + 1] = finish.metal ?? 0; f[i * 3 + 2] = finish.rough ?? 0.8; }
+    g.setAttribute("color", new THREE.BufferAttribute(c, 3));
+    g.setAttribute("aFinish", new THREE.BufferAttribute(f, 3));
+    this.parts.push(g);
+    return this;
+  }
+
+  box(w: number, h: number, d: number, hex: string, place?: Place3, finish?: Finish, jitter?: number): this {
+    return this.add(new THREE.BoxGeometry(w, h, d), hex, place, finish, jitter);
+  }
+  round(w: number, h: number, d: number, r: number, hex: string, place?: Place3, finish?: Finish): this {
+    return this.add(new RoundedBoxGeometry(w, h, d, 3, r), hex, place, finish);
+  }
+  /** Cylinder along y unless rotated. */
+  tube(r0: number, r1: number, len: number, hex: string, place?: Place3, finish?: Finish, sides = 16): this {
+    return this.add(new THREE.CylinderGeometry(r0, r1, len, sides), hex, place, finish);
+  }
+  /** A round bar between two points. */
+  bar(a: [number, number, number], b: [number, number, number], r: number, hex: string, finish?: Finish, sides = 8): this {
+    const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b), dir = vb.clone().sub(va), len = dir.length();
+    const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
+    const mid = va.add(vb).multiplyScalar(0.5);
+    return this.tube(r, r, len, hex, { at: [mid.x, mid.y, mid.z], rot: [e.x, e.y, e.z] }, finish, sides);
+  }
+
+  build(material: THREE.Material): THREE.Mesh {
+    const geo = mergeGeometries(this.parts);
+    if (!geo) throw new Error("Shapes couldn't be merged");
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.parts = [];
+    return mesh;
+  }
+}
+
+/** Reads each shape's metal and roughness. Used for buildings and props. */
+export function propMaterial(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uWet: shade.uWet });
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aFinish; varying vec3 vFinish; varying vec3 vP;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinish = aFinish; vP = (modelMatrix * vec4(position, 1.0)).xyz;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vFinish; varying vec3 vP; uniform float uWet; ${NOISE}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        { // Kept up, but outdoors: faint runs of grime, and mud splashed up from below.
+          float big = vnoise3(vP * vec3(0.55, 0.4, 0.55)), run = vnoise3(vP * vec3(5.0, 0.45, 5.0)), fine = vnoise3(vP * vec3(17.0, 4.0, 17.0));
+          vec3 c = diffuseColor.rgb, kept = c * (0.72 + 0.1 * big + 0.06 * fine); float g = dot(c, vec3(0.3, 0.6, 0.1));
+          run = mix(run, 0.5 + 0.35 * (big - 0.5), smoothstep(0.7, 0.95, abs(normalize(cross(dFdx(vP), dFdy(vP))).y))); // floors don't streak
+          c = mix(c, vec3(g), 0.34) * (0.42 + 0.62 * run * (0.5 + big));
+          c = mix(c, mix(vec3(0.17, 0.125, 0.08), vec3(0.075, 0.052, 0.034), uWet), smoothstep(1.3, 0.0, vP.y + run * 0.7) * 0.8);
+          c = mix(c, kept, 1.0 - 0.6 * smoothstep(0.7, 0.0, vP.y + run * 0.4));
+          diffuseColor.rgb = c * (1.0 - 0.18 * uWet);
+        }`)
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vFinish.z;")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vFinish.y;");
+  };
+  return m;
+}
+
+export const NOISE = /* glsl */ `
+float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1,0)), f.x), mix(hash21(i + vec2(0,1)), hash21(i + vec2(1,1)), f.x), f.y); }
+float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+float hash31(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x), mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x), mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y), f.z); }
+`;
+
+/** How much a machine's age shows in its paint. */
+const KEPT = 0.32;
+
+/**
+ * A machine's surface: paint that fades and rusts with age, under dirt that
+ * comes from the machine's own 3D dirt grid (so washing a spot cleans a spot).
+ */
+export class MachineSkin {
+  readonly material: THREE.MeshStandardMaterial;
+  private readonly root: THREE.Object3D;
+  private readonly dirt: Dirt;
+  private readonly tex: THREE.Data3DTexture;
+  private seen = -1;
+  private readonly u;
+
+  constructor(root: THREE.Object3D, dirt: Dirt) {
+    this.root = root;
+    this.dirt = dirt;
+    this.tex = new THREE.Data3DTexture(new Uint8Array(dirt.cells.length), Dirt.NX, Dirt.NY, Dirt.NZ);
+    this.tex.format = THREE.RedFormat;
+    this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter;
+    this.tex.unpackAlignment = 1;
+    const b = dirt.box;
+    this.u = {
+      uPaint: { value: new THREE.Color("#888") }, uFade: { value: 0 }, uDirt: { value: this.tex },
+      uInv: { value: new THREE.Matrix4() },
+      uWet: shade.uWet, uLo: { value: new THREE.Vector3(b.x0, b.y0, b.z0) }, uSpan: { value: new THREE.Vector3(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0) },
+    };
+    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    this.material.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, this.u);
+      s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>
+        attribute vec3 aFinish; varying vec3 vFinish; varying vec3 vBody; varying vec3 vSelf; uniform mat4 uInv;`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vFinish = aFinish; vSelf = position; vBody = (uInv * modelMatrix * vec4(position, 1.0)).xyz;`);
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
+        varying vec3 vFinish; varying vec3 vBody; varying vec3 vSelf;
+        uniform vec3 uPaint; uniform float uFade, uWet; uniform highp sampler3D uDirt; uniform vec3 uLo; uniform vec3 uSpan;
+        ${NOISE}
+        float mudAmt; float rustAmt;`)
+        .replace("#include <color_fragment>", `#include <color_fragment>
+        float nBig = vnoise3(vSelf * 3.1), nMid = vnoise3(vSelf * 11.0), nFine = vnoise3(vSelf * 37.0);
+        if (vFinish.x > 0.5) {
+          float grey = dot(uPaint, vec3(0.33));
+          vec3 chalk = mix(uPaint, vec3(grey), 0.45) * 0.8 + 0.09;
+          diffuseColor.rgb *= mix(uPaint, chalk, uFade * (0.65 + 0.35 * nBig));
+        }
+        { // Oil stain, bleached patches and stone chips.
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))), 0.26) * (0.56 + 0.5 * nBig * (0.6 + 0.6 * nMid)), ${KEPT});
+          float chip = smoothstep(0.74, 0.78, nFine * 0.6 + nMid * 0.45) * vFinish.x * (0.35 + 0.65 * uFade);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.038, 0.032), chip * 0.85);
+        }
+        rustAmt = step(0.12, vFinish.z) * uFade * (0.4 + 0.6 * vFinish.x) * smoothstep(0.62, 0.72, nBig * 0.45 + nMid * 0.4 + nFine * 0.25 + 0.06 * uFade);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.16, 0.055, 0.02), vec3(0.32, 0.12, 0.04), nFine), rustAmt * 0.9);
+        float d = texture(uDirt, clamp((vBody - uLo) / uSpan, 0.03, 0.97)).r;
+        mudAmt = smoothstep(0.0, 0.42, d - (0.62 - 0.62 * d) * (nMid * 0.6 + nFine * 0.4));
+        vec3 mud = mix(vec3(0.105, 0.066, 0.04), vec3(0.24, 0.165, 0.105), nMid) * (1.0 - mix(0.25, 0.6, uWet));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mud, mudAmt * 0.93);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.23, 0.16) * (1.0 - mix(0.2, 0.65, uWet)), clamp(d * 0.35, 0.0, 0.3) * (1.0 - mudAmt));`)
+        .replace("#include <roughnessmap_fragment>", `float roughnessFactor = mix(vFinish.z, 0.75, vFinish.x * uFade * 0.8);
+        roughnessFactor = mix(roughnessFactor, 0.95 - 0.4 * uWet * mudAmt, max(mudAmt, rustAmt));`)
+        .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vFinish.y * (1.0 - max(mudAmt, rustAmt));");
+      soften(s);
+    };
+  }
+
+  update(paint: THREE.ColorRepresentation, fade: number): void {
+    this.u.uPaint.value.set(paint);
+    this.u.uFade.value = fade * KEPT;
+    this.root.updateWorldMatrix(true, false);
+    this.u.uInv.value.copy(this.root.matrixWorld).invert();
+    if (this.seen === this.dirt.version) return;
+    this.seen = this.dirt.version;
+    const data = this.tex.image.data as unknown as Uint8Array;
+    this.dirt.cells.forEach((c, i) => { data[i] = Math.round(c * 255); });
+    this.tex.needsUpdate = true;
+  }
+}

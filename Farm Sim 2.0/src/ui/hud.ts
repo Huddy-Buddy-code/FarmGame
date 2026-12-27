@@ -1,0 +1,458 @@
+/**
+ * The interface. Builds its panels once, then refreshes the numbers. Every
+ * button does what a click on the land or a key would, through Controls.
+ */
+import { FOR_SALE, KINDS } from "../game/buildings";
+import type { BuildKind } from "../game/buildings";
+import { OPS, PART_IDS, PART_INFO, PRICES, SPEEDS, TOOLS } from "../game/config";
+import type { PartId } from "../game/config";
+import { CORN, dateText, dayOf, price, seasonName } from "../game/crop";
+import { REFUND } from "../game/farm";
+import type { Farm, Tone } from "../game/farm";
+import { forecast } from "../game/forecast";
+import type { SoilGrid } from "../game/soil";
+import { isFieldwork } from "../game/tractor";
+import type { Order, Tractor } from "../game/tractor";
+import { LOOKS } from "../view/looks";
+import type { LookId } from "../view/looks";
+import type { Stage, Target } from "../view/stage";
+import { describe, span } from "./controls";
+import type { Choice, Command, Controls } from "./controls";
+import { Minimap } from "./minimap";
+
+const PAINTS: [string, string][] = [["#2f6f9f", "Marlow blue"], ["#a8321f", "Barn red"], ["#c8772a", "Harvest orange"], ["#5d6b3c", "Olive"], ["#7a7f82", "Primer grey"], ["#e2ddcb", "Cream"], ["#2b3238", "Coal"]];
+
+const money = (v: number): string => `$${Math.floor(v).toLocaleString("en-US")}`;
+const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const num = (v: number): string => Math.floor(v).toLocaleString("en-US");
+
+/** A small front view of each building, for the menu. */
+const sketch = (k: BuildKind): string => {
+  const bays = KINDS[k].bays, line = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"';
+  if (bays) { const w = 14 + bays * 11, x = 32 - w / 2; return `<svg viewBox="0 0 64 36"><path ${line} d="M${x} 32V13H${x + w}V32M${x - 3} 13L${x} 7H${x + w}L${x + w + 3} 13Z${Array.from({ length: bays - 1 }, (_, i) => `M${x + (w * (i + 1)) / bays} 13V32`).join("")}"/></svg>`; }
+  if (k === "bin") return `<svg viewBox="0 0 64 36"><path ${line} d="M20 32V14L32 6L44 14V32ZM20 20H44M20 26H44"/></svg>`;
+  return k === "fuel" ? `<svg viewBox="0 0 64 36"><path ${line} d="M18 9H46A6 6 0 0 1 46 21H18A6 6 0 0 1 18 9ZM21 21L18 32M43 21L46 32"/></svg>` : `<svg viewBox="0 0 64 36"><path ${line} d="M8 32H56M12 32V15H28V32M10 15H30M34 14Q44 12 50 24M35 18Q42 18 45 27"/></svg>`;
+};
+
+export class Hud {
+  private readonly el: Record<string, HTMLElement> = {};
+  private readonly badges: HTMLElement[] = [];
+  private readonly map: Minimap;
+  private open: "log" | "paint" | null = null;
+  private building = false;
+  private skipping = false;
+  private choosing = false;
+  /** Start over was clicked once, and wants a second click. */
+  private sure = false;
+  /** Set by main: save now, and wipe the farm to start another. */
+  save: () => void = () => undefined;
+  startOver: () => void = () => undefined;
+  /** When the farm was last saved. */
+  savedAt = 0;
+  private tick = 0;
+  /** Seconds until the job times are worked out again, and the orders they were for. */
+  private jobsIn = 0;
+  private jobsFor = "";
+  /** A button is being pressed, so leave the panels as they are or the click is lost. */
+  private pressed = false;
+  private menu: { choices: Choice[]; target: Target } | null = null;
+
+  constructor(root: HTMLElement, private readonly farm: Farm, private readonly stage: Stage, readonly ctl: Controls) {
+    root.innerHTML = `
+      <div class="names" data-r="names">${farm.soils.map((x) => `<span><b>${x.field.name}</b><i></i></span>`).join("")}</div>
+      <div class="badges" data-r="badges">${farm.tractors.map((t, i) => `<button class="badge" data-pick="${i}"><b>${t.id}</b><span></span><i><u></u></i></button>`).join("")}</div>
+      <header class="panel bar">
+        <div class="brand">Farm Sim <b>2.0</b></div>
+        <button class="when" data-act="skip" data-r="skipBtn" title="Skip ahead"><span data-r="date"></span><b data-r="clock"></b></button>
+        <div class="speeds" role="group" aria-label="Game speed">${SPEEDS.map((s) => `<button data-speed="${s}" title="${s ? `${s} times real speed` : "Pause (Space)"}">${s ? `${s}×` : "❚❚"}</button>`).join("")}</div>
+        <div class="cash" data-r="cash"></div>
+        <button data-act="build" data-r="buildBtn" title="Build (B)">Build</button>
+        <button data-act="menu" data-r="menuBtn" title="Looks and saving (M)">Menu</button>
+      </header>
+      <section class="panel build options" data-r="options" hidden>
+        <h2>Light and weather</h2><div class="pickers">${(Object.keys(LOOKS) as LookId[]).map((k) => `<button data-look="${k}"><b>${LOOKS[k].name}</b><span>${LOOKS[k].blurb}</span></button>`).join("")}</div>
+        <h2>Your farm</h2><p data-r="saved"></p><div class="acts"><button data-act="save">Save now</button><button data-act="fresh" data-r="fresh">Start a new farm</button></div>
+      </section>
+      <section class="panel build" data-r="build" hidden><h2>Build</h2><ul>${FOR_SALE.map((k) => `<li><button data-build="${k}">${sketch(k)}<b>${KINDS[k].name}</b><em>${money(KINDS[k].price)}</em><span>${KINDS[k].blurb}</span></button></li>`).join("")}</ul></section>
+      <section class="panel build skip" data-r="skip" hidden></section>
+      <div class="passing" data-r="passing" hidden><b></b><span></span></div>
+      <div class="side">
+        <section class="panel todo"><h2>To do</h2><ul data-r="todo"></ul></section>
+        <section class="panel jobs" data-r="jobs"></section>
+      </div>
+      <section class="panel card" data-r="card">
+        <div data-r="solo">
+          <div class="head"><input data-r="name" maxlength="14" aria-label="Machine name" title="Click to rename" /><button class="quiet" data-cmd="find" title="Follow it with the camera">Find</button></div>
+          <p class="model" data-r="model"></p>
+        </div>
+        <div class="any" data-r="any"></div>
+        <button class="fold" data-act="paint" data-r="paintFold">Paint</button><div data-r="paint" hidden></div>
+        <button class="fold" data-act="log" data-r="logFold">Logbook</button><ol class="log" data-r="log" hidden></ol>
+      </section>
+      <section class="panel map" data-r="map"></section>
+      <section class="dash" data-r="dash" hidden>
+        <div class="dial"><svg viewBox="0 0 100 62"><path d="M12 54A40 40 0 0 1 88 54" /><g data-r="ticks"></g><line data-r="needle" x1="50" y1="54" x2="50" y2="20" /><circle cx="50" cy="54" r="5" /></svg><span data-r="mph"></span></div>
+        <div class="keys" data-r="keys"></div>
+      </section>
+      <section class="dash" data-r="placing" hidden></section>
+      <p class="credit">Land: Story County, Iowa. Aerial photo USDA / USGS.</p>
+      <div class="box" data-r="box" hidden></div>
+      <div class="panel menu" data-r="menu" role="menu" hidden></div>
+      <div class="tip" data-r="tip" hidden></div>
+      <div class="toasts" data-r="toasts" role="status"></div>`;
+    for (const n of root.querySelectorAll<HTMLElement>("[data-r]")) this.el[n.dataset.r!] = n;
+    this.badges = [...root.querySelectorAll<HTMLElement>(".badge")];
+    this.el.ticks!.innerHTML = Array.from({ length: 9 }, (_, i) => { const a = Math.PI * (1 - (i / 8) * 0.86 - 0.07); return `<line x1="${50 + Math.cos(a) * 40}" y1="${54 - Math.sin(a) * 40}" x2="${50 + Math.cos(a) * 33}" y2="${54 - Math.sin(a) * 33}" />`; }).join("");
+    this.map = new Minimap(farm, stage, (p, later) => ctl.command({ ground: p }, later));
+    this.el.map!.append(this.map.canvas);
+
+    ctl.say = (text, tone) => this.toast(text, tone);
+    root.addEventListener("click", (e) => this.click(e));
+    root.addEventListener("pointerdown", () => { this.pressed = true; });
+    for (const n of ["pointerup", "pointercancel", "blur"]) window.addEventListener(n, () => { this.pressed = false; });
+    const name = this.el.name as HTMLInputElement;
+    name.addEventListener("input", () => { const t = ctl.picked[0], n = name.value.trim(); if (t && n) t.name = n; });
+    name.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") name.blur(); });
+    name.addEventListener("blur", () => this.refresh());
+    farm.on((e) => {
+      if (e.type === "notice") this.toast(e.text, e.tone);
+      if (e.type === "newYear") this.toast(`Year ${farm.year}.`, "good");
+    });
+    const look = localStorage.getItem("look");
+    this.setLook(look && look in LOOKS ? look as LookId : "dust");
+    this.refresh();
+  }
+
+  /** Change the light, mark the one that's on, and remember it for next time. */
+  setLook(id: LookId): void {
+    this.stage.setLook(id);
+    for (const b of this.el.options!.querySelectorAll<HTMLElement>("[data-look]")) b.classList.toggle("on", b.dataset.look === id);
+    localStorage.setItem("look", id);
+  }
+  nextLook(): void { const all = Object.keys(LOOKS) as LookId[]; this.setLook(all[(all.indexOf(this.stage.look) + 1) % all.length]!); }
+
+  toast(text: string, tone: Tone = "info"): void {
+    const box = this.el.toasts!;
+    if (box.lastElementChild?.textContent === text) return;
+    const d = document.createElement("div");
+    d.className = `toast ${tone}`;
+    d.textContent = text;
+    box.append(d);
+    while (box.childElementCount > 3) box.firstElementChild!.remove();
+    setTimeout(() => d.classList.add("out"), 4200);
+    setTimeout(() => d.remove(), 4600);
+  }
+
+  /** What's under the pointer, and what the buttons would do to it. */
+  hint(t: Target): string | null {
+    const c = this.ctl, f = this.farm;
+    if (f.driver || c.placing || this.menu) return null;
+    if (c.choosing) { const s = t.field && f.soil(t.field.id); return s ? f.whyNot(f.jobFor(s), s) ?? `${OPS[f.jobFor(s)].name} the ${s.field.name.toLowerCase()}` : "Pick a field"; }
+    const what = t.tractor ? t.tractor.name : t.tool ? t.tool.name : t.building ? KINDS[t.building.kind].name : t.field ? `${t.field.name}, ${this.fieldLabel(f.soil(t.field.id)).toLowerCase()}` : null;
+    if (!what) return null;
+    if (t.field && c.picked.length) return `${what} · right-click for orders`;
+    const m = c.meaning(t);
+    return m ? `${what} · right-click to ${m.text}` : what;
+  }
+  tip(text: string | null, x: number, y: number): void {
+    const t = this.el.tip!;
+    t.hidden = !text;
+    if (text) { t.textContent = text; t.style.transform = `translate(${Math.max(8, Math.min(x + 16, window.innerWidth - t.offsetWidth - 8))}px, ${y + 18}px)`; }
+  }
+  /** The menu for a right click on a field. False if there's nothing to offer there. */
+  openMenu(target: Target, x: number, y: number): boolean {
+    const c = this.ctl, choices = c.choices(target), m = this.el.menu!, s = this.farm.soils.find((q) => q.field === target.field);
+    if (!choices.length || !s) return false;
+    const who = c.picked.length > 1 ? `${c.picked.length} machines` : esc(c.picked[0]!.name), busy = c.picked.some((t) => t.busy);
+    this.menu = { choices, target };
+    m.innerHTML = `<h3>${s.field.name} <span>${s.field.acres.toFixed(0)} acres${this.fieldLabel(s).endsWith("acres") ? "" : `, ${this.fieldLabel(s).toLowerCase()}`}</span></h3><p>Orders for ${who}</p>${choices.map((q, i) => `<div><button role="menuitem" data-choice="${i}"${q.off ? " disabled" : ""}><b>${q.label}</b><span>${q.note}</span></button>${busy && !q.off ? `<button data-choice="${i}" data-later="1" title="Add to the end of the list">+ Later</button>` : ""}</div>`).join("")}`;
+    m.hidden = false;
+    m.style.left = `${Math.max(8, Math.min(x, window.innerWidth - m.offsetWidth - 8))}px`;
+    m.style.top = `${Math.max(8, Math.min(y, window.innerHeight - m.offsetHeight - 8))}px`;
+    return true;
+  }
+  /** Returns whether it was open. */
+  closeMenu(): boolean { const was = this.menu !== null; this.menu = null; this.el.menu!.hidden = true; return was; }
+
+  /** The selection box being dragged out. */
+  drawBox(b: [number, number, number, number] | null): void {
+    const e = this.el.box!;
+    e.hidden = !b;
+    if (b) Object.assign(e.style, { left: `${b[0]}px`, top: `${b[1]}px`, width: `${b[2] - b[0]}px`, height: `${b[3] - b[1]}px` });
+  }
+  toggleSkip(on = !this.skipping): void { this.skipping = on; this.el.skip!.hidden = !on; this.el.skipBtn!.classList.toggle("on", on); if (on) { this.toggleBuild(false); this.toggleMenu(false); } }
+  toggleMenu(on = !this.choosing): void { if (on) { this.toggleBuild(false); this.toggleSkip(false); } this.choosing = on; this.sure = false; this.el.options!.hidden = !on; this.el.menuBtn!.classList.toggle("on", on); this.showSaved(); }
+  /** When it was last saved, and what starting over would cost. */
+  showSaved(): void {
+    const f = this.farm, ago = Math.round((Date.now() - this.savedAt) / 1000);
+    if (!this.choosing) return;
+    this.el.saved!.textContent = `${!this.savedAt ? "Not saved yet." : ago < 5 ? "Saved just now." : `Saved ${ago < 90 ? `${ago} seconds` : `${Math.round(ago / 60)} minutes`} ago.`} It saves itself every half minute, and when you close the game.`;
+    this.el.fresh!.textContent = this.sure ? `Erase ${dateText(f.day)}, year ${f.year}, for good?` : "Start a new farm";
+    this.el.fresh!.classList.toggle("danger", this.sure);
+  }
+  toggleBuild(on = !this.building): void { if (on) { this.toggleSkip(false); this.toggleMenu(false); } this.building = on; this.el.build!.hidden = !on; this.el.buildBtn!.classList.toggle("on", on); if (!on) this.ctl.cancel(); }
+
+  private click(e: MouseEvent): void {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("button"), c = this.ctl, f = this.farm, later = e.shiftKey;
+    if (!b) return;
+    const d = b.dataset, building = f.buildings.find((q) => q.id === Number(d.id));
+    if (this.menu && d.choice) c.choose(this.menu.choices[Number(d.choice)]!, later || d.later !== undefined, this.menu.target.ground);
+    this.closeMenu();
+    if (d.look) this.setLook(d.look as LookId);
+    if (d.act !== "fresh") this.sure = false;
+    if (d.speed) c.setSpeed(Number(d.speed));
+    if (d.pick) { const t = f.tractors[Number(d.pick)]!; if (!later && c.picked.length === 1 && c.picked[0] === t) this.stage.watch(t, 34); c.pick([t], later); }
+    if (d.cmd) c.run(d.cmd as Command, later);
+    if (d.build) c.startPlacing(d.build as BuildKind);
+    if (d.fix) c.order({ kind: "fix", parts: [d.fix as PartId] }, later);
+    if (d.paint) c.order({ kind: "paint", color: d.paint }, later);
+    if (d.field) c.start(f.soil(d.field));
+    if (d.skip) this.skipAhead(Number(d.skip));
+    const unit = f.tractors.find((t) => t.id === Number(d.unit));
+    if (d.forget && unit) unit.forget(Number(d.forget));
+    switch (d.act) {
+      case "build": this.toggleBuild(); break;
+      case "menu": this.toggleMenu(); break;
+      case "save": this.save(); break;
+      case "fresh": if (this.sure) this.startOver(); else { this.sure = true; this.showSaved(); } break;
+      case "log": case "paint": this.open = this.open === d.act ? null : d.act; break;
+      case "skip": this.toggleSkip(); break;
+      case "sell": { const job: Order = { kind: "sell", from: Number(d.id) }, t = c.whoFor((q) => !q.combine, job)!; c.pick([t]); if (t.busy) this.toast(`Added to ${t.name}'s list.`); t.give(job, true); c.wake(); break; }
+      case "left": c.turn(-1); break;
+      case "right": c.turn(1); break;
+      case "cancel": c.cancel(); break;
+      case "move": if (building) c.startPlacing(building.kind, building); break;
+      case "remove": if (building && f.remove(building)) this.toast(`Taken down. ${money(KINDS[building.kind].price * REFUND)} back.`); break;
+      case "park": case "store": if (unit && building) { c.wake(); unit.give({ kind: "park", building: building.id, drop: d.act === "store" }, later); } break;
+      case "todoFuel": case "todoWash": case "todoFix": if (unit) { c.pick([unit]); c.run(d.act === "todoFuel" ? "fuel" : d.act === "todoWash" ? "wash" : "repair", later); } break;
+    }
+    b.blur();
+    this.refresh();
+  }
+
+  /** Let days go by, looking over the corn if there's any to watch. */
+  private skipAhead(days: number): void {
+    const f = this.farm, corn = f.soils.filter((s) => s.corn(f.day)).sort((a, b) => b.field.acres - a.field.acres)[0];
+    this.toggleSkip(false);
+    if (!f.skip(days)) return;
+    if (corn && days > 14 && !f.soils.some((s) => s.at(this.stage.focus.x, this.stage.focus.z) === 2)) { const { poly, center } = corn.field, p = poly.reduce((a, b) => b.z - b.x > a.z - a.x ? b : a); this.stage.goTo(p.x + (center.x - p.x) * 0.25, p.z + (center.z - p.z) * 0.25, 48); }
+  }
+
+  /** A few words on the state of a field. */
+  private fieldLabel(s: SoilGrid): string {
+    const f = this.farm, c = s.corn(f.day), pct = (op: "plow" | "plant" | "harvest"): string => `${Math.round(s.progress(op) * 100)}%`;
+    if (c) return s.share(1) > 0.003 && !s.share(0) ? `${pct("plant")} planted` : s.progress("harvest") > 0.003 ? `${pct("harvest")} picked` : c.progress >= 1 ? `Ripe corn, ${c.moisture.toFixed(0)}% water` : c.height < 0.05 ? "Planted" : c.height < 0.6 ? `Corn, ${Math.round(c.height * 39.4)} inches` : `Corn, ${(c.height * 3.28).toFixed(0)} feet`;
+    return !s.share(0) ? "Plowed" : s.share(1) > 0.003 ? `${pct("plow")} plowed` : `${s.field.acres.toFixed(0)} acres`;
+  }
+
+  update(real: number): void {
+    const f = this.farm, st = this.stage, up = st.zoom > 70;
+    this.ctl.tidy();
+    f.tractors.forEach((t, i) => {
+      const e = this.badges[i]!, p = st.toScreen(st.scratch.set(t.pose.x + Math.cos(t.pose.h), 3.6, t.pose.z + Math.sin(t.pose.h))), text = t.work ? t.work.label : t.waiting ? "Waiting" : t.stalled ? "Out of fuel" : up ? t.name : "";
+      e.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
+      e.hidden = !text || t.driving;
+      e.classList.toggle("on", this.ctl.picked.includes(t)); e.classList.toggle("working", t.work !== null); e.classList.toggle("bad", t.stalled);
+      if (e.children[1]!.textContent !== text) e.children[1]!.textContent = text;
+      if (t.work) (e.children[2]!.firstElementChild as HTMLElement).style.width = `${(t.work.done * 100).toFixed(1)}%`;
+    });
+    // From up high, name the fields.
+    const names = this.el.names!, far = st.zoom > 190;
+    names.hidden = !far;
+    if (far) f.soils.forEach((x, i) => {
+      const e = names.children[i] as HTMLElement, p = st.groundToScreen(x.field.center.x, x.field.center.z), text = this.fieldLabel(x);
+      e.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
+      if (e.lastElementChild!.textContent !== text) e.lastElementChild!.textContent = text;
+    });
+    const go = this.el.passing!, now = f.passing;
+    go.hidden = !now;
+    if (now) { go.children[0]!.textContent = dateText(f.day); go.children[1]!.textContent = `${seasonName(f.day)}, year ${f.year}`; }
+    if (f.driver) {
+      const v = Math.abs(f.driver.speed), a = -78 + (v / f.driver.spec.roadSpeed) * 140;
+      this.el.needle!.setAttribute("transform", `rotate(${Math.min(80, a)} 50 54)`);
+      this.el.mph!.textContent = `${(v * 2.237).toFixed(0)} mph`;
+    }
+    this.map.update(this.ctl.picked, real);
+    this.tick += real;
+    if (this.tick > 0.12) this.refresh();
+  }
+
+  private set(key: string, html: string): void { if (this.pressed) return; const e = this.el[key]!; if (e.dataset.html !== html) { e.dataset.html = html; e.innerHTML = html; } }
+
+  refresh(): void {
+    this.tick = 0;
+    this.showSaved();
+    const f = this.farm, c = this.ctl, m = Math.floor(f.minutes), h = Math.floor(m / 60), one = c.picked.length === 1 ? c.picked[0]! : null;
+    this.set("date", `${dateText(f.day)}, year ${f.year}`);
+    if (this.skipping) this.set("skip", this.skipPanel());
+    this.set("clock", `${h % 12 || 12}:${String(m % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`);
+    this.set("cash", money(f.money));
+    for (const b of document.querySelectorAll<HTMLElement>("[data-speed]")) b.classList.toggle("on", Number(b.dataset.speed) === c.speed);
+    for (const b of this.el.build!.querySelectorAll<HTMLButtonElement>("[data-build]")) { b.classList.toggle("on", c.placing?.kind === b.dataset.build); b.classList.toggle("dear", f.money < KINDS[b.dataset.build as BuildKind].price); }
+
+    this.el.card!.hidden = !c.picked.length && !c.building && !c.field;
+    this.el.solo!.hidden = !one;
+    for (const k of ["log", "paint"] as const) { const shown = one !== null && this.open === k; this.el[`${k}Fold`]!.hidden = !one; this.el[`${k}Fold`]!.setAttribute("aria-expanded", String(shown)); this.el[k]!.hidden = !shown; }
+    if (one) {
+      const name = this.el.name as HTMLInputElement;
+      if (document.activeElement !== name && name.value !== one.name) name.value = one.name;
+      this.set("model", `${one.model} · ${num(one.hours)} hours`);
+      if (this.open === "log") this.set("log", [...one.log].reverse().map((l) => `<li><b>${l.year < 0 ? `${-l.year} years back` : l.year === 0 ? "Last spring" : `Year ${l.year}, ${dateText(l.day)}`}</b> ${esc(l.text)} <i>${num(l.hours)} h</i></li>`).join(""));
+      if (this.open === "paint") this.set("paint", `<div class="paints">${PAINTS.map(([p, n]) => `<button data-paint="${p}" style="--c:${p}" title="${n}" aria-label="${n}"${f.money < PRICES.paint ? " disabled" : ""}${one.paint === p ? ' class="on"' : ""}></button>`).join("")}</div><p class="model">${money(PRICES.paint)}, done in the shop. Takes the rust off too.</p>`);
+    }
+    this.set("any", one ? this.unitCard(one) : c.picked.length ? this.groupCard() : c.building ? this.buildingCard() : c.field ? this.fieldCard() : "");
+    // Hold still while the mouse is on the jobs below, so they don't jump out from under a click.
+    if (!this.el.jobs!.matches(":hover")) this.set("todo", this.todo());
+    // Twice a second is plenty for the times, unless the orders or speed just changed.
+    const now = `${c.speed} ${f.tractors.map((t) => `${t.version}${t.name}${t.driving}`).join()}`;
+    if ((this.jobsIn -= 0.12) <= 0 || now !== this.jobsFor) { this.jobsIn = 0.5; this.jobsFor = now; this.set("jobs", this.jobs()); }
+
+    this.el.dash!.hidden = !f.driver;
+    if (f.driver) this.set("keys", this.keys(f.driver));
+    const p = c.placing;
+    this.el.placing!.hidden = !p;
+    if (p) this.set("placing", `<div class="keys"><span><b>${KINDS[p.kind].name}</b>${p.moving ? "" : money(KINDS[p.kind].price)}</span><span class="${p.why ? "no" : ""}">${p.why ?? "Click to place it. The arrow is the front."}</span></div><div class="acts"><button data-act="left" title="Turn left (Shift R)">⟲</button><button data-act="right" title="Turn right (R)">⟳</button><button data-act="cancel">Cancel</button></div>`);
+  }
+
+  // ---- Cards ------------------------------------------------------------------
+
+  private status(t: Tractor): string {
+    if (t.stalled) return "Out of fuel";
+    if (t.driving) return t.cutting ? `You're ${OPS[t.cutting].doing.toLowerCase()}` : "You're driving";
+    if (t.work) return `${t.work.label} · ${Math.round(t.work.done * 100)}%`;
+    if (t.waiting) return t.waiting;
+    if (t.field) return `${t.at || t.bound ? (t.bound?.kind === "fuel" || t.at?.kind === "fuel" ? "Going for fuel" : "Taking corn in") : `${OPS[t.op].doing} the ${t.field.field.name.toLowerCase()}`} · ${Math.round(t.field.progress(t.op) * 100)}% done`;
+    if (t.order) return describe(this.farm, t.order);
+    return this.farm.shedAt(t.pose) ? "Parked under cover" : t.at ? `At the ${KINDS[t.at.kind].name.toLowerCase()}` : "Parked outside";
+  }
+
+  private gauge(label: string, v: number, note: string, low = 0.25, extra = ""): string {
+    return `<div class="gauge"><label>${label}</label><i><b style="width:${Math.round(v * 100)}%"${v < low ? ' class="low"' : ""}></b></i>${extra || `<span>${note}</span>`}</div>`;
+  }
+
+  private commands(all: Tractor[]): string {
+    const b = (cmd: Command, text: string, key: string, on = false): string => `<button data-cmd="${cmd}" title="${text} (${key}). Hold Shift to add it to the list."${on ? ' class="on"' : ""}><kbd>${key}</kbd>${text}</button>`;
+    const one = all[0]!, load = all.some((t) => (t.tool?.grain ?? 0) > 0.5), out = [b("field", all.some((t) => t.combine) ? "Harvest" : "Field work", "P", this.ctl.choosing), b("fuel", "Refuel", "R"), b("wash", "Wash", "C"), b("repair", "Repair", "T"), b("park", "Park", "G"), load || one.combine ? b("unload", "Unload", "U") : one.towing ? b("drop", "Unhitch", "H") : b("hitch", "Hitch", "H"), b("drive", one.driving ? "Hand back" : "Drive", "F"), b("stop", "Stop", "X")];
+    return `<div class="cmds">${out.join("")}</div>`;
+  }
+
+  private unitCard(t: Tractor): string {
+    const clean = Math.max(0, 1 - t.dirt.level / 0.75), out: string[] = [];
+    out.push(`<p class="status">${esc(this.status(t))}</p>`);
+    if (t.stalled) out.push(`<button class="main" data-cmd="rescue">Carry out a can of fuel · ${money(PRICES.fuelCan)}</button>`);
+    out.push(this.gauge("Fuel", t.fuel / t.spec.tankGal, `${t.fuel.toFixed(0)} gal`, 0.15), this.gauge("Clean", clean, clean > 0.95 ? "Spotless" : clean > 0.6 ? "Dusty" : clean > 0.3 ? "Muddy" : "Caked"));
+    if (t.tool?.room) out.push(this.gauge(t.combine ? "Tank" : "Wagon", t.tool.grain / t.tool.room, `${num(t.tool.grain)} bu`, 0));
+    out.push(`<div class="parts">${PART_IDS.map((p) => { const v = t.condition(p), i = PART_INFO[p]; return v === null ? "" : `<div title="${i.effect}">${this.gauge(i.name, v, `${Math.round(v * 100)}%`, 0.25, v < 0.5 ? `<button class="fix" data-fix="${p}" title="${i.job}">Fix ${money(i.price)}</button>` : "")}</div>`; }).join("")}</div>`);
+    out.push(this.commands([t]));
+    return out.join("");
+  }
+
+  private groupCard(): string {
+    const all = this.ctl.picked;
+    return `<h1>${all.length} machines</h1><ul class="rows">${all.map((t) => `<li><button data-pick="${this.farm.tractors.indexOf(t)}"><b>${esc(t.name)}</b><span>${esc(this.status(t))}</span></button></li>`).join("")}</ul>${this.commands(all)}`;
+  }
+
+  private buildingCard(): string {
+    const f = this.farm, b = this.ctl.building!, k = KINDS[b.kind], out = [`<h1>${k.name}</h1>`];
+    if (k.bays) {
+      out.push(`<ul class="rows">${Array.from({ length: k.bays }, (_, i) => { const { tractor, tool } = f.inBay(b, i), who = [tractor && esc(tractor.name), tool?.name].filter(Boolean).join(" and "); return `<li class="bay${who ? "" : " empty"}"><b>Bay ${i + 1}</b><span>${who || "Empty"}</span></li>`; }).join("")}</ul>`);
+      const free = f.tractors.filter((t) => f.shedAt(t.pose) !== b && f.freeBay(b, t) !== null);
+      if (free.length) out.push(`<div class="acts">${free.map((t) => `<button data-act="park" data-id="${b.id}" data-unit="${t.id}">Park ${esc(t.name)}</button>${t.towing && t.towing.kind !== "wagon" ? `<button data-act="store" data-id="${b.id}" data-unit="${t.id}">Store ${esc(t.name)}'s ${TOOLS[t.towing.kind].name}</button>` : ""}`).join("")}</div>`);
+      out.push('<p class="model">Paint doesn\'t fade under a roof.</p>');
+    } else if (k.service === "grain") {
+      const now = price(f.day), have = b.grain ?? 0, up = `Corn is $${now.toFixed(2)} a bushel today. It usually peaks in early July, near $${price(CORN.peakDay).toFixed(2)}.`;
+      if (b.kind === "elevator") out.push(`<p class="status">$${now.toFixed(2)} a bushel</p><p class="model">Pays when you dump. The price is lowest from fall to spring and peaks in early July, near $${price(CORN.peakDay).toFixed(2)}.</p>${f.sold > 50 ? `<p class="model">You've sold ${num(f.sold)} bushels here.</p>` : ""}<p class="model">Pick a loaded wagon or combine and right-click here to sell.</p>`);
+      else out.push(this.gauge("Corn", have / k.room!, `${num(have)} bu`, 0), `<p class="model">Holds ${num(k.room!)} bushels.${have > 1 ? ` What's in it is worth ${money(have * now)} now.` : ""} ${up}</p>${have > 1 ? `<button class="main" data-act="sell" data-id="${b.id}">Haul it to the elevator</button>` : ""}`);
+    } else out.push(`<p class="model">${k.service === "fuel" ? `Diesel at $${PRICES.fuelPerGal.toFixed(2)} a gallon.` : k.service === "wash" ? "Washing is free." : "Repairs and paint happen here."} Pick a tractor and right-click to send it.</p>`);
+    if (!b.fixed) out.push(`<div class="acts"><button data-act="move" data-id="${b.id}">Move or turn</button><button data-act="remove" data-id="${b.id}">Take down · ${money(k.price * REFUND)} back</button></div>`);
+    return out.join("");
+  }
+
+  private fieldCard(): string {
+    const f = this.farm, s = this.ctl.field!, on = f.tractors.filter((t) => t.field === s).map((t) => esc(t.name)), op = f.jobFor(s), no = f.whyNot(op, s), c = s.corn(f.day);
+    const t = this.ctl.crewFor(s)[0], out = [`<h1>${s.field.name}</h1><p class="model">${s.field.acres.toFixed(1)} acres${c ? " of corn" : s.share(0) > 0 ? " of corn stubble" : ", plowed and ready to plant"}${on.length ? `. ${on.join(" and ")} on it now.` : ""}</p>`];
+    if (c) {
+      const each = s.yield(f.day, f.year);
+      out.push(`<p class="status">${esc(f.outlook(s) ?? "")}</p>`);
+      if (c.progress < 1) out.push(this.gauge("Growth", c.progress, `${Math.round(c.progress * 100)}%`, 0));
+      else out.push(`<p class="model">${num(each * s.field.acres * s.share(2))} bushels standing, worth ${money(each * s.field.acres * s.share(2) * price(f.day))} today. ${f.day >= CORN.fallsFrom ? "Stalks are going down, so it loses a little every day." : c.moisture > CORN.dry ? "Wet corn loses weight in drying, so waiting pays until it's at 15%." : "It's dry. Get it in before the stalks go down in November."}</p>`);
+    }
+    if (op !== "harvest" || s.progress("harvest") > 0.003) out.push(this.gauge(OPS[op].past[0]!.toUpperCase() + OPS[op].past.slice(1), s.progress(op), `${Math.round(s.progress(op) * 100)}%`, 0));
+    if (no) { if (op === "plant" || (op === "harvest" && c && c.progress >= 1)) out.push(`<p class="model">${no}.</p>`); } else if (t && (!on.length || op !== "harvest")) {
+      out.push(`<p class="model">${esc(t.name)} could ${OPS[op].name.toLowerCase()} ${s.progress(op) > 0.005 ? "the rest" : "it"} in about ${span(forecast(t, [{ kind: op, field: s.field.id }]).seconds)}${on.length ? ", on a share of the rows" : op === "harvest" ? " alone, or quicker with wagons hauling" : ""}.${op === "plant" ? ` Seed and fertilizer come to ${money(s.share(1) * s.field.acres * CORN.seedPerAcre)}.` : ""}</p><button class="main" data-field="${s.field.id}">${OPS[op].name} it</button>`);
+    }
+    return out.join("");
+  }
+
+  /** Dates to skip to. */
+  private skipPanel(): string {
+    const f = this.farm, no = f.whyNotSkip;
+    return `<h2>Skip ahead</h2><p class="model">${no ? `${esc(no)}. Stop them or let them finish first.` : `It's ${dateText(f.day)}. Machines rest while the days go by.`}</p><ul>${f.dates.map((d) => `<li><button data-skip="${d.days}"${no ? " disabled" : ""}><b>${d.label}</b><em>${d.days} day${d.days > 1 ? "s" : ""}</em><span${d.warn ? ' class="warn"' : ""}>${d.note}</span></button></li>`).join("")}</ul>`;
+  }
+
+  /** Work nobody has been given yet. Once it's ordered, it moves to the jobs list. */
+  private todo(): string {
+    const f = this.farm, out: string[] = [];
+    const row = (text: string, note: string, attr: string, tone = ""): void => { out.push(`<li class="${tone}"><button ${attr}><b>${text}</b><span>${note}</span></button></li>`); };
+    for (const t of f.tractors) if (t.fuel / t.spec.tankGal < 0.15 && !t.work && t.bound?.kind !== "fuel" && !t.has((o) => o.kind === "use" && f.buildings.some((b) => b.id === o.building && b.kind === "fuel"))) row(`Refuel ${esc(t.name)}`, `${t.fuel.toFixed(0)} gallons left`, `data-act="todoFuel" data-unit="${t.id}"`, "hot");
+    // Ripe corn comes first.
+    for (const s of [...f.soils].sort((a, b) => Number(f.jobFor(b) === "harvest") - Number(f.jobFor(a) === "harvest"))) {
+      const op = f.jobFor(s), a = s.field.acres, name = s.field.name.toLowerCase(), c = s.corn(f.day);
+      if (f.whyNot(op, s) || f.tractors.some((t) => t.has((o) => o.kind === op && o.field === s.field.id))) continue;
+      // Once it's too late to get a crop in, plowing can wait for fall.
+      if (op === "plow" && f.day > CORN.plantTo && f.day < dayOf(9, 1)) continue;
+      const part = s.progress(op) > 0.003 ? `, ${Math.round(s.progress(op) * 100)}% done` : "";
+      if (op === "plow") row(`Plow the ${name}`, `${a.toFixed(0)} acres${part}`, `data-field="${s.field.id}"`);
+      if (op === "plant") row(`Plant the ${name}`, `${a.toFixed(0)} acres${part}. ${money(s.share(1) * a * CORN.seedPerAcre)} of seed and fertilizer`, `data-field="${s.field.id}"`, f.day > CORN.bestTo ? "hot" : "");
+      if (op === "harvest") row(`Harvest the ${name}`, `${c!.moisture.toFixed(0)}% water, about ${num(s.yield(f.day, f.year) * a * s.share(2))} bushels${part}`, `data-field="${s.field.id}"`, f.day >= CORN.fallsFrom - 10 ? "hot" : c!.moisture <= CORN.dry + 1 ? "good" : "");
+    }
+    for (const b of f.buildings) if ((b.grain ?? 0) > 200 && !f.tractors.some((t) => t.has((o) => o.kind === "sell" && o.from === b.id))) row(`Sell the corn in the ${KINDS[b.kind].name.toLowerCase()}`, `${num(b.grain!)} bushels at $${price(f.day).toFixed(2)}, ${money(b.grain! * price(f.day))}`, `data-act="sell" data-id="${b.id}"`, price(f.day) > CORN.price * 1.09 ? "good" : "");
+    for (const t of f.tractors) { const worn = this.ctl.worn(t).filter((p) => t.condition(p)! < 0.4 && !t.has((o) => o.kind === "fix" && o.parts.includes(p))); if (worn.length) row(`Repair ${esc(t.name)}`, worn.map((p) => PART_INFO[p].name).join(", "), `data-act="todoFix" data-unit="${t.id}"`, worn.some((p) => t.condition(p)! < 0.15) ? "hot" : ""); }
+    if (f.tractors.some((t) => !f.shedAt(t.pose)) && !f.buildings.some((b) => KINDS[b.kind].bays)) row("Build a shed", "Paint fades out in the weather", 'data-act="build"');
+    if (!f.whyNotSkip && !this.skipping && !out.some((r) => r.includes("data-field"))) { const next = f.dates.find((d) => d.days > 7); row("Skip ahead", next ? `${next.label}: ${next.note}` : "Pick a date", 'data-act="skip"', "good"); }
+    return out.join("") || '<li class="none">Nothing pressing. Enjoy the view.</li>';
+  }
+
+  /** Every tractor's jobs in order, with how long each has left on the farm's clock and on yours. */
+  private jobs(): string {
+    const f = this.farm, speed = this.ctl.speed, real = (s: number): string => speed ? span(s / speed) : "–";
+    const clock = (s: number): string => { const m = f.minutes + s / 60, h = Math.floor(m / 60) % 24; return `${h % 12 || 12}:${String(Math.floor(m) % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}${m >= 1440 ? (m < 2880 ? " tomorrow" : `, ${dateText(f.day + Math.floor(m / 1440))}`) : ""}`; };
+    const out: string[] = [], idle: Tractor[] = [];
+    for (const t of f.tractors) {
+      if (!t.order) { idle.push(t); continue; }
+      const p = forecast(t), who = `<button class="who" data-pick="${f.tractors.indexOf(t)}" title="Pick ${esc(t.name)}"><b>${t.id}</b>${esc(t.name)}</button>`;
+      out.push(`<div class="crew">${who}<em>${t.stalled ? "Out of fuel" : `done ${clock(p.seconds)}`}</em></div><ol>`);
+      p.legs.forEach((l, i) => {
+        const o = l.order, soil = isFieldwork(o) ? f.soil(o.field) : null, tool = soil ? OPS[(o as { kind: "plow" }).kind].tool : null, notes: string[] = [];
+        if (!i && t.waiting) notes.push(t.waiting);
+        else if (!i && t.work) notes.push(t.work.label);
+        else if (!i && soil && t.bound?.kind === "fuel") notes.push("Going for fuel");
+        else if (!i && soil && !t.field && l.acres < 0.05) notes.push("Pulling off the field");
+        else if (!i && soil && !t.field) notes.push(t.tool?.kind === tool ? "On the way" : `Getting a ${TOOLS[tool!].name}`);
+        if (soil && l.acres >= 0.05) notes.push(`${l.acres.toFixed(1)} acres left${f.tractors.some((q) => q !== t && q.order?.kind === o.kind && "field" in q.order && q.order.field === soil.field.id) ? " for its share" : ""}`);
+        if (l.bushels >= 1) notes.push(`about ${num(l.bushels)} bushels`);
+        if (l.stops) notes.push(`${l.stops} fuel stop${l.stops > 1 ? "s" : ""}`);
+        const done = i ? null : soil ? soil.progress((o as { kind: "plow" }).kind) : t.work ? t.work.done : t.path ? t.along / t.path[t.path.length - 1]!.s : 0;
+        out.push(`<li class="${i ? "" : "now"}"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><span>${real(l.seconds)}</span>${i ? `<button data-forget="${i - 1}" data-unit="${t.id}" title="Take it off the list" aria-label="Take it off the list">×</button>` : ""}${notes.length ? `<small>${notes.join(" · ")}</small>` : ""}${done === null ? "" : `<i><u style="width:${(done * 100).toFixed(1)}%"></u></i>`}</li>`);
+      });
+      out.push("</ol>");
+      if (p.legs.length > 1) out.push(`<div class="sum"><b>All ${p.legs.length} jobs</b><span>${span(p.seconds)}</span><span>${real(p.seconds)}</span></div>`);
+      const use = [p.gallons >= 1 ? `Needs about ${p.gallons.toFixed(0)} gallons, has ${t.fuel.toFixed(0)}` : "", p.cost >= 1 ? `${money(p.cost)} to spend` : ""].filter(Boolean).join(" · ");
+      if (use) out.push(`<p>${use}</p>`);
+      const spent = PART_IDS.filter((q) => (t.condition(q) ?? 1) <= 0.03 && (q !== "shares" || t.field?.next === "plow") && !t.has((o) => o.kind === "fix" && o.parts.includes(q)));
+      if (spent.length) out.push(`<p class="warn">Slow going. ${esc(t.name)} needs repairs: ${spent.map((q) => PART_INFO[q].name.toLowerCase()).join(", ")}.</p>`);
+      else if (p.wearsOut) out.push(`<p class="warn">${PART_INFO[p.wearsOut].name} will wear out before this is done.</p>`);
+    }
+    const rest = idle.length ? `<div class="idle">${idle.map((t) => `<button class="who" data-pick="${f.tractors.indexOf(t)}" title="Pick ${esc(t.name)}"><b>${t.id}</b>${esc(t.name)}</button><em>${t.driving ? "You're driving" : t.busy ? "Moving aside" : "Idle"}</em>`).join("")}</div>` : "";
+    return `<header><h2>Jobs</h2>${out.length ? `<span>Farm time</span><span title="Your time at this speed">${speed ? `At ${speed}×` : "Paused"}</span>` : ""}</header>${out.join("")}${rest}`;
+  }
+
+  private keys(t: Tractor): string {
+    const k = (key: string, text: string): string => `<span><kbd>${key}</kbd>${text}</span>`, out = [k("W A S D", "Drive")];
+    if (t.tool && t.tool.kind !== "wagon") out.push(k("Space", `${t.tool.wantDown ? "Raise" : "Lower"} the ${TOOLS[t.tool.kind].name}`));
+    if (t.toolHere) out.push(k("H", `Hitch the ${TOOLS[t.toolHere.kind].name}`));
+    if (t.beside) out.push(k("E", `Use the ${KINDS[t.beside.kind].name.toLowerCase()}`));
+    out.push(k("F", "Hand it back"));
+    return out.join("");
+  }
+}

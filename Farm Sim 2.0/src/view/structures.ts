@@ -1,0 +1,204 @@
+/** The buildings you put up. Modeled facing +z, then turned to face wherever you point them. */
+import * as THREE from "three";
+import { BAY, KINDS, corners } from "../game/buildings";
+import type { Building, BuildKind, Placed } from "../game/buildings";
+import type { Farm } from "../game/farm";
+import type { Tractor } from "../game/tractor";
+import { Kit, propMaterial, seeded } from "./kit";
+import { STEEL, TIN, WOOD, boards, grainBin, roofPlane } from "./scenery";
+
+/** An open-front pole shed. The roof is separate so it can be lifted off to look inside. */
+function shed(k: Kit, roof: Kit, kind: BuildKind): void {
+  const { w, d, bays } = KINDS[kind], x0 = -w / 2 + 0.1, x1 = w / 2 - 0.1, z0 = -d / 2 + 0.1, z1 = d / 2 - 0.1, back = 3.6, front = 4.7, rnd = seeded(40 + bays);
+  const tin = "#dcdeda", post = "#4a5054", up = (t: number): number => (front - back) * t;
+  boards(k, x0, z0, x1, z0, back, tin);
+  for (const x of [x0, x1]) boards(k, x, z0, x, z1, back, tin, { gable: up });
+  for (let i = 0; i <= bays; i++) {
+    const x = Math.max(x0, Math.min(x1, (i - bays / 2) * BAY.w));
+    k.box(0.24, front, 0.24, post, { at: [x, front / 2, z1] }, WOOD, 0.1); k.box(0.2, back, 0.2, post, { at: [x, back / 2, z0 + 0.2] }, WOOD, 0.1);
+    k.box(0.12, 0.24, Math.hypot(d, front - back) - 0.4, post, { at: [x, (front + back) / 2 - 0.2, 0], rot: [-Math.atan2(front - back, d), 0, 0] }, WOOD, 0.1);
+    for (const s of [1, -1]) if ((s > 0 && i < bays) || (s < 0 && i > 0)) k.bar([x, front - 1.1, z1], [x + s * 0.9, front - 0.25, z1], 0.06, post, WOOD, 5);
+  }
+  k.box(w, 0.34, 0.16, post, { at: [0, front - 0.18, z1] }, WOOD); k.box(w, 0.2, 0.12, post, { at: [0, 1.5, z0 + 0.14] }, WOOD);
+  // Things that end up along the back wall of any shed.
+  for (let i = 0; i < bays; i++) {
+    const x = (i - (bays - 1) / 2) * BAY.w;
+    if (i % 2) k.tube(0.29, 0.29, 0.88, ["#2f5f73", "#a5722c"][i >> 1]!, { at: [x + 2.1, 0.45, z0 + 0.5] }, { rough: 0.45, metal: 0.3 }, 16);
+    else for (let j = 0; j < 2; j++) k.add(new THREE.TorusGeometry(0.42, 0.15, 8, 18).rotateX(Math.PI / 2), "#232324", { at: [x - 2.15, 0.16 + j * 0.3, z0 + 0.65] });
+  }
+  // A dark skirt round the bottom, a poured floor, and lights under the eave.
+  k.box(w + 0.06, 1, 0.14, "#3d454a", { at: [0, 0.5, z0] }, { rough: 0.6 }).box(w - 0.3, 0.1, d - 0.2, "#aeaca5", { at: [0, 0.02, 0] }, { rough: 0.8 });
+  for (const x of [x0, x1]) k.box(0.14, 1, d - 0.1, "#3d454a", { at: [x, 0.5, 0] }, { rough: 0.6 });
+  for (let i = 0; i < bays; i++) k.box(0.7, 0.08, 0.16, "#f4f8ff", { at: [(i - (bays - 1) / 2) * BAY.w, front - 0.42, z1 + 0.1] }, { rough: 0.2 });
+  roofPlane(roof, 0, 0, w + 0.7, [z0 - 0.5, back - 0.02], [z1 + 0.9, front + 0.16], "#4b565d", 0, rnd);
+}
+
+function fuelTank(k: Kit): void {
+  const z = -0.1;
+  for (const s of [1, -1]) for (const t of [1, -1]) k.bar([s * 1.5, 0, z + t * 0.85], [s * 1.3, 2.1, z + t * 0.5], 0.07, "#4a4d4e", STEEL);
+  k.tube(0.85, 0.85, 3.9, "#e4e6e3", { at: [0, 2.75, z], rot: [0, 0, Math.PI / 2] }, { rough: 0.4, metal: 0.25 }, 28);
+  for (const s of [1, -1]) { k.add(new THREE.SphereGeometry(0.85, 24, 12), "#d6d9d6", { at: [s * 1.95, 2.75, z], scale: [0.3, 1, 1] }, { rough: 0.4, metal: 0.25 }); k.tube(0.87, 0.87, 0.1, "#2f6f9f", { at: [s * 1.1, 2.75, z], rot: [0, 0, Math.PI / 2] }, {}, 28); }
+  k.tube(0.14, 0.14, 0.2, "#4a4d4e", { at: [0, 3.65, z] }, STEEL);
+  k.round(0.7, 1.35, 0.5, 0.06, "#e4ddca", { at: [1.2, 0.7, z + 1.35] }, { rough: 0.35 }); k.round(0.5, 0.36, 0.06, 0.02, "#26302f", { at: [1.2, 1.1, z + 1.6] }, { rough: 0.15 }); k.box(0.72, 0.12, 0.52, "#b5412c", { at: [1.2, 1.38, z + 1.35] });
+  k.bar([0.9, 1.9, z + 0.3], [1.1, 1.3, z + 1.2], 0.05, "#4a4d4e", STEEL);
+}
+
+function washPad(k: Kit): void {
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) k.box(2.96, 0.06, 3.16, j === i % 2 ? "#8f8b80" : "#87837a", { at: [-4.5 + i * 3, 0, 4 + j * 3.2] }, { rough: 0.8 }, 0.04);
+  k.box(3.6, 2.1, 1.4, "#7d8f8a", { at: [-0.5, 1.05, 0] }, TIN); k.box(4, 0.1, 1.9, "#8f9490", { at: [-0.5, 2.2, 0.05], rot: [0.1, 0, 0] }, TIN);
+  k.box(1, 1.8, 0.08, "#4d5a56", { at: [-1.5, 0.95, 0.74] }); k.round(0.8, 0.7, 0.5, 0.06, "#e0a92c", { at: [0.5, 0.45, 1] }, { rough: 0.35 });
+  k.add(new THREE.TorusGeometry(0.36, 0.07, 8, 24), "#26302f", { at: [0.3, 1.45, 0.78] });
+  // The boom the water comes from, high enough to spray over the top.
+  k.bar([-0.5, 2.1, 0.3], [-0.5, 3.5, 0.5], 0.05, "#4a4d4e", STEEL); k.bar([-0.5, 3.5, 0.5], [-0.5, 3.4, 1.7], 0.05, "#4a4d4e", STEEL);
+  k.tube(0.7, 0.7, 1.5, "#6d7f86", { at: [2.4, 0.75, 0] }, TIN, 22);
+}
+
+/** A pit to pour grain into, an auger lifting it to `top`, and a pipe that loads wagons from above. */
+function handling(k: Kit, kind: "bin" | "bins", x: number, top: [number, number, number], eave: [number, number, number]): void {
+  const f = KINDS[kind].spot!.f;
+  for (const s of [1, -1]) k.box(1.5, 0.5, 0.06, "#8b9191", { at: [x, 0.3, f + s * 0.55], rot: [s * 0.25, 0, 0] }, STEEL).box(0.06, 0.5, 1.1, "#8b9191", { at: [x + s * 0.75, 0.3, f] }, STEEL);
+  k.box(1.4, 0.05, 1.05, "#3a3d3f", { at: [x, 0.16, f] }, STEEL);
+  k.bar([x, 0.3, f - 0.3], top, 0.13, "#a33a24", { rough: 0.45, metal: 0.3 }, 14);
+  k.round(0.5, 0.4, 0.4, 0.05, "#33506a", { at: [x + 0.05, 0.85, f - 0.7] }, { rough: 0.4 });
+  const mid: [number, number, number] = [x, 4.3, f + 1.2];
+  k.bar(eave, mid, 0.12, "#9aa0a0", STEEL, 12).bar(mid, [x, 3.7, f + 1.75], 0.13, "#9aa0a0", STEEL, 12);
+  k.bar([x - 0.9, 0, f - 0.4], [x, 4.2, f + 0.9], 0.045, "#6d7270", STEEL, 6).bar([x + 0.9, 0, f - 0.4], [x, 4.2, f + 0.9], 0.045, "#6d7270", STEEL, 6);
+}
+
+/** The co-op by the road: concrete silos, a headhouse up top, and a roofed drive to dump under. */
+function elevator(k: Kit): void {
+  const grey = "#b9b3a5", { f, s } = KINDS.elevator.spot!, rnd = seeded(77);
+  k.box(33, 0.24, 13, "#a19b8e", { at: [0, 0.02, 0] });
+  for (const x of [-12.4, -5.2, 2]) {
+    k.tube(3.6, 3.6, 23, grey, { at: [x, 11.5, -1] }, { rough: 0.8 }, 40);
+    for (let i = 1; i < 8; i++) k.tube(3.63, 3.63, 0.07, "#a49e90", { at: [x, i * 2.9, -1] }, { rough: 0.8 }, 40);
+  }
+  for (const x of [-8.8, -1.6]) k.box(1.2, 23, 3.4, "#aea899", { at: [x, 11.5, -1] }, { rough: 0.8 });
+  k.box(22.4, 0.4, 8, "#a8a294", { at: [-5.2, 23.1, -1] }, { rough: 0.8 }).box(18, 2.6, 3.4, grey, { at: [-5.2, 24.5, -1] }, { rough: 0.8 }).box(5, 7, 5, grey, { at: [2, 26.4, -1] }, { rough: 0.8 }).box(5.4, 0.3, 5.4, "#8f9490", { at: [2, 30, -1] }, TIN);
+  for (let i = 0; i < 6; i++) k.box(1.1, 0.9, 0.08, "#26302f", { at: [-12.5 + i * 2.6, 24.7, 0.72] }, { rough: 0.15 });
+  for (const y of [24.6, 27.4]) k.box(0.9, 1.1, 0.08, "#26302f", { at: [2, y, 1.52] }, { rough: 0.15 });
+  k.box(12, 2.2, 0.06, "#7c2f22", { at: [-5.2, 18.6, 2.66] }, { rough: 0.7 }).box(11.6, 0.16, 0.05, "#e4ddca", { at: [-5.2, 19.4, 2.72] }).box(11.6, 0.16, 0.05, "#e4ddca", { at: [-5.2, 17.8, 2.72] });
+  // A steel bin beside, and pipes running down to it.
+  grainBin(k, 10.9, -0.6, 4.6, 10); k.bar([4, 27.5, -1], [10.9, 13.4, -0.6], 0.22, "#9aa0a0", STEEL, 12); k.bar([0.6, 23, 1.4], [-s, 5.4, f], 0.2, "#9aa0a0", STEEL, 12);
+  // The dump shed: posts on one side only, so there's room to swing in.
+  const x = -s, z0 = 5.4;
+  for (let i = 0; i < 4; i++) { const px = x - 6 + i * 4; k.box(0.3, 5.4, 0.3, "#5f6664", { at: [px, 2.7, z0] }, STEEL).bar([px, 3.4, z0], [px, 5.2, z0 + 3.4], 0.1, "#5f6664", STEEL, 6); }
+  roofPlane(k, x, 0, 14.5, [z0 - 0.6, 5.3], [12, 6.1], "#8f9490", 0.18, rnd); boards(k, x - 6.6, z0 - 0.3, x + 6.6, z0 - 0.3, 5.2, "#8c9a94");
+  for (let i = 0; i < 9; i++) k.box(0.07, 0.06, 1.8, "#4a4d4e", { at: [x - 1.2 + i * 0.3, 0.17, f] }, STEEL);
+  k.box(3.2, 0.03, 2, "#26241f", { at: [x, 0.145, f] }).box(17, 0.06, 5.4, "#999386", { at: [x, 0.09, f + 1.7] }, {}, 0.02);
+  // Scale house.
+  k.box(4.6, 2.9, 3.4, "#d3cbb6", { at: [12, 1.5, 9.6] }, WOOD).box(1.5, 1, 0.08, "#26302f", { at: [11.2, 1.8, 11.33] }, { rough: 0.12 }).box(0.9, 2, 0.08, "#7c2f22", { at: [13.4, 1.2, 11.33] }); roofPlane(k, 12, 0, 5.2, [7.6, 3.0], [11.8, 3.4], "#8a5236", 0.2, rnd);
+}
+
+const mat = propMaterial();
+const kits = new Map<BuildKind, { body: THREE.Mesh; roof: THREE.Mesh | null }>();
+/** Each kind is modeled once and copied from there. */
+function model(kind: BuildKind): { body: THREE.Mesh; roof: THREE.Mesh | null } {
+  let m = kits.get(kind);
+  if (!m) {
+    const k = new Kit(50), roof = new Kit(51), bays = KINDS[kind].bays;
+    if (bays) shed(k, roof, kind);
+    if (kind === "fuel") fuelTank(k);
+    if (kind === "wash") washPad(k);
+    if (kind === "bin") { grainBin(k, 0, 0, 3.2, 5.8); handling(k, "bin", 0, [0, 8, 0], [0, 5.9, 3]); }
+    if (kind === "bins") handling(k, "bins", -KINDS.bins.spot!.s, [-3.4, 8.7, 0], [-3.2, 6.4, 3.1]);
+    if (kind === "elevator") elevator(k);
+    kits.set(kind, m = { body: k.build(mat), roof: bays ? roof.build(mat) : null });
+  }
+  return { body: m.body.clone(), roof: m.roof?.clone() ?? null };
+}
+
+class Structure {
+  readonly root = new THREE.Group();
+  readonly roof: THREE.Mesh | null;
+  readonly hose: THREE.Mesh | null = null;
+  /** Clickable box. Never drawn. */
+  readonly picker: THREE.Mesh;
+  age = 9;
+
+  constructor(readonly b: Building) {
+    const k = KINDS[b.kind], turned = new THREE.Group();
+    this.picker = new THREE.Mesh(new THREE.BoxGeometry(k.bays || b.fixed || k.room ? k.d : 3, k.height, b.kind === "wash" ? 6 : k.w).translate(0, k.height / 2, 0));
+    this.roof = null;
+    if (b.kind !== "shop") { // the shop came with the yard
+      const { body, roof } = model(b.kind);
+      this.roof = roof;
+      turned.add(body); if (roof) turned.add(roof);
+    }
+    if (b.kind === "fuel") {
+      const curve = new THREE.CatmullRomCurve3([[1.2, 1, 1.5], [1.3, 0.25, 2.2], [0.9, 0.12, 3.1], [0.4, 0.5, 3.9], [0.7, 1.4, 4.5], [1, 1.75, 4.9]].map((v) => new THREE.Vector3(...(v as [number, number, number]))));
+      this.hose = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.06, 8), new THREE.MeshStandardMaterial({ color: "#202224", roughness: 0.6 }));
+      this.hose.castShadow = true; this.hose.visible = false;
+      turned.add(this.hose);
+    }
+    turned.rotation.y = Math.PI / 2;
+    this.root.add(turned);
+    this.place();
+  }
+
+  place(): void {
+    for (const o of [this.root, this.picker]) { o.position.set(this.b.x, 0, this.b.z); o.rotation.y = -this.b.h; o.updateMatrixWorld(true); }
+  }
+}
+
+export class Structures {
+  readonly group = new THREE.Group();
+  private readonly all = new Map<number, Structure>();
+  private built = -1;
+  /** A shed to lift the roof off, to see inside. */
+  peek: Building | null = null;
+
+  get pickers(): THREE.Mesh[] { return [...this.all.values()].map((s) => { s.picker.userData.building = s.b; return s.picker; }); }
+
+  /** Play the raising of a building. */
+  raise(b: Building): void { this.sync([b]); this.all.get(b.id)!.age = 0; }
+
+  private sync(all: Building[]): void { for (const b of all) { const s = this.all.get(b.id); if (s) s.place(); else { const n = new Structure(b); this.all.set(b.id, n); this.group.add(n.root); } } }
+
+  update(farm: Farm, selected: Tractor[], real: number): void {
+    if (farm.built !== this.built) {
+      this.built = farm.built;
+      this.sync(farm.buildings);
+      for (const [id, s] of this.all) if (!farm.buildings.includes(s.b)) { this.group.remove(s.root); this.all.delete(id); }
+    }
+    const open = new Set(selected.map((t) => farm.shedAt(t.pose)));
+    for (const s of this.all.values()) {
+      s.age += real;
+      const t = Math.min(1, s.age / 0.7), up = 1 - (1 - t) ** 3 * Math.cos(t * 5);
+      s.root.scale.y = Math.max(0.01, up);
+      if (s.roof) s.roof.visible = s.b !== this.peek && !open.has(s.b);
+      if (s.hose) s.hose.visible = farm.tractors.some((q) => q.at === s.b && q.work?.kind === "fuel");
+    }
+  }
+}
+
+/** A see-through building at the pointer, green where it fits and red where it doesn't. */
+export class Ghost {
+  readonly group = new THREE.Group();
+  private readonly glass = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false });
+  private readonly pad = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
+  private readonly inner = new THREE.Group();
+  private kind: BuildKind | null = null;
+
+  constructor() { this.group.add(this.inner, this.pad); this.pad.renderOrder = 3; this.group.visible = false; }
+
+  show(p: Placed | null, ok: boolean): void {
+    this.group.visible = p !== null;
+    if (!p) return;
+    if (this.kind !== p.kind) {
+      this.kind = p.kind;
+      this.inner.clear();
+      const { body, roof } = model(p.kind), turned = new THREE.Group();
+      for (const m of [body, roof]) if (m) { m.material = this.glass; m.castShadow = m.receiveShadow = false; turned.add(m); }
+      turned.rotation.y = Math.PI / 2;
+      this.inner.add(turned);
+    }
+    this.inner.position.set(p.x, 0.05, p.z);
+    this.inner.rotation.y = -p.h;
+    const color = ok ? "#7fd06a" : "#ff5a3c", k = KINDS[p.kind], c = corners(p, k.area), front = [corners(p, [k.area[2], -1.6, k.area[2] + 3, 1.6])].map((q) => [q[0]!, { x: (q[1]!.x + q[2]!.x) / 2, z: (q[1]!.z + q[2]!.z) / 2 }, q[3]!])[0]!;
+    this.glass.color.set(color); this.pad.material.color.set(color);
+    // The ground it needs, with an arrow out of the front.
+    this.pad.geometry.setAttribute("position", new THREE.Float32BufferAttribute([c[0], c[1], c[2], c[0], c[2], c[3], front[0], front[1], front[2]].flatMap((q) => [q!.x, 0.3, q!.z]), 3));
+    this.pad.geometry.computeBoundingSphere();
+  }
+}

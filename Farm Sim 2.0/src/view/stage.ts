@@ -1,0 +1,305 @@
+/** Camera, light, and drawing: turns the farm's state into a picture. */
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { KINDS, depthInBox, outOf } from "../game/buildings";
+import type { Building } from "../game/buildings";
+import type { Farm } from "../game/farm";
+import { REACH, depthIn, fieldAt } from "../game/land";
+import type { Field, Pt } from "../game/land";
+import { season } from "../game/crop";
+import { AUGER, WAGON_REACH } from "../game/config";
+import { beside } from "../game/tractor";
+import type { Tool, Tractor } from "../game/tractor";
+import { CornField, YAW } from "./corn";
+import { Country } from "./country";
+import { Effects } from "./effects";
+import { Finish } from "./finish";
+import { CombineModel, PlanterModel, WagonModel } from "./harvest";
+import { seeded } from "./kit";
+import { Ground } from "./ground";
+import { LOOKS, shade } from "./looks";
+import type { Look, LookId } from "./looks";
+import { PlowModel, TractorModel } from "./machines";
+import type { Machine } from "./machines";
+import { Overlay } from "./overlay";
+import { Scenery } from "./scenery";
+import { tractorShape } from "./shapes";
+import { Ghost, Structures } from "./structures";
+import { TreeShade } from "./treeshade";
+
+/** What's under the pointer, and the spot on the ground there. */
+export interface Target { ground: Pt | null; tractor?: Tractor; tool?: Tool; building?: Building; field?: Field }
+
+/** Screen-right and screen-up, flattened onto the ground. */
+const RIGHT = new THREE.Vector3(Math.cos(YAW), 0, -Math.sin(YAW)), UP = new THREE.Vector3(-Math.sin(YAW), 0, -Math.cos(YAW));
+export const ZOOM_MIN = 9;
+const ZOOM_MAX = 900;
+/** How far the camera looks down, and from there toward it. */
+const PITCH = (32 * Math.PI) / 180, VIEW = new THREE.Vector3(Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH));
+
+const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+export class Stage {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(30, 1, 10, 900);
+  readonly ground: Ground;
+  readonly effects = new Effects();
+  readonly overlay = new Overlay();
+  readonly structures = new Structures();
+  readonly ghost = new Ghost();
+  private readonly tractors: Machine[];
+  private readonly tools: (PlowModel | PlanterModel | WagonModel)[];
+  private readonly corn: CornField;
+  /** What the player has picked, for drawing. */
+  picked: Tractor[] = [];
+  pickedField: Field | null = null;
+  /** Meters of ground from the top of the window to the bottom. */
+  zoom = 62;
+  readonly focus = new THREE.Vector3(-30, 0, -10);
+  /** The machine the camera stays with, if any. */
+  follow: Tractor | null = null;
+
+  private readonly wantFocus = new THREE.Vector3(-30, 0, -10);
+  private readonly aimed = new THREE.Vector3();
+  private wantZoom = 62;
+  private readonly scenery: Scenery;
+  private readonly treeShade: TreeShade;
+  private readonly sun = new THREE.DirectionalLight("#fff", 3);
+  private readonly sky = new THREE.HemisphereLight("#cfe2f2", "#8a7350", 1);
+  private readonly ray = new THREE.Raycaster();
+  private readonly farm: Farm;
+  readonly country = new Country();
+  private readonly finish = new Finish();
+  look: LookId = "dust";
+  private style: Look = LOOKS.dust;
+  private time = 0;
+  /** For passing a spot around without making a new one each time. */
+  readonly scratch = new THREE.Vector3();
+  night = 0;
+
+  constructor(canvas: HTMLCanvasElement, farm: Farm) {
+    this.farm = farm;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    pm.dispose();
+
+    this.ground = new Ground(this.renderer, farm.tractors.length);
+    this.scenery = new Scenery(this.ground);
+    this.treeShade = new TreeShade([...this.scenery.trees, ...this.country.woods]);
+    this.corn = new CornField(this.renderer, seeded(8));
+    this.tractors = farm.tractors.map((t) => t.combine ? new CombineModel(t) : new TractorModel(t, tractorShape));
+    this.tools = farm.tools.map((p) => p.kind === "wagon" ? new WagonModel(p, p.id % 2 ? "#8f989b" : "#a8321f") : p.kind === "planter" ? new PlanterModel(p) : new PlowModel(p));
+    farm.on((e) => { if (e.type === "built") { this.structures.raise(e.building); this.effects.thump(e.building.x, e.building.z, KINDS[e.building.kind].w / 2 + 1.5); } });
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(3072, 3072);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.05;
+    this.sun.shadow.radius = 2.5;
+    this.scene.add(this.country.group, this.ground.group, this.scenery.group, this.structures.group, ...this.tractors.map((t) => t.root), ...this.tools.map((p) => p.root), this.corn.group, this.overlay.group, this.ghost.group, this.effects.group, this.sun, this.sun.target, this.sky);
+    this.setLook(this.look);
+    this.resize();
+  }
+
+  /** Fetch the real countryside. Rejects when offline; the farm still works. */
+  loadCountry(): Promise<void> { return this.country.load(); }
+
+  setLook(id: LookId): void {
+    const l = LOOKS[id];
+    this.look = id; this.style = l;
+    shade.uWet.value = l.wet;
+    this.effects.setLook(l.dust); this.finish.setLook(l);
+    this.sun.shadow.radius = l.softness;
+  }
+
+  /** Draw everything once, seen or not, so nothing stutters the first time it appears. */
+  warmUp(): void {
+    const put: (() => void)[] = [];
+    this.scene.traverse((o) => { const { visible, frustumCulled } = o; put.push(() => { o.visible = visible; o.frustumCulled = frustumCulled; }); o.frustumCulled = false; o.visible = true; });
+    this.update(0, 0.001);
+    this.scene.traverse((o) => { o.visible = true; });
+    this.finish.render(this.renderer, this.scene, this.camera, this.focus, 60, 0, 1);
+    for (const f of put) f();
+  }
+
+  resize(): void {
+    const w = window.innerWidth, h = window.innerHeight;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // ---- Camera ---------------------------------------------------------------
+
+  /** Slide the view by a distance in screen pixels. */
+  pan(dx: number, dy: number): void {
+    const m = this.zoom / window.innerHeight;
+    this.wantFocus.addScaledVector(RIGHT, -dx * m).addScaledVector(UP, (dy * m) / Math.sin(PITCH));
+    this.follow = null;
+    this.keepIn();
+  }
+
+  private keepIn(): void {
+    this.wantFocus.x = THREE.MathUtils.clamp(this.wantFocus.x, REACH.x0, REACH.x1);
+    this.wantFocus.z = THREE.MathUtils.clamp(this.wantFocus.z, REACH.z0, REACH.z1);
+  }
+
+  /** Center on a spot. */
+  goTo(x: number, z: number, zoom?: number): void { this.follow = null; this.wantFocus.set(x, 0, z); this.keepIn(); if (zoom) this.wantZoom = zoom; }
+
+  /** The corners of the ground in view, clockwise from the top left. */
+  view(): Pt[] {
+    const w = window.innerWidth, h = window.innerHeight;
+    return [[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => this.groundAt(x!, y!) ?? { x: 0, z: 0 });
+  }
+
+  /** Zoom toward whatever is under the pointer. */
+  zoomBy(factor: number, px: number, py: number): void {
+    const next = THREE.MathUtils.clamp(this.wantZoom * factor, ZOOM_MIN, ZOOM_MAX);
+    if (!this.follow) {
+      const m = (this.wantZoom - next) / window.innerHeight;
+      this.wantFocus.addScaledVector(RIGHT, (px - window.innerWidth / 2) * m).addScaledVector(UP, (-(py - window.innerHeight / 2) * m) / Math.sin(PITCH));
+      this.keepIn();
+    }
+    this.wantZoom = next;
+  }
+
+  watch(t: Tractor, zoom?: number): void { this.follow = t; if (zoom) this.wantZoom = Math.min(this.wantZoom, zoom); }
+
+  // ---- Pointing -------------------------------------------------------------
+
+  private aim(px: number, py: number): void {
+    this.ray.setFromCamera(new THREE.Vector2((px / window.innerWidth) * 2 - 1, 1 - (py / window.innerHeight) * 2), this.camera);
+  }
+
+  /** The ground under a point on the screen. */
+  groundAt(px: number, py: number): Pt | null {
+    this.aim(px, py);
+    const p = this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    return p && { x: p.x, z: p.z };
+  }
+
+  /** Pixels on screen for each meter on the ground. */
+  get scale(): number { return window.innerHeight / this.zoom; }
+
+  /** What's under the pointer. Machines get a little slack, so they're easy to hit from up high. */
+  pick(px: number, py: number): Target {
+    const ground = this.groundAt(px, py), slack = Math.max(17, 2.6 * this.scale);
+    const near = <T extends { pose: { x: number; z: number; h: number } }>(all: T[], ahead: number): T | undefined => {
+      let best: T | undefined, bestD = slack;
+      for (const o of all) { const s = this.toScreen(new THREE.Vector3(o.pose.x + Math.cos(o.pose.h) * ahead, 1.1, o.pose.z + Math.sin(o.pose.h) * ahead)), d = Math.hypot(s.x - px, s.y - py); if (d < bestD) { best = o; bestD = d; } }
+      return best;
+    };
+    const tractor = near(this.farm.tractors, 1.2);
+    if (tractor) return { ground, tractor };
+    const free = this.farm.tools.filter((p) => !p.by), tool = this.zoom < 200 ? near(free.filter((p) => p.kind !== "wagon"), -2.9) ?? near(free.filter((p) => p.kind === "wagon"), 0) : undefined;
+    if (tool) return { ground, tool };
+    const hit = this.ray.intersectObjects(this.structures.pickers, false)[0]?.object.userData.building as Building | undefined;
+    const building = hit ?? (ground ? this.farm.buildings.find((b) => KINDS[b.kind].service && depthInBox(b, KINDS[b.kind].area, ground.x, ground.z) > 0) : undefined);
+    if (building) return { ground, building };
+    return { ground, field: (ground && fieldAt(ground.x, ground.z)) ?? undefined };
+  }
+
+  /** Tractors inside a box on the screen. */
+  inside(x0: number, y0: number, x1: number, y1: number): Tractor[] {
+    return this.farm.tractors.filter((t) => { const s = this.toScreen(new THREE.Vector3(t.pose.x, 1, t.pose.z)); return s.x > x0 && s.x < x1 && s.y > y0 && s.y < y1; });
+  }
+
+  /** Water, hose and sparks for whatever's being worked on. */
+  private service(real: number): void {
+    for (const m of this.tractors) {
+      const t = m.unit, w = t.work;
+      if (t.pouring && Math.hypot(t.pose.x - this.focus.x, t.pose.z - this.focus.z) < this.zoom * 1.6 + 20) {
+        // From the combine's spout, or the wagon's chute, or down out of a bin.
+        if (t.combine) { const p = beside(t.pose, AUGER.ahead, AUGER.side); this.effects.grain(p.x, p.z, 3.1, t.at ? 0.5 : 2.4, real); }
+        else if (w?.label === "Loading") { const p = beside(t.pose, -WAGON_REACH, 0); this.effects.grain(p.x, p.z, 3.6, 2.4, real); }
+        else if (t.tool) { const p = beside(t.tool.pose, 0, 1.72); this.effects.grain(p.x, p.z, 0.85, 0.2, real); }
+      }
+      if (!w || !t.at) continue;
+      if (w.kind === "wash") {
+        // The jet sweeps from the nose back, up and down as it goes.
+        const long = t.combine ? 8 : t.towing ? 6.6 : 4, x = 2.9 - w.done * long, a = this.time * 5;
+        const to = m.root.localToWorld(new THREE.Vector3(x + Math.sin(a * 0.7) * 0.25, 1.4 + Math.sin(a) * 0.45, 0.7 * Math.sin(a * 0.43))), n = outOf(t.at, 1.7, 0.5);
+        this.effects.spray(new THREE.Vector3(n.x, 3.4, n.z), to, true, real);
+      } else if (w.kind === "shop" && Math.random() < real * 1.6) this.effects.sparks(m.root.localToWorld(new THREE.Vector3(1.4 + Math.random(), 0.8, 0.4)));
+    }
+  }
+
+  toScreen(v: THREE.Vector3): { x: number; y: number } {
+    const p = v.clone().project(this.camera);
+    return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight };
+  }
+
+  groundToScreen(x: number, z: number): { x: number; y: number } { return this.toScreen(new THREE.Vector3(x, 0, z)); }
+
+  // ---- Every frame ----------------------------------------------------------
+
+  /** `dt` is game time (0 when paused); `real` is wall-clock time. */
+  update(dt: number, real: number): void {
+    const farm = this.farm;
+    this.time += real;
+    this.light();
+    for (const t of this.tractors) t.update(dt, real, this.time, this.night);
+    for (const p of this.tools) p.update(dt);
+    this.corn.update(farm, this.zoom);
+    // Loose clods are costly, and only show on turned ground that isn't under tall corn.
+    this.scenery.clods.visible = farm.soils.some((s) => (s.share(1) > 0 || (s.corn(farm.day)?.height ?? 9) < 1.2) && depthIn(s.field, this.focus) > -70);
+    this.structures.update(farm, this.picked, real);
+    if (dt > 0) this.service(real);
+    this.treeShade.update(this.renderer);
+    this.effects.update(farm, this.tractors, this.focus, this.zoom > 260 ? 0 : this.zoom * 1.6 + 20, dt, dt > 0 ? real : 0, this.time);
+    this.overlay.update(farm, this.picked, this.pickedField, this.zoom, real);
+
+    const was = this.aimed.copy(this.wantFocus);
+    if (this.follow) { const p = this.follow.pose; this.wantFocus.set(p.x + Math.cos(p.h) * 1.5, 0, p.z + Math.sin(p.h) * 1.5); }
+    // Trail the target smoothly even when frames come unevenly: solved for a target that moved steadily since last frame.
+    // The faster it goes, the tighter the camera holds it, so it's never left behind.
+    const moved = was.clone().sub(this.wantFocus).divideScalar(Math.max(real, 1e-4)), k = this.follow ? Math.max(5, moved.length() / (this.zoom * 0.2)) : 11, lag = moved.divideScalar(k);
+    if (lag.length() > 40) { lag.set(0, 0, 0); was.copy(this.wantFocus); }
+    this.focus.sub(was).sub(lag).multiplyScalar(Math.exp(-real * k)).add(this.wantFocus).add(lag);
+    // Look a little past the focus: the far half of the view covers more ground.
+    const x = this.focus.x + UP.x * this.zoom * 0.25, z = this.focus.z + UP.z * this.zoom * 0.25;
+    this.ground.update(farm, x, z);
+    this.scenery.update(real, this.time, this.night, x, z, this.zoom);
+    this.zoom += (this.wantZoom - this.zoom) * (1 - Math.exp(-real * 6));
+    const dist = this.zoom / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    this.camera.position.copy(this.focus).addScaledVector(VIEW, dist);
+    this.camera.near = Math.max(4, dist - this.zoom * 0.55 - 45); this.camera.far = dist * 2.3 + 1500;
+    this.camera.lookAt(this.focus);
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+    this.effects.uniforms.uPx.value = (window.innerHeight * this.renderer.getPixelRatio()) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    this.finish.render(this.renderer, this.scene, this.camera, this.focus, this.zoom, this.time, 1 - this.night * 0.88);
+  }
+
+  private light(): void {
+    const hour = this.farm.minutes / 60, t = (hour - 5.6) / (19.2 - 5.6);
+    const up = Math.sin(THREE.MathUtils.clamp(t, 0, 1) * Math.PI);
+    this.night = 1 - smooth(0.02, 0.3, up);
+    const day = 1 - this.night, low = 1 - smooth(0.25, 0.75, up);
+    // East in the morning, round the south to the west; the moon takes over after.
+    const az = this.night > 0.98 ? 2.2 : 0.35 + THREE.MathUtils.clamp(t, 0, 1) * 2.7, el = this.night > 0.98 ? 0.8 : 0.2 + up * 0.72 * this.style.sunHeight, l = this.style;
+    const dir = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
+    shade.uSun.value.copy(dir); shade.uDay.value = day;
+    const s = season(this.farm.moment);
+    shade.uGreen.value = s.green; shade.uTurn.value = s.turned;
+    // In steps, since each change redraws the shade under every tree.
+    shade.uLeaves.value = Math.round(s.leaves * 40) / 40; shade.uLeafSize.value = Math.round((l.leafSize + (Math.max(0.68, l.leafSize) - l.leafSize) * s.green) * 20) / 20;
+    const span = Math.min(330, Math.max(14, this.zoom * 0.95)), cam = this.sun.shadow.camera;
+    this.sun.target.position.copy(this.focus);
+    this.sun.position.copy(this.focus).addScaledVector(dir, 160 + span);
+    if (Math.abs(cam.right - span) > 0.01) { cam.left = cam.bottom = -span; cam.right = cam.top = span; cam.near = 10; cam.far = 320 + span * 2.4; cam.updateProjectionMatrix(); }
+    this.sun.color.set(l.sunColor).lerp(new THREE.Color("#ffb066"), low * day * (l.wet ? 0.3 : 0.5)).lerp(new THREE.Color("#8fb0e6"), this.night);
+    this.sun.intensity = l.sun * day * (1 - low * 0.2) + 3.4 * this.night;
+    this.sky.color.set(l.skyColor).lerp(new THREE.Color("#5f7fb5"), this.night);
+    this.sky.groundColor.set(l.bounce).lerp(new THREE.Color("#2b3040"), this.night);
+    this.sky.intensity = l.sky * day + 2 * this.night;
+    this.scene.environmentIntensity = l.env * day + 0.07 * this.night;
+    this.effects.uniforms.uLight.value.copy(this.sun.color).lerp(new THREE.Color(1, 1, 1), 0.5).multiplyScalar((0.3 + 1.35 * day) * 0.52);
+  }
+}

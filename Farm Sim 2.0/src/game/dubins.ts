@@ -1,0 +1,128 @@
+/**
+ * Paths a tractor can actually drive.
+ *
+ * A tractor can't slide sideways or turn on the spot, so getting from one
+ * position-and-heading to another takes a mix of tight arcs and straights.
+ * The shortest such path is always one of six shapes (Dubins, 1957).
+ */
+import type { Pose } from "./config";
+
+export interface PathPoint extends Pose {
+  /** Distance from the start of the path. */
+  s: number;
+  /** Curvature, 1/m. Positive turns toward increasing heading. */
+  k: number;
+}
+
+const TAU = Math.PI * 2;
+export const STEP = 0.25;
+
+export function wrapTau(a: number): number { return ((a % TAU) + TAU) % TAU; }
+/** Signed smallest angle, (-pi, pi]. */
+export function wrapPi(a: number): number { const w = wrapTau(a); return w > Math.PI ? w - TAU : w; }
+
+type Turn = 1 | 0 | -1; // 1 = heading increases, -1 = decreases, 0 = straight
+interface Word { turns: [Turn, Turn, Turn]; lens: [number, number, number]; total: number }
+
+function words(from: Pose, to: Pose, r: number): Word[] {
+  const dx = to.x - from.x, dz = to.z - from.z;
+  const d = Math.hypot(dx, dz) / r;
+  const theta = d > 1e-9 ? Math.atan2(dz, dx) : 0;
+  const a = wrapTau(from.h - theta), b = wrapTau(to.h - theta);
+  const sa = Math.sin(a), sb = Math.sin(b), ca = Math.cos(a), cb = Math.cos(b), cab = Math.cos(a - b);
+  const out: Word[] = [];
+  const push = (turns: [Turn, Turn, Turn], t: number, p: number, q: number): void => {
+    // A turn of 359.9999 degrees is rounding noise, not a real loop.
+    const clean = (v: number): number => (TAU - v < 1e-6 ? 0 : v);
+    const lens: [number, number, number] = [clean(t) * r, (turns[1] === 0 ? p : clean(p)) * r, clean(q) * r];
+    out.push({ turns, lens, total: lens[0] + lens[1] + lens[2] });
+  };
+
+  const lsl = 2 + d * d - 2 * cab + 2 * d * (sa - sb);
+  if (lsl >= 0) {
+    const t = Math.atan2(cb - ca, d + sa - sb);
+    push([1, 0, 1], wrapTau(-a + t), Math.sqrt(lsl), wrapTau(b - t));
+  }
+  const rsr = 2 + d * d - 2 * cab + 2 * d * (sb - sa);
+  if (rsr >= 0) {
+    const t = Math.atan2(ca - cb, d - sa + sb);
+    push([-1, 0, -1], wrapTau(a - t), Math.sqrt(rsr), wrapTau(-b + t));
+  }
+  const lsr = -2 + d * d + 2 * cab + 2 * d * (sa + sb);
+  if (lsr >= 0) {
+    const p = Math.sqrt(lsr);
+    const t = Math.atan2(-ca - cb, d + sa + sb) - Math.atan2(-2, p);
+    push([1, 0, -1], wrapTau(-a + t), p, wrapTau(-b + t));
+  }
+  const rsl = -2 + d * d + 2 * cab - 2 * d * (sa + sb);
+  if (rsl >= 0) {
+    const p = Math.sqrt(rsl);
+    const t = Math.atan2(ca + cb, d - sa - sb) - Math.atan2(2, p);
+    push([-1, 0, 1], wrapTau(a - t), p, wrapTau(b - t));
+  }
+  const rlr = (6 - d * d + 2 * cab + 2 * d * (sa - sb)) / 8;
+  if (Math.abs(rlr) <= 1) {
+    const p = wrapTau(TAU - Math.acos(rlr));
+    const t = wrapTau(a - Math.atan2(ca - cb, d - sa + sb) + p / 2);
+    push([-1, 1, -1], t, p, wrapTau(a - b - t + p));
+  }
+  const lrl = (6 - d * d + 2 * cab + 2 * d * (sb - sa)) / 8;
+  if (Math.abs(lrl) <= 1) {
+    const p = wrapTau(TAU - Math.acos(lrl));
+    const t = wrapTau(-a + Math.atan2(cb - ca, d + sa - sb) + p / 2);
+    push([1, -1, 1], t, p, wrapTau(b - a - t + p));
+  }
+  return out;
+}
+
+function advance(p: Pose, turn: Turn, ds: number, r: number): Pose {
+  if (turn === 0) return { x: p.x + Math.cos(p.h) * ds, z: p.z + Math.sin(p.h) * ds, h: p.h };
+  const h = p.h + (turn * ds) / r;
+  return { x: p.x + (turn * r) * (Math.sin(h) - Math.sin(p.h)), z: p.z - (turn * r) * (Math.cos(h) - Math.cos(p.h)), h };
+}
+
+function sample(from: Pose, w: Word, r: number): PathPoint[] {
+  const pts: PathPoint[] = [];
+  let base = from, s0 = 0;
+  w.turns.forEach((turn, i) => {
+    const len = w.lens[i]!;
+    if (len < 1e-6) return;
+    const n = Math.max(1, Math.ceil(len / STEP));
+    for (let j = pts.length ? 1 : 0; j <= n; j++) {
+      const ds = (len * j) / n;
+      pts.push({ ...advance(base, turn, ds, r), s: s0 + ds, k: turn / r });
+    }
+    base = advance(base, turn, len, r);
+    s0 += len;
+  });
+  if (pts.length === 0) pts.push({ ...from, s: 0, k: 0 });
+  return pts;
+}
+
+/** Every drivable path between two poses, shortest first. */
+export function dubinsPaths(from: Pose, to: Pose, r: number): PathPoint[][] {
+  return words(from, to, r).sort((a, b) => a.total - b.total).map((w) => sample(from, w, r));
+}
+
+export function dubinsLength(from: Pose, to: Pose, r: number): number {
+  return Math.min(...words(from, to, r).map((w) => w.total));
+}
+
+export function straight(from: Pose, length: number): PathPoint[] {
+  const n = Math.max(1, Math.ceil(Math.abs(length) / STEP));
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const d = (length * i) / n;
+    return { x: from.x + Math.cos(from.h) * d, z: from.z + Math.sin(from.h) * d, h: from.h, s: Math.abs(d), k: 0 };
+  });
+}
+
+/** Join paths end to end into one, renumbering distance. */
+export function joinPaths(...paths: PathPoint[][]): PathPoint[] {
+  const out: PathPoint[] = [];
+  let s0 = 0;
+  for (const p of paths) {
+    p.forEach((pt, i) => { if (i > 0 || out.length === 0) out.push({ ...pt, s: pt.s + s0 }); });
+    s0 += p[p.length - 1]?.s ?? 0;
+  }
+  return out;
+}

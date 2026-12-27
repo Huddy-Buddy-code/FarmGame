@@ -1,0 +1,81 @@
+/**
+ * Small things lying about in their thousands: stalks, grass, clods. Only a
+ * patch around the camera exists. As the camera moves, each piece that drops
+ * off one side reappears on the other, always in the same spot in the world,
+ * so there's no end to them and the count never grows.
+ */
+import * as THREE from "three";
+import { NOISE } from "./kit";
+import { TRACE, traced } from "./trace";
+import { soften } from "./treeshade";
+
+/** Shared: the middle of the patch and how far out the view is, and the clock for things that move in the wind. */
+export const scatterAt = { value: new THREE.Vector3() };
+export const wind = { value: 0 };
+
+export interface Bit { x: number; z: number; turn: number; size: number; tall: number; leanX: number; leanZ: number; tone: number }
+
+interface Options {
+  /** Width of the patch in meters. Bits repeat at this spacing, so make it big. */
+  across: number; count: number; shape: THREE.BufferGeometry;
+  place: (i: number) => Bit | null;
+  /** GLSL. Given `root`, `tone`, `keep`, `lift` and the local `p`, change them and `tint`. */
+  vertex: string;
+  /** Extra GLSL for the fragment color, after `tint` has been applied. */
+  fragment?: string; head?: string; fragmentHead?: string; uniforms?: Record<string, THREE.IUniform>;
+  /** Light it like the ground it stands on instead of by its own faces. */
+  upright?: boolean;
+  /** GLSL that shrinks bits away as the camera climbs. By default they go once they're too small to see. */
+  fade?: string;
+  /** GLSL for the fragment that throws away what isn't there. Its shadow has the same holes. */
+  cutout?: string; shadow?: boolean;
+  /** GLSL for which pieces cast none. */
+  noShadow?: string;
+}
+
+export function scatter(o: Options): THREE.Mesh {
+  const g = new THREE.InstancedBufferGeometry(), spot: number[] = [], more: number[] = [];
+  g.setAttribute("position", o.shape.attributes.position!); g.setAttribute("normal", o.shape.attributes.normal!); g.setIndex(o.shape.index);
+  for (let i = 0; i < o.count; i++) { const b = o.place(i); if (b) { spot.push(b.x, b.z, b.turn, b.size); more.push(b.tall, b.leanX, b.leanZ, b.tone); } }
+  if (o.shape.attributes.aPart) g.setAttribute("aPart", o.shape.attributes.aPart);
+  g.setAttribute("aSpot", new THREE.InstancedBufferAttribute(new Float32Array(spot), 4)); g.setAttribute("aMore", new THREE.InstancedBufferAttribute(new Float32Array(more), 4));
+  g.instanceCount = spot.length / 4;
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.95, side: o.upright ? THREE.DoubleSide : THREE.FrontSide });
+  const shape = (s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }): void => {
+    Object.assign(s.uniforms, traced, { uAt: scatterAt, uWind: wind }, o.uniforms);
+    s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>
+        attribute vec4 aSpot, aMore; uniform vec3 uAt; uniform float uWind; varying vec3 vTint; varying vec4 vMore; ${NOISE} ${TRACE} ${o.head ?? ""}`)
+      .replace("#include <beginnormal_vertex>", o.upright ? "vec3 objectNormal = vec3(0.0, 1.0, 0.0);" : "vec3 objectNormal = vec3(cos(aSpot.z) * normal.x + sin(aSpot.z) * normal.z, normal.y, cos(aSpot.z) * normal.z - sin(aSpot.z) * normal.x);")
+      .replace("#include <begin_vertex>", /* glsl */ `
+        vec2 root = aSpot.xy + ${o.across.toFixed(1)} * floor((uAt.xy - aSpot.xy) / ${o.across.toFixed(1)} + 0.5), off = abs(root - uAt.xy);
+        float keep = 1.0 - smoothstep(${(o.across * 0.42).toFixed(2)}, ${(o.across * 0.495).toFixed(2)}, max(off.x, off.y) + hash21(aSpot.xy) * ${(o.across * 0.05).toFixed(2)}), tone = aMore.w, lift = 0.0;
+        ${o.fade ?? "keep *= 1.0 - smoothstep(50.0, 85.0, uAt.z);"} // from up high the patch would show its edges
+        vec3 p = position * vec3(aSpot.w, aSpot.w * aMore.x, aSpot.w); vec3 tint = vec3(1.0); vMore = vec4(0.0);
+        p = vec3(cos(aSpot.z) * p.x + sin(aSpot.z) * p.z, p.y, cos(aSpot.z) * p.z - sin(aSpot.z) * p.x); p.xz += aMore.yz * p.y;
+        aim(root);
+        ${o.vertex}
+        vTint = tint;
+        vec3 transformed = vec3(root.x, lift, root.y) + p * keep;
+        if (keep < 0.02) transformed = vec3(root.x, -50.0, root.y);`);
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vTint; varying vec4 vMore; ${o.cutout ? TRACE : ""} ${o.fragmentHead ?? ""}`);
+  };
+  m.onBeforeCompile = (s) => {
+    shape(s);
+    s.fragmentShader = s.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb = vTint; ${o.cutout ?? ""} ${o.fragment ?? ""}`);
+    if (o.upright) s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;");
+    soften(s);
+  };
+  // Without its own key, three.js would reuse one kind's shader for another.
+  m.customProgramCacheKey = () => o.vertex + (o.fragment ?? "") + o.across;
+  const mesh = new THREE.Mesh(g, m);
+  mesh.frustumCulled = false;
+  mesh.receiveShadow = !o.shadow;
+  if (o.shadow) {
+    const d = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
+    d.onBeforeCompile = (s) => { shape(s); if (o.noShadow) s.vertexShader = s.vertexShader.replace("if (keep < 0.02)", `if (keep < 0.02 || ${o.noShadow})`); s.fragmentShader = s.fragmentShader.replace("#include <map_fragment>", o.cutout ?? ""); };
+    d.customProgramCacheKey = () => `shadow${o.vertex}${o.across}`;
+    mesh.castShadow = true;
+    mesh.customDepthMaterial = d;
+  }
+  return mesh;
+}
