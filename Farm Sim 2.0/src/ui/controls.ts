@@ -340,7 +340,7 @@ export class Controls {
   rush(): void {
     const f = this.farm, until = performance.now() + 26;
     if (f.driver || f.passing) this.rushing = false;
-    while (this.rushing && performance.now() < until) { f.update(0.5); if (!f.tractors.some((t) => t.busy && !t.stalled)) { this.rushing = false; this.say("All done.", "good"); } }
+    while (this.rushing && performance.now() < until) { f.update(f.tractors.some((t) => t.busy && !t.stalled && !t.rainedOff) ? 0.5 : 60); if (!f.tractors.some((t) => t.busy && !t.stalled)) { this.rushing = false; this.say("All done.", "good"); } }
   }
 
   key(code: string, shift: boolean): boolean {

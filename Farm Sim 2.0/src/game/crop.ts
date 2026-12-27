@@ -68,7 +68,7 @@ export function stand(planted: number, day: number): Stand {
   };
 }
 
-/** Weather for a year, as a share of a normal crop. The same year always gets the same luck. */
+/** How a year turns out when the weather is switched off, as a share of a normal crop. The same year always gets the same luck. */
 export const luck = (year: number): number => { const r = Math.abs(Math.sin(year * 12.9898 + 4.1) * 43758.5453) % 1; return 0.86 + 0.26 * r; };
 export const luckText = (year: number): string => { const v = luck(year); return v < 0.92 ? "a dry summer" : v < 1.04 ? "a fair summer" : "good rains"; };
 
@@ -79,8 +79,8 @@ export const upright = (day: number): number => Math.max(0.3, 1 - Math.max(0, da
 /** Share of the weight that's worth anything after drying. */
 export const afterDrying = (moisture: number): number => 1 - Math.max(0, moisture - CORN.dry) * CORN.shrink;
 
-/** Dry bushels an acre, picked on this day. */
-export const bushels = (planted: number, day: number, year: number): number => CORN.bushelsPerAcre * timely(planted) * luck(year) * upright(day) * afterDrying(stand(planted, day).moisture);
+/** Dry bushels an acre, picked on this day. `fortune` is what the year's weather did for it, as a share of a normal crop. */
+export const bushels = (planted: number, day: number, fortune: number): number => CORN.bushelsPerAcre * timely(planted) * fortune * upright(day) * afterDrying(stand(planted, day).moisture);
 
 /** Dollars a bushel. */
 export function price(day: number): number {

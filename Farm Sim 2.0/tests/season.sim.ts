@@ -72,7 +72,7 @@ describe("a season", () => {
 
     skipTo(f, dayOf(10, 20));
     expect(f.whyNot("harvest", s)).toBeNull();
-    const due = s.yield(f.day, f.year) * s.field.acres;
+    const due = f.yield(s) * s.field.acres;
     g.give({ kind: "harvest", field: "corner" });
     for (const t of [a, b]) t.give({ kind: "haul", field: "corner", to: 4 });
     const cut = forecast(g), haul = forecast(a), t0 = took;

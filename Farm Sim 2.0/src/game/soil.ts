@@ -207,7 +207,7 @@ export class SoilGrid {
   get ripe(): number | null { return ripeDay(this.planted); }
   isRipe(day: number): boolean { return this.count[PLANTED] > 0 && growth(this.planted, day) >= 1; }
   /** Bushels an acre, picked today. */
-  yield(day: number, year: number): number { return bushels(this.planted, day, year); }
+  yield(day: number, fortune: number): number { return bushels(this.planted, day, fortune); }
   /** Winter took whatever was still standing. */
   lose(): boolean { if (!this.count[PLANTED]) return false; this.finish("harvest"); return true; }
 

@@ -7,7 +7,7 @@ import { BAY, KINDS, bayAt, bayPose, depthInBox, into, outOf, overlap, spotOf } 
 import type { Box, Building, BuildKind, Placed, Service } from "./buildings";
 import { DAY_START_MIN, OBSTACLES, PROPS, TOOLS, WEATHERING, YARD, YARD_TREES } from "./config";
 import type { Op, Pose, ToolKind } from "./config";
-import { CORN, YEAR, dateText, dayOf, dryDay, luckText } from "./crop";
+import { CORN, YEAR, dateText, dayOf, dryDay, luck, luckText } from "./crop";
 import type { PathPoint } from "./dubins";
 import { FIELDS, LANDINGS, LINE_UP, REACH, depthIn, depthInRoad, fieldAt, wooded } from "./land";
 import type { Pt } from "./land";
@@ -16,6 +16,8 @@ import { Roads } from "./route";
 import { BEFORE, PLANTED, PLOWED, SoilGrid } from "./soil";
 import { Tool, Tractor, ahead } from "./tractor";
 import type { Order, Unit } from "./tractor";
+import { Weather } from "./weather";
+import type { Kind } from "./weather";
 
 export type Tone = "good" | "info" | "warn";
 export type FarmEvent =
@@ -49,6 +51,10 @@ export class Farm {
   clock = 0;
   /** Days going by in a blur, on the way to a date. */
   passing: { from: number; days: number; done: number; seconds: number } | null = null;
+
+  readonly weather = new Weather();
+  /** The weather right now. */
+  sky = this.weather.at(this.year, this.hour);
 
   readonly soils = FIELDS.map((f) => new SoilGrid(f));
   readonly marks = new Marks();
@@ -95,6 +101,8 @@ export class Farm {
 
   /** The day, with how much of it has gone by while days are being skipped. */
   get moment(): number { return this.day + (this.passing ? this.passing.done % 1 : 0); }
+  /** Hours since New Year. */
+  get hour(): number { return (this.day - 1) * 24 + this.minutes / 60; }
   soil(id: string): SoilGrid { return this.soils.find((s) => s.field.id === id)!; }
 
   // ---- Saving -----------------------------------------------------------------
@@ -103,7 +111,7 @@ export class Farm {
   pack() {
     const { year, day, minutes, sold, clock, lastId, buildings, marks } = this;
     return structuredClone({
-      version: VERSION, year, day, minutes, sold, clock, lastId, buildings,
+      version: VERSION, weather: { off: this.weather.off, called: this.weather.called }, year, day, minutes, sold, clock, lastId, buildings,
       money: this.money + this.tractors.reduce((n, t) => n + t.owed, 0),
       soils: this.soils.map((s) => ({ id: s.field.id, ...s.pack() })),
       tools: this.tools.filter((p) => !p.by).map((p) => p.pack()), tractors: this.tractors.map((t) => t.pack()),
@@ -116,6 +124,10 @@ export class Farm {
     if (saved.version !== VERSION) throw new Error(`Saved by another version of the game (${saved.version})`);
     const s = structuredClone(saved), { year, day, minutes, sold, clock, lastId, buildings, money } = s;
     Object.assign(this, { year, day, minutes, sold, clock, lastId, money });
+    // Farms saved before there was weather don't mention it.
+    const w = s.weather as typeof s.weather | undefined;
+    if (w) this.weather.restore(w.off, w.called);
+    this.look();
     // Whatever has come with the farm since it was saved is there now, too.
     this.buildings = [...buildings, ...this.buildings.filter((b) => b.fixed && !buildings.some((q) => q.id === b.id))];
     this.roads.setBuildings(this.buildings);
@@ -148,7 +160,7 @@ export class Farm {
 
   /** Everything parked or standing that isn't `t` or on it. */
   others(t: Tractor): Pt[] {
-    const parked = this.tractors.filter((o) => o !== t && !o.driving && (!o.busy || (!o.path && (o.at !== null || o.calling || (o.combine && o.waiting !== null) || (o.order?.kind === "haul" && o.waiting !== null)))));
+    const parked = this.tractors.filter((o) => o !== t && !o.driving && (!o.busy || (!o.path && (o.at !== null || o.rained || o.calling || (o.combine && o.waiting !== null) || (o.order?.kind === "haul" && o.waiting !== null)))));
     // Someone about to pull up to a station, or onto a landing to wait, is as good as there.
     const soon = this.tractors.flatMap((o) => {
       const end = o.path?.[o.path.length - 1];
@@ -158,6 +170,7 @@ export class Farm {
   }
 
   route(t: Tractor, to: Pt & { h?: number }): PathPoint[] {
+    // Go round a crop, and round fresh plowing too, unless there's more work to do on it.
     const kept = this.soils.flatMap((s) => { const mine = t.order !== null && "field" in t.order && t.order.field === s.field.id; return s.share(PLANTED) > 0 ? [{ s, state: PLANTED }] : s.share(PLOWED) > 0.98 && !(mine && t.field === s) && !(mine && t.order!.kind === "plant") ? [{ s, state: PLOWED }] : []; });
     this.roads.planted = kept.length ? (x, z) => kept.some(({ s, state }) => s.at(x, z) === state) : null;
     this.roads.working = ({ id }) => this.combineOn(id, true) !== null || (t.order?.kind === "haul" && t.order.field === id);
@@ -434,6 +447,22 @@ export class Farm {
     return null;
   }
 
+  /** Dry bushels an acre on a field if it were picked today, after what the summer and any storms did to it. */
+  yield(s: SoilGrid): number { return s.yield(this.day, this.weather.off ? luck(this.year) : this.weather.luck(this.year, this.day)) * (1 - this.flattened(s)); }
+  /** Share of a field's ripe corn that storms have laid flat. */
+  flattened(s: SoilGrid): number { const c = s.corn(this.day); return c && c.progress >= 1 && s.ripe ? this.weather.flattened(this.year, s.ripe, this.hour / 24 + 1) : 0; }
+
+  /** Why the weather won't let a job go on, or null. Once `stopped`, it has to dry out a bit more to start again. */
+  tooWet(op: Op, stopped = false): string | null {
+    const why = this.weather.tooWet(op, this.year, this.hour, stopped);
+    return why && { raining: "It's raining too hard", snow: "It's under snow", wet: `Too wet to ${op === "harvest" ? "get a combine on" : op}` }[why];
+  }
+  /** When a job can start again, in words. */
+  dryBy(op: Op, stopped = false): string {
+    const at = this.hour + this.weather.waitFor(op, this.year, this.hour, stopped), days = Math.floor(at / 24) + 1 - this.day, h = Math.floor(at) % 24;
+    return `${days > 1 ? dateText(this.day + days) : `${days ? "tomorrow " : ""}around ${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`}`;
+  }
+
   /** The job a field is ready for, or will be next. */
   jobFor(s: SoilGrid): Op { return s.isRipe(this.day) ? "harvest" : s.next; }
 
@@ -444,6 +473,8 @@ export class Farm {
     const out: { label: string; note: string; days: number; warn?: boolean }[] = [], until = (d: number): number => Math.ceil(d) - this.day;
     const add = (label: string, days: number, note = dateText(this.day + days), warn = false): void => { if (days > 0) out.push({ label, note, days, warn }); };
     add("Tomorrow", 1); add("Next week", 7);
+    // The first morning the ground will carry a machine.
+    if (this.tooWet("plant", true)) add("When the ground is dry", Math.ceil((this.hour + this.weather.waitFor("plant", this.year, this.hour, true) - DAY_START_MIN / 60) / 24) + 1 - this.day);
     const corn = this.soils.filter((s) => s.corn(this.day)), ripe = corn.flatMap((s) => s.ripe ?? []), dry = corn.flatMap((s) => dryDay(s.planted) ?? []);
     if (!corn.length && this.day < CORN.plantFrom) add("Planting time", until(CORN.plantFrom));
     if (ripe.length) {
@@ -466,7 +497,14 @@ export class Farm {
     // Soil that was turned before then has had time to dry.
     if (day > this.day) this.clock = Math.max(this.clock, this.marks.newest + 3);
     this.passing = null; this.day = day; this.minutes = minutes;
+    this.look();
   }
+  /** Bring some weather on right now. */
+  callUp(kind: Kind): void { this.weather.call(kind, this.year, this.hour); this.look(); }
+  /** Switch the weather off for good, or back on. */
+  setWeather(on: boolean): void { this.weather.off = !on; this.look(); }
+  private look(): void { this.sky = this.weather.at(this.year, this.hour); }
+
   /** Carry the skipping on by some real seconds. */
   pass(real: number): void {
     const p = this.passing;
@@ -478,6 +516,7 @@ export class Farm {
     // Stay in daylight rather than flash day and night, and end on a morning.
     const f = p.done / p.days;
     this.minutes = p.from + (DAY_START_MIN - p.from) * f + 330 * Math.sin(Math.PI * f) * Math.max(0, 1 - Math.abs(p.from - 600) / 900);
+    this.look();
     if (p.done < p.days) return;
     this.minutes = DAY_START_MIN;
     this.passing = null;
@@ -492,8 +531,8 @@ export class Farm {
   }
 
   private newDay(): void {
+    this.fadePaint((0.12 / 180) * (1 + 1.5 * (this.weather.off ? 0 : this.weather.daily(this.year, this.day).rain)));
     this.day++;
-    this.weather(0.12 / 180);
     if (this.day <= YEAR) return;
     this.day = 1;
     this.year++;
@@ -508,27 +547,30 @@ export class Farm {
   outlook(s: SoilGrid): string | null {
     const c = s.corn(this.day);
     if (!c) return null;
-    if (c.progress >= 1) return `Ripe, ${c.moisture.toFixed(0)}% water. About ${Math.round(s.yield(this.day, this.year))} bushels an acre.`;
+    if (c.progress >= 1) return `Ripe, ${c.moisture.toFixed(0)}% water. About ${Math.round(this.yield(s))} bushels an acre${this.flattened(s) > 0.01 ? `, after storms laid ${Math.round(this.flattened(s) * 100)}% of it flat` : ""}.`;
     const what = c.height < 0.05 ? "Not up yet" : c.height < 1 ? `Knee-high at ${Math.round(c.height * 39.4)} inches` : `${(c.height * 3.28).toFixed(0)} feet tall`;
-    return `${c.height < 0.45 && c.height >= 0.05 ? `Up ${Math.round(c.height * 39.4)} inches` : what}. ${s.ripe ? `Ripe about ${dateText(s.ripe + 1)}${this.day > 200 ? `, after ${luckText(this.year)}` : ""}.` : "It went in too late to ripen."}`;
+    return `${c.height < 0.45 && c.height >= 0.05 ? `Up ${Math.round(c.height * 39.4)} inches` : what}. ${s.ripe ? `Ripe about ${dateText(s.ripe + 1)}${this.day > 200 ? `, after ${this.weather.off ? luckText(this.year) : this.weather.luckText(this.year, this.day)}` : ""}.` : "It went in too late to ripen."}`;
   }
 
   /** Advance by `seconds` of farm time (already scaled by the speed buttons). */
   update(seconds: number): void {
     if (seconds <= 0) return;
     if (this.passing) return;
-    const steps = Math.max(1, Math.ceil(seconds * 30)), dt = seconds / steps;
+    // With nobody moving there's no need to go carefully.
+    const still = this.tractors.every((t) => !t.driving && (!t.busy || t.rainedOff)), steps = Math.max(1, Math.ceil(still ? seconds / 2 : seconds * 30)), dt = seconds / steps;
+    this.look();
     for (let i = 0; i < steps; i++) {
       for (const t of this.tractors) t.step(dt);
       this.minutes += dt / 60;
       this.clock += dt / 60000;
       if (this.minutes >= 1440) { this.minutes -= 1440; this.newDay(); }
     }
-    this.weather((WEATHERING * seconds) / 3600);
+    // Rain is harder on paint than sun.
+    this.fadePaint(((WEATHERING * seconds) / 3600) * (this.sky.rain > 0.01 || this.sky.flakes > 0.05 ? 3 : 0.85));
   }
 
   /** Sun and rain on anything not under a roof. */
-  private weather(amount: number): void {
+  private fadePaint(amount: number): void {
     for (const m of [...this.tractors, ...this.tools]) if (!this.shedAt(m instanceof Tool && m.by ? m.by.pose : m.pose)) m.fade = Math.min(1, m.fade + amount);
   }
 }

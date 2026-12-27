@@ -20,6 +20,8 @@ export interface Leg {
   seconds: number;
   /** Ground it will cover, corn it will move, and trips to the tank along the way. */
   acres: number; bushels: number; stops: number;
+  /** Seconds of it spent waiting for the ground to dry. */
+  wet: number;
 }
 export interface Forecast {
   legs: Leg[]; seconds: number;
@@ -93,7 +95,7 @@ export function forecast(t: Tractor, plan?: Order[], crew = 1): Forecast {
   const work = (op: Op, soil: SoilGrid, left: number, m: Tractor): [number, number] => [left * (soil.length + soil.passes * passExtra(op)) / (OPS[op].speed * m.pull(op, m === t ? parts : undefined)), left * soil.passes * TURN[op] / m.pull(null, m === t ? parts : undefined)];
 
   orders.forEach((o, i) => {
-    const now = live && i === 0, leg: Leg = { order: o, seconds: 0, acres: 0, bushels: 0, stops: 0 }, b = "building" in o ? farm.buildings.find((q) => q.id === o.building) ?? null : null;
+    const now = live && i === 0, leg: Leg = { order: o, seconds: 0, acres: 0, bushels: 0, stops: 0, wet: 0 }, b = "building" in o ? farm.buildings.find((q) => q.id === o.building) ?? null : null;
     /** Get to a station: carry on if it's already on the way, there, or being served. */
     const reach = (s: Building): number => { const spot = spotOf(s, t.combine); if (now && t.at === s) { at = spot; return 0; } if (now && t.bound === s) { at = spot; return rest(); } return (now ? line(s) : 0) + drive(spot); };
     switch (o.kind) {
@@ -142,10 +144,10 @@ export function forecast(t: Tractor, plan?: Order[], crew = 1): Forecast {
       case "haul": {
         const soil = farm.soil(o.field), c = farm.combineOn(o.field, true), dest = farm.buildings.find((q) => q.id === o.to) ?? elevator, aboard = t.tool?.kind === "wagon" ? t.tool.grain : 0;
         const crewed = Math.max(1, farm.haulers(o.field).length + (now ? 0 : crew - 1));
-        leg.bushels = ((c ? soil.share(2) * soil.field.acres * soil.yield(farm.day, farm.year) + c.tool!.grain : 0)) / crewed + (now ? aboard : 0);
+        leg.bushels = ((c ? soil.share(2) * soil.field.acres * farm.yield(soil) + c.tool!.grain : 0)) / crewed + (now ? aboard : 0);
         leg.seconds = fetch("wagon");
         // It lasts as long as the picking does, then there's the last load to put away.
-        const [cut, turn] = c ? work("harvest", soil, soil.share(2), c) : [0, 0], loads = leg.bushels / TOOLS.wagon.room, stops = c ? standing(soil, soil.share(2), c.tool!.grain, soil.yield(farm.day, farm.year)) : 0;
+        const [cut, turn] = c ? work("harvest", soil, soil.share(2), c) : [0, 0], loads = leg.bushels / TOOLS.wagon.room, stops = c ? standing(soil, soil.share(2), c.tool!.grain, farm.yield(soil)) : 0;
         leg.seconds = Math.max(leg.seconds, cut + turn + stops) + trips(Math.min(TOOLS.wagon.room, leg.bushels), TOOLS.wagon.room, dest, spotOf(dest), SERVICE.dump);
         burn((t.burn(t.spec.fuelIdle, parts.oil) * leg.seconds) / 3600);
         for (let k = 1; k < loads; k++) { drive(spotOf(dest)); drive(soil.field.center); }
@@ -167,9 +169,9 @@ export function forecast(t: Tractor, plan?: Order[], crew = 1): Forecast {
           leg.seconds += cut + turn;
         }
         if (op === "harvest") {
-          leg.bushels = leg.acres * soil.yield(farm.day, farm.year);
+          leg.bushels = leg.acres * farm.yield(soil);
           const load = leg.bushels + (now ? t.tool!.grain : 0), hauled = farm.haulers(o.field).length > 0 || crew > 1;
-          if (hauled) { const s = standing(soil, left * all, now ? t.tool!.grain : 0, soil.yield(farm.day, farm.year)) / all; leg.seconds += s; burn((t.burn(t.spec.fuelIdle, parts.oil) * s) / 3600); }
+          if (hauled) { const s = standing(soil, left * all, now ? t.tool!.grain : 0, farm.yield(soil)) / all; leg.seconds += s; burn((t.burn(t.spec.fuelIdle, parts.oil) * s) / 3600); }
           else leg.seconds += trips(load, 210, farm.store(t), soil.field.center, SERVICE.unload);
         }
         // Off to the tank whenever it runs low.
@@ -184,6 +186,9 @@ export function forecast(t: Tractor, plan?: Order[], crew = 1): Forecast {
         break;
       }
     }
+    // Rain on the way holds it up. The forecast already knows about it.
+    const job = o.kind === "haul" ? "harvest" : isFieldwork(o) ? o.kind : null;
+    if (job && leg.seconds > 0) { leg.wet = farm.weather.lost(job, farm.year, farm.hour + out.seconds / 3600, leg.seconds / 3600, now && t.rainedOff) * 3600; leg.seconds += leg.wet; }
     out.legs.push(leg);
     out.seconds += leg.seconds;
   });

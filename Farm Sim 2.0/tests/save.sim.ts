@@ -92,7 +92,7 @@ describe("saving", () => {
     let { f } = farm();
     plantNow(f, "corner", dayOf(5, 1));
     f.day = dayOf(10, 20);
-    const due = f.soil("corner").yield(f.day, f.year) * f.soil("corner").field.acres;
+    const due = f.yield(f.soil("corner")) * f.soil("corner").field.acres;
     const [a, b, g] = f.tractors;
     g!.give({ kind: "harvest", field: "corner" });
     for (const t of [a!, b!]) t.give({ kind: "haul", field: "corner", to: 4 });

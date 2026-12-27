@@ -437,7 +437,7 @@ export class Hud {
     const f = this.farm, s = this.ctl.field!, on = f.tractors.filter((t) => t.field === s).map((t) => esc(t.name)), op = f.jobFor(s), no = f.whyNot(op, s), c = s.corn(f.day);
     const t = this.ctl.crewFor(s)[0], out = [`<h1>${s.field.name}</h1><p class="model">${s.field.acres.toFixed(1)} acres${c ? " of corn" : s.share(0) > 0 ? " of corn stubble" : ", plowed and ready to plant"}${on.length ? `. ${on.join(" and ")} on it now.` : ""}</p>`];
     if (c) {
-      const each = s.yield(f.day, f.year);
+      const each = f.yield(s);
       out.push(`<p class="status">${esc(f.outlook(s) ?? "")}</p>`);
       if (c.progress < 1) out.push(this.gauge("Growth", c.progress, `${Math.round(c.progress * 100)}%`, 0));
       else out.push(`<p class="model">${num(each * s.field.acres * s.share(2))} bushels standing, worth ${money(each * s.field.acres * s.share(2) * price(f.day))} today. ${f.day >= CORN.fallsFrom ? "Stalks are going down, so it loses a little every day." : c.moisture > CORN.dry ? "Wet corn loses weight in drying, so waiting pays until it's at 15%." : "It's dry. Get it in before the stalks go down in November."}</p>`);
@@ -470,7 +470,7 @@ export class Hud {
       const part = s.progress(op) > 0.003 ? `, ${Math.round(s.progress(op) * 100)}% done` : "";
       if (op === "plow") row(`Plow the ${name}`, `${a.toFixed(0)} acres${part}`, `data-field="${s.field.id}"`);
       if (op === "plant") row(`Plant the ${name}`, `${a.toFixed(0)} acres${part}. ${money(s.share(1) * a * CORN.seedPerAcre)} of seed and fertilizer`, `data-field="${s.field.id}"`, f.day > CORN.bestTo ? "hot" : "");
-      if (op === "harvest") row(`Harvest the ${name}`, `${c!.moisture.toFixed(0)}% water, about ${num(s.yield(f.day, f.year) * a * s.share(2))} bushels${part}`, `data-field="${s.field.id}"`, f.day >= CORN.fallsFrom - 10 ? "hot" : c!.moisture <= CORN.dry + 1 ? "good" : "");
+      if (op === "harvest") row(`Harvest the ${name}`, `${c!.moisture.toFixed(0)}% water, about ${num(f.yield(s) * a * s.share(2))} bushels${part}`, `data-field="${s.field.id}"`, f.day >= CORN.fallsFrom - 10 ? "hot" : c!.moisture <= CORN.dry + 1 ? "good" : "");
     }
     for (const b of f.buildings) if ((b.grain ?? 0) > 200 && !f.tractors.some((t) => t.has((o) => o.kind === "sell" && o.from === b.id))) row(`Sell the corn in the ${KINDS[b.kind].name.toLowerCase()}`, `${num(b.grain!)} bushels at $${price(f.day).toFixed(2)}, ${money(b.grain! * price(f.day))}`, `data-act="sell" data-id="${b.id}"`, price(f.day) > CORN.price * 1.09 ? "good" : "");
     for (const t of f.tractors) { const worn = this.ctl.worn(t).filter((p) => t.condition(p)! < 0.4 && !t.has((o) => o.kind === "fix" && o.parts.includes(p))); if (worn.length) row(`Repair ${esc(t.name)}`, worn.map((p) => PART_INFO[p].name).join(", "), `data-act="todoFix" data-unit="${t.id}"`, worn.some((p) => t.condition(p)! < 0.15) ? "hot" : ""); }

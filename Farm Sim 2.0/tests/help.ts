@@ -15,8 +15,8 @@ export const gap = (a: { x: number; z: number }, b: { x: number; z: number }): n
 /** Every furrow on record, as one string. */
 export const furrows = (m: Marks): string => { const out: number[] = []; for (let i = 0; i < m.count; i++) if (m.data[i * STRIDE + 12] === CUT) out.push(...m.data.slice(i * STRIDE, (i + 1) * STRIDE)); return out.join(); };
 export const rolled = (m: Marks): number => { let d = 0; for (let i = 0; i < m.count; i++) { const o = i * STRIDE; if (m.data[o + 12] !== CUT) d += m.data[o + 9]! - m.data[o + 8]!; } return d; };
-/** A farm with plenty of everything, and both tractors handed over. */
-export const farm = (): { f: Farm; a: Tractor; b: Tractor } => { const f = new Farm(), [a, b] = f.tractors as [Tractor, Tractor]; f.money = 1e5; a.fuel = b.fuel = TRACTOR.tankGal; return { f, a, b }; };
+/** A farm with plenty of everything, always fair weather, and both tractors handed over. */
+export const farm = (): { f: Farm; a: Tractor; b: Tractor } => { const f = new Farm(), [a, b] = f.tractors as [Tractor, Tractor]; f.setWeather(false); f.money = 1e5; a.fuel = b.fuel = TRACTOR.tankGal; return { f, a, b }; };
 /** Put a field straight to corn, sown on `day`. */
 export const plantNow = (f: Farm, id: string, day: number): void => { const s = f.soil(id); s.begin("plow"); s.finish("plow"); s.begin("plant"); s.finish("plant"); s.planted = day; };
 /** Somewhere open to build, facing the viewer. */

@@ -136,6 +136,8 @@ export class Tractor {
   /** Something being done to it, with progress from 0 to 1 and the seconds left. */
   work: { kind: Service | "paint"; label: string; done: number; left: number } | null = null;
   waiting: string | null = null;
+  /** Standing by until a field is dry enough to go on. */
+  rained = false;
   /** The field it's working, and the job it's doing there. */
   field: SoilGrid | null = null;
   op: Op = "plow";
@@ -210,7 +212,9 @@ export class Tractor {
   write(text: string): void { this.log.push({ year: this.farm.year, day: this.farm.day, hours: this.hours, text }); }
 
   get driving(): boolean { return this.farm.driver === this; }
-  get engineOn(): boolean { return (this.driving || (this.job !== null && (!this.work || this.path !== null))) && this.fuel > 0; }
+  /** Shut down for the weather: its own job, or that of the combine it hauls for. */
+  get rainedOff(): boolean { return this.rained || (this.waiting !== null && this.order?.kind === "haul" && (this.farm.combineOn(this.order.field)?.rained ?? false)); }
+  get engineOn(): boolean { return !this.rainedOff && (this.driving || (this.job !== null && (!this.work || this.path !== null))) && this.fuel > 0; }
   get stalled(): boolean { return this.fuel <= 0; }
   /** Stopped to let someone by. */
   get yielding(): boolean { return this.held > 0; }
@@ -623,6 +627,8 @@ export class Tractor {
     // Someone may still be finishing the job before this one.
     for (let o; (o = farm.tractors.find((q) => q !== this && q.field === soil && q.op !== op)); ) { this.waiting = `Waiting for ${o.name} to finish ${OPS[o.op].doing.toLowerCase()}`; yield; }
     this.waiting = null;
+    // Better to wait here than out in the mud.
+    if (!farm.whyNot(op, soil)) yield* this.sitOut(op, soil);
     const no = farm.whyNot(op, soil);
     if (no) { farm.notice(`${soil.field.name}: ${no[0]!.toLowerCase()}${no.slice(1)}.`, "warn"); return; }
     if (!(yield* this.fetch(how.tool))) return;
@@ -631,6 +637,7 @@ export class Tractor {
     this.far = farm.tractors.some((o) => o !== this && o.field === soil && o.op === op && !o.far);
     this.jobAcres = this.acres - this.carried; this.carried = 0;
     for (;;) {
+      yield* this.sitOut(op, soil);
       // Days may have been skipped since the last row.
       const late = farm.outOfSeason(op);
       if (late) { farm.notice(`${soil.field.name}: ${late[0]!.toLowerCase()}${late.slice(1)}.`, "warn"); this.noteWork(soil); return; }
@@ -662,6 +669,17 @@ export class Tractor {
     // Whoever is last calls it finished. Someone may still have a strip to do.
     } else if (soil.done(op) && !farm.tractors.some((o) => o !== this && o.field === soil && o.op === op)) { soil.finish(op); farm.notice(op === "plow" ? `${soil.field.name} done. ${acres} acres turned.` : `${soil.field.name} is planted. ${acres} acres of corn.`, "good"); }
     yield* this.clearField(soil);
+  }
+
+  /** Wait for a field to dry out, if it needs to. */
+  private *sitOut(op: Op, soil: SoilGrid): Job {
+    const farm = this.farm;
+    let why = farm.tooWet(op);
+    if (!why) return;
+    farm.notice(`${soil.field.name}: ${why[0]!.toLowerCase()}${why.slice(1)}. ${this.name} will ${this.field ? "carry on" : "start"} ${farm.dryBy(op, true)}.`);
+    this.rained = true;
+    while ((why = farm.tooWet(op, true)) && !farm.outOfSeason(op) && (op !== "harvest" || soil.corn(farm.day))) { this.waiting = `${why}. ${this.field ? "Carries on" : "Starts"} ${farm.dryBy(op, true)}`; yield; }
+    this.rained = false; this.waiting = null;
   }
 
   /**
@@ -776,7 +794,7 @@ export class Tractor {
 
   /** Empty the tank before a pass it can't finish, or sooner if this end of the row is the good one for it. */
   private shouldUnload(soil: SoilGrid, next: Pass, acres: number): boolean {
-    const have = this.tool!.grain, room = this.tool!.room * 0.98, pass = acres * soil.yield(this.farm.day, this.farm.year);
+    const have = this.tool!.grain, room = this.tool!.room * 0.98, pass = acres * this.farm.yield(soil);
     // The wagon's in place for this row, so there's no need to stop.
     if (this.meet?.strip === next.strip && this.server?.ready && have < room) return false;
     return have > 5 && (have + pass > room || (have + pass * 2 > room && !this.meet && this.openLeft(soil)));
@@ -788,7 +806,7 @@ export class Tractor {
    * sooner if the rows are so long that the tank wouldn't last until the chance after.
    */
   private callAhead(soil: SoilGrid, now: Pass): Meet | null {
-    const farm = this.farm, { lead, trail, runout, back } = OPS.harvest, tank = this.tool!, per = (PLOW_WIDTH / 4046.86) * soil.yield(farm.day, farm.year);
+    const farm = this.farm, { lead, trail, runout, back } = OPS.harvest, tank = this.tool!, per = (PLOW_WIDTH / 4046.86) * farm.yield(soil);
     if (now.strip.lap || !farm.haulers(soil.field.id).some((t) => t.tool?.kind === "wagon" && t.tool.room - t.tool.grain >= WORTHWHILE)) return null;
     const next = this.nextPass(soil, ahead(now.start, now.length), now.strip);
     if (!next || next.strip.lap) return null;
@@ -1108,7 +1126,7 @@ export class Tractor {
     const acres = soil.work(op, { x: was[0], z: was[1] }, { x: ax, z: az }, this.pose.h, 1, PLOW_WIDTH);
     this.acres += acres;
     if (op === "plant") { soil.sow(acres, farm.day); farm.money = Math.max(0, farm.money - acres * CORN.seedPerAcre); return; }
-    const bu = acres * soil.yield(farm.day, farm.year);
+    const bu = acres * farm.yield(soil);
     this.tool!.grain = Math.min(this.tool!.room, this.tool!.grain + bu);
     soil.picked += bu;
   }
@@ -1161,8 +1179,10 @@ export class Tractor {
       if (was >= 0.15 && now < 0.15) this.farm.notice(`${this.name}: ${PART_INFO[id].name.toLowerCase()} ${id === "tires" || id === "shares" ? "need" : "needs"} attention.`, "warn");
     }
     if (!moving) return;
-    this.mud += (this.cutting === "harvest" ? 0.12 : this.cutting ? 0.3 : this.onPlowed ? 0.2 : 0.03) * hours;
-    if (this.cutting && this.towing) this.toolMud += 0.5 * hours;
+    // Wet ground sticks to everything.
+    const wet = this.farm.sky.wet;
+    this.mud += (this.cutting === "harvest" ? 0.12 : this.cutting ? 0.3 : this.onPlowed ? 0.2 : 0.03 + 0.12 * wet) * (1 + 2.2 * wet) * hours;
+    if (this.cutting && this.towing) this.toolMud += 0.5 * (1 + 1.4 * wet) * hours;
     if (this.mud > 0.002) { this.dirt.add(this.mud); this.mud = 0; }
     if (this.toolMud > 0.002 && this.tool) { this.tool.dirt.add(this.toolMud); this.toolMud = 0; }
   }
