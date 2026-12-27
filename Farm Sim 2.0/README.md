@@ -42,6 +42,10 @@ Click the date (or press `J`): jump to any day or hour, season buttons, **Finish
 
 `ground.ts` draws the land around the fields. Its color is our own grass; the aerial photo only adds soft light and dark, so nothing in the photo shows a hard edge. The `roads` map says how far each spot is from the middle of a road, which places wheel tracks, loose stone, ditches and ragged verges. The yard's two-rut paths are painted into the plan there.
 
+`relief.ts` gives the land its shape: raised roads, ditches, gentle rises, and level pads under buildings. The game's rules know nothing about it and work on a flat map; it only lifts what's drawn. Everything on the ground follows it by itself. Machines are stiff, so `stand()` tilts them as a whole. Anything that turns a spot on screen into a spot on the farm, or back, goes through `Stage.groundAt` and `toScreen`.
+
+`yard.ts` paints how the yard has been used (wheel lanes, crushed stone, oil, trampled grass) and plants weeds along walls and posts. `clutter.ts` has the pallets, scrap, tires and pickup; each pile disappears when something is built or parked on its spot. How worn a building looks is the `age` given to `propMaterial` in `kit.ts`.
+
 Everything is true size, and 1x is real time (a 10-acre field is close to two hours of plowing), so speeds go up to 60x.
 
 ## Saving

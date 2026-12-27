@@ -1,5 +1,6 @@
 /** The machines that plant and pick corn: planter, grain wagon and combine. */
 import * as THREE from "three";
+import { stand } from "./relief";
 import { DUSK, Lamps } from "./lights";
 import { AUGER, WAGON } from "../game/config";
 import type { Tool, Tractor } from "../game/tractor";
@@ -68,8 +69,7 @@ export class PlanterModel {
 
   update(dt: number): void {
     const p = this.unit, pose = p.by?.pose ?? p.pose;
-    this.root.position.set(pose.x, 0, pose.z);
-    this.root.rotation.y = -pose.h;
+    stand(this.root, pose, 0.4, 3, 1.2);
     this.lifter.position.y = p.by ? lerp(-0.03, 0.36, ease(p.lift)) : 0;
     if (p.by && p.lift < 0.4) for (const d of this.discs) d.rotation.z -= (p.by.speed * dt) / (0.18 * SCALE);
     this.skin.update("#b8472a", p.fade);
@@ -126,7 +126,7 @@ export class WagonModel {
     const t = this.unit, p = t.pose, full = t.grain / t.room;
     if (this.last) { const d = (p.x - this.last.x) * Math.cos(p.h) + (p.z - this.last.z) * Math.sin(p.h); if (Math.abs(d) < 20) for (const w of this.wheels) w.rotation.z -= d / 0.56; }
     this.last = { x: p.x, z: p.z };
-    this.root.position.set(p.x, 0, p.z); this.root.rotation.y = -p.h;
+    stand(this.root, p, 1.8, 1.8, 0.9);
     this.load.visible = full > 0.004;
     // The bottom is a funnel, so the first bushels rise fast in a small spot.
     const low = Math.min(1, full / 0.32) ** 0.45;
@@ -207,7 +207,7 @@ export class CombineModel implements Machine {
 
   update(dt: number, real: number, time: number, night: number): void {
     const t = this.unit, head = t.tool!, full = head.grain / head.room;
-    this.root.position.set(t.pose.x, 0, t.pose.z); this.root.rotation.y = -t.pose.h;
+    stand(this.root, t.pose, 1, 4.2, 1.2);
     for (const w of this.big) w.rotation.z -= (t.speed * dt) / 1.0;
     for (const f of this.small) { f.wheel.rotation.z -= (t.speed * dt) / 0.54; f.pivot.rotation.y = t.steer; } // steers from the back
     this.shake += ((t.engineOn ? 1 : 0) - this.shake) * Math.min(1, dt * 4);

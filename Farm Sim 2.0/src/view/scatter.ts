@@ -58,7 +58,8 @@ export function scatter(o: Options): THREE.Mesh {
         ${o.vertex}
         vTint = tint;
         vec3 transformed = vec3(root.x, lift, root.y) + p * keep;
-        if (keep < 0.02) transformed = vec3(root.x, -50.0, root.y);`);
+        if (keep < 0.02) transformed = vec3(root.x, -50.0, root.y);
+        ${o.upright ? "#ifdef STANDARD\n vec2 tip = tipAt(root); vNormal = normalize((viewMatrix * vec4(-tip.x, 1.0, -tip.y, 0.0)).xyz);\n#endif" : ""}`);
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vTint; varying vec4 vMore; ${o.cutout ? TRACE : ""} ${o.fragmentHead ?? ""}`);
   };
   m.onBeforeCompile = (s) => {

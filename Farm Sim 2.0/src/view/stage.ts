@@ -1,5 +1,6 @@
 /** Camera, light, and drawing: turns the farm's state into a picture. */
 import * as THREE from "three";
+import { high, lie, stiffen } from "./relief";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { KINDS, depthInBox, outOf } from "../game/buildings";
 import type { Building } from "../game/buildings";
@@ -63,6 +64,8 @@ export class Stage {
   /** Meters of ground from the top of the window to the bottom. */
   zoom = 62;
   readonly focus = new THREE.Vector3(-30, 0, -10);
+  /** The focus, up on the land as it lies there. */
+  private readonly eye = new THREE.Vector3(-30, 0, -10);
   /** The machine the camera stays with, if any. */
   follow: Tractor | null = null;
 
@@ -101,6 +104,7 @@ export class Stage {
     this.corn = new CornField(this.renderer, seeded(8));
     this.tractors = farm.tractors.map((t) => t.combine ? new CombineModel(t) : new TractorModel(t, tractorShape));
     this.tools = farm.tools.map((p) => p.kind === "wagon" ? new WagonModel(p, p.id % 2 ? "#8f989b" : "#a8321f") : p.kind === "planter" ? new PlanterModel(p) : new PlowModel(p));
+    for (const m of [...this.tractors, ...this.tools]) stiffen(m.root);
     farm.on((e) => { if (e.type === "built") { this.structures.raise(e.building); this.effects.thump(e.building.x, e.building.z, KINDS[e.building.kind].w / 2 + 1.5); } });
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(3072, 3072);
@@ -190,8 +194,10 @@ export class Stage {
   /** The ground under a point on the screen. */
   groundAt(px: number, py: number): Pt | null {
     this.aim(px, py);
-    const p = this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
-    return p && { x: p.x, z: p.z };
+    // Meet the ground at one height, see how high it really is there, and try again: it soon settles.
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.eye.y), p = new THREE.Vector3();
+    for (let i = 0; i < 9; i++) { if (!this.ray.ray.intersectPlane(plane, p)) return null; plane.constant = -high(p.x, p.z); }
+    return { x: p.x, z: p.z };
   }
 
   /** Pixels on screen for each meter on the ground. */
@@ -235,13 +241,15 @@ export class Stage {
         // The jet sweeps from the nose back, up and down as it goes.
         const long = t.combine ? 8 : t.towing ? 6.6 : 4, x = 2.9 - w.done * long, a = this.time * 5;
         const to = m.root.localToWorld(new THREE.Vector3(x + Math.sin(a * 0.7) * 0.25, 1.4 + Math.sin(a) * 0.45, 0.7 * Math.sin(a * 0.43))), n = outOf(t.at, 1.7, 0.5);
+        to.y -= high(to.x, to.z);
         this.effects.spray(new THREE.Vector3(n.x, 3.4, n.z), to, true, real);
-      } else if (w.kind === "shop" && Math.random() < real * 1.6) this.effects.sparks(m.root.localToWorld(new THREE.Vector3(1.4 + Math.random(), 0.8, 0.4)));
+      } else if (w.kind === "shop" && Math.random() < real * 1.6) { const p = m.root.localToWorld(new THREE.Vector3(1.4 + Math.random(), 0.8, 0.4)); p.y -= high(p.x, p.z); this.effects.sparks(p); }
     }
   }
 
+  /** `v.y` is how far above the ground. */
   toScreen(v: THREE.Vector3): { x: number; y: number } {
-    const p = v.clone().project(this.camera);
+    const p = v.clone().setY(v.y + high(v.x, v.z)).project(this.camera);
     return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight };
   }
 
@@ -279,13 +287,14 @@ export class Stage {
     this.scenery.update(real, this.time, this.night, x, z, this.zoom);
     this.zoom += (this.wantZoom - this.zoom) * (1 - Math.exp(-real * 6));
     const dist = this.zoom / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
-    this.camera.position.copy(this.focus).addScaledVector(VIEW, dist);
+    this.eye.set(this.focus.x, lie(this.focus.x, this.focus.z), this.focus.z);
+    this.camera.position.copy(this.eye).addScaledVector(VIEW, dist);
     this.camera.near = Math.max(4, dist - this.zoom * 0.55 - 45); this.camera.far = dist * 2.3 + 1500;
-    this.camera.lookAt(this.focus);
+    this.camera.lookAt(this.eye);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
     this.effects.uniforms.uPx.value = (window.innerHeight * this.renderer.getPixelRatio()) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
-    this.finish.render(this.renderer, this.scene, this.camera, this.focus, this.zoom, this.time, 1 - this.night * 0.88);
+    this.finish.render(this.renderer, this.scene, this.camera, this.eye, this.zoom, this.time, 1 - this.night * 0.88);
   }
 
   private light(): void {
@@ -302,8 +311,8 @@ export class Stage {
     // In steps, since each change redraws the shade under every tree.
     shade.uLeaves.value = Math.round(s.leaves * 40) / 40; shade.uLeafSize.value = Math.round((l.leafSize + (Math.max(0.68, l.leafSize) - l.leafSize) * s.green) * 20) / 20;
     const span = Math.min(330, Math.max(14, this.zoom * 0.95)), cam = this.sun.shadow.camera;
-    this.sun.target.position.copy(this.focus);
-    this.sun.position.copy(this.focus).addScaledVector(dir, 160 + span);
+    this.sun.target.position.copy(this.eye);
+    this.sun.position.copy(this.eye).addScaledVector(dir, 160 + span);
     if (Math.abs(cam.right - span) > 0.01) { cam.left = cam.bottom = -span; cam.right = cam.top = span; cam.near = 10; cam.far = 320 + span * 2.4; cam.updateProjectionMatrix(); }
     this.sun.color.set(l.sunColor).lerp(new THREE.Color("#ffb066"), low * day * (l.wet ? 0.3 : 0.5)).lerp(new THREE.Color("#8fb0e6"), this.night);
     this.sun.intensity = l.sun * day * (1 - low * 0.2) + 3.4 * this.night;

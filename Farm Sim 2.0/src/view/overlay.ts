@@ -6,6 +6,7 @@ import { footprint } from "../game/farm";
 import type { Farm } from "../game/farm";
 import type { Field, Pt } from "../game/land";
 import { Tractor } from "../game/tractor";
+import { RELIEF, reliefIs } from "./relief";
 import type { Unit } from "../game/tractor";
 
 const HEIGHT = 0.32;
@@ -16,10 +17,10 @@ class Ribbon {
   readonly mesh: THREE.Mesh;
   private readonly u;
   constructor(color: string, dashed: boolean, wide: { value: number }, clock: { value: number }) {
-    this.u = { uColor: { value: new THREE.Color(color) }, uWide: wide, uTime: clock, uFrom: { value: 0 }, uDash: { value: dashed ? 1 : 0 } };
+    this.u = { uColor: { value: new THREE.Color(color) }, uWide: wide, uTime: clock, uFrom: { value: 0 }, uDash: { value: dashed ? 1 : 0 }, ...reliefIs };
     const m = new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      vertexShader: "attribute vec3 aSide; uniform float uWide; varying float vD, vE; void main(){ vD = aSide.z; vE = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position.x + aSide.x * uWide, " + HEIGHT.toFixed(2) + ", position.z + aSide.y * uWide, 1.0); }",
+      vertexShader: `attribute vec3 aSide; uniform float uWide; varying float vD, vE; ${RELIEF} void main(){ vD = aSide.z; vE = position.y; vec2 w = position.xz + aSide.xy * uWide; vRaise = highAt(w); gl_Position = projectionMatrix * viewMatrix * vec4(w.x, ${HEIGHT.toFixed(2)} + vRaise, w.y, 1.0); }`,
       fragmentShader: `uniform vec3 uColor; uniform float uWide, uTime, uFrom, uDash; varying float vD, vE;
         void main(){ if (vD < uFrom) discard;
           float gap = uWide * 9.0, f = fract((vD - uTime * uWide * 7.0) / gap), run = uDash > 0.5 ? smoothstep(0.0, 0.08, f) * smoothstep(0.62, 0.54, f) : 0.72 + 0.28 * smoothstep(0.0, 0.1, f) * smoothstep(0.5, 0.4, f);

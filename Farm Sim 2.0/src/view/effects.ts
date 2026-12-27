@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { BOTTOMS, PLOW_BACK, bottomAt } from "../game/config";
 import type { Farm } from "../game/farm";
 import type { Machine } from "./machines";
+import { RELIEF, high, reliefIs } from "./relief";
 import { clodGeometry } from "./soilart";
 
 const MAX = 2400;
@@ -19,7 +20,7 @@ export class Effects {
   private readonly col = new Float32Array(MAX * 4);
   private readonly dat = new Float32Array(MAX * 2);
   /** Pixels per meter at distance 1, and the current daylight tint. */
-  readonly uniforms = { uPx: { value: 1 }, uLight: { value: new THREE.Color(1, 1, 1) } };
+  readonly uniforms = { uPx: { value: 1 }, uLight: { value: new THREE.Color(1, 1, 1) }, ...reliefIs };
   private readonly gulls: { root: THREE.Group; wings: THREE.Mesh[]; phase: number; home: THREE.Vector3; at: THREE.Vector3 }[] = [];
   private flock = 0;
   /** How dusty the ground is; set by the look. */
@@ -33,8 +34,8 @@ export class Effects {
     g.setAttribute("position", new THREE.BufferAttribute(this.pos, 3)); g.setAttribute("aColor", new THREE.BufferAttribute(this.col, 4)); g.setAttribute("aData", new THREE.BufferAttribute(this.dat, 2));
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false,
-      vertexShader: `attribute vec4 aColor; attribute vec2 aData; varying vec4 vC; varying float vHard; uniform float uPx;
-        void main(){ vC = aColor; vHard = aData.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = max(1.0, aData.x * uPx / -mv.z); }`,
+      vertexShader: `attribute vec4 aColor; attribute vec2 aData; varying vec4 vC; varying float vHard; uniform float uPx; ${RELIEF}
+        void main(){ vC = aColor; vHard = aData.y; vRaise = highAt(position.xz); vec4 mv = modelViewMatrix * vec4(position + vec3(0.0, vRaise, 0.0), 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = max(1.0, aData.x * uPx / -mv.z); }`,
       fragmentShader: `varying vec4 vC; varying float vHard; uniform vec3 uLight;
         void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = mix(exp(-r * r * 3.2) * (1.0 - smoothstep(0.7, 1.0, r)), 1.0 - smoothstep(0.75, 1.0, r), vHard);
           vec3 c = vC.rgb; c *= max(max(c.r, c.g), c.b) > 1.0 ? vec3(1.0) : uLight; gl_FragColor = vec4(c, vC.a * a);
@@ -120,9 +121,9 @@ export class Effects {
     const world = (dx: number, dz: number): [number, number] => { const on = dx - Math.random() * gone; return [t.pose.x + cos * on - sin * dz, t.pose.z + sin * on + cos * dz]; };
 
     if (t.engineOn) {
-      const bad = 1 - t.parts.oil, e = model.exhaust, shade = 0.42 - 0.34 * Math.min(1, bad * (0.4 + t.load * 0.8));
+      const bad = 1 - t.parts.oil, e = model.exhaust, up = e.y - high(e.x, e.z), shade = 0.42 - 0.34 * Math.min(1, bad * (0.4 + t.load * 0.8));
       const col = new THREE.Color(shade, shade, shade * 1.03);
-      for (let i = this.count("smoke", 7 + t.load * 26, real); i > 0; i--) { const back = Math.random() * gone; this.emit({ x: e.x - cos * back, y: e.y, z: e.z - sin * back, vx: rand(-0.2, 0.2) + 0.5, vy: rand(1.4, 2.2) + t.load, vz: rand(-0.2, 0.2), size: 0.28, grow: 0.9 + t.load, life: rand(0.9, 1.9), color: col, alpha: (0.1 + 0.32 * t.load) * (0.5 + bad) * faint, drag: 0.9 }); }
+      for (let i = this.count("smoke", 7 + t.load * 26, real); i > 0; i--) { const back = Math.random() * gone; this.emit({ x: e.x - cos * back, y: up, z: e.z - sin * back, vx: rand(-0.2, 0.2) + 0.5, vy: rand(1.4, 2.2) + t.load, vz: rand(-0.2, 0.2), size: 0.28, grow: 0.9 + t.load, life: rand(0.9, 1.9), color: col, alpha: (0.1 + 0.32 * t.load) * (0.5 + bad) * faint, drag: 0.9 }); }
     }
     if (speed > 0.8) {
       const soil = t.onPlowed;

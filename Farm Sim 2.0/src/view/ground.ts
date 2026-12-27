@@ -14,6 +14,7 @@ import { GRASS, GRASS_MAP, bakeGrass } from "./grass";
 import { NOISE, seeded } from "./kit";
 import { COUNTRY, PHOTO } from "./country";
 import { shade } from "./looks";
+import { groundMesh, level } from "./relief";
 import { Curl, MESH_JUMP, bakeSoil, buildField, lin } from "./soilart";
 import type { SoilMaps } from "./soilart";
 import { TRACE, Traces, traced } from "./trace";
@@ -107,6 +108,7 @@ export class Ground {
   private readonly roads: THREE.DataTexture;
   private built = -1;
   private readonly grass: THREE.Texture;
+  private readonly top = groundMesh(PHOTO.x0, PHOTO.z0, PHOTO.size);
 
   constructor(renderer: THREE.WebGLRenderer, tractors: number) {
     ({ land: this.land, roads: this.roads } = landMap());
@@ -124,9 +126,9 @@ export class Ground {
     const m = new THREE.MeshStandardMaterial({ roughness: 1 });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, traced, shade, yarded, { tPlan: { value: this.plan }, tSoil: { value: this.soilMaps.soil }, uFallen: shade.uFallen, tGrass: { value: this.grass }, tRoad: { value: this.roads } });
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vW;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xz;");
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vW, vTip;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position.xz; vTip = aLie.yz;");
       s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-        varying vec2 vW; uniform sampler2D tPlan, tRoad, tSoil; uniform float uWet, uFallen; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP} ${YARD_GL}
+        varying vec2 vW, vTip; uniform sampler2D tPlan, tRoad, tSoil; uniform float uWet, uFallen; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP} ${YARD_GL}
         const vec2 Y0 = vec2(${YARD.x0.toFixed(1)}, ${YARD.z0.toFixed(1)}), YS = vec2(${(YARD.x1 - YARD.x0).toFixed(1)}, ${(YARD.z1 - YARD.z0).toFixed(1)});
         vec2 slope; float gloss;
         float bump(float x, float at, float w){ x = (x - at) / w; return exp(-x * x); }
@@ -178,7 +180,7 @@ export class Ground {
         float ditch = bump(land.g, -3.3, 1.25) * (1.0 - lane) * (1.0 - lay.b);
         if (land.g > -7.5) {
           vec2 out_ = vec2(landAt(vW + vec2(1.7, 0.0)).g - landAt(vW - vec2(1.7, 0.0)).g, landAt(vW + vec2(0.0, 1.7)).g - landAt(vW - vec2(0.0, 1.7)).g) / 3.4;
-          slope += out_ * (0.34 * ditch * (land.g + 3.3) / 1.25 + road * (0.06 - 0.12 * windrow * (land.g - 0.55) / 0.32)) * (1.0 - lay.b) * (1.0 - 0.6 * lane);
+          slope += out_ * (0.1 * ditch * (land.g + 3.3) / 1.25 + road * (0.06 - 0.12 * windrow * (land.g - 0.55) / 0.32)) * (1.0 - lay.b) * (1.0 - 0.6 * lane);
         }
         if (plan.b > 0.02) { vec2 r_ = vec2(0.25, 0.0) / YS; slope += 0.16 * vec2(texture2D(tPlan, (vW - Y0) / YS - r_).b - texture2D(tPlan, (vW - Y0) / YS + r_).b, texture2D(tPlan, (vW - Y0 - vec2(0.0, 0.25)) / YS).b - texture2D(tPlan, (vW - Y0 + vec2(0.0, 0.25)) / YS).b); }
 
@@ -252,13 +254,13 @@ export class Ground {
         col = mix(col, gravel * mix(vec3(0.72, 0.7, 0.66), vec3(0.42, 0.4, 0.37), uWet), road);
         float turf = (1.0 - road) * (1.0 - pad) * (1.0 - bare) * (1.0 - lip);
         slope *= mix(max(near_, 0.35), 1.0, max(max(home, pad), smoothstep(-7.0, -5.0, land.g))) * (1.0 - 0.85 * turf * (1.0 - ditch));
-        diffuseColor.rgb = col;`)
+        slope += vTip; diffuseColor.rgb = col;`)
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor = 1.0 - gloss;")
         .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(normalize(vec3(-slope.x, 1.0, -slope.y)), 0.0)).xyz);");
       soften(s);
     };
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(PHOTO.size, PHOTO.size).rotateX(-Math.PI / 2), m);
-    top.position.set(PHOTO.x0 + PHOTO.size / 2, 0, PHOTO.z0 + PHOTO.size / 2);
+    const top = new THREE.Mesh(this.top, m);
+    m.defines = { ...m.defines, LAID: 1 }; top.frustumCulled = false;
     top.receiveShadow = true;
     this.group.add(top);
   }
@@ -269,7 +271,7 @@ export class Ground {
     this.traces.update(farm.marks, x, z, this.now.value);
     this.middle.value.set(Math.round(x / MESH_JUMP) * MESH_JUMP, Math.round(z / MESH_JUMP) * MESH_JUMP);
 
-    paintYard(farm);
+    paintYard(farm); level(farm, this.top);
     if (farm.built !== this.built) { this.built = farm.built; this.clearGround(farm); }
 
     farm.tractors.forEach((t, i) => {

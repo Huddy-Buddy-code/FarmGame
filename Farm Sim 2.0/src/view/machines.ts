@@ -4,6 +4,7 @@
  * read well from above.
  */
 import * as THREE from "three";
+import { stand } from "./relief";
 import { DUSK, Lamps } from "./lights";
 import type { LampPlan } from "./lights";
 import type { Tool, Tractor } from "../game/tractor";
@@ -148,8 +149,7 @@ export class TractorModel implements Machine {
 
   update(dt: number, real: number, time: number, night: number): void {
     const t = this.unit;
-    this.root.position.set(t.pose.x, 0, t.pose.z);
-    this.root.rotation.y = -t.pose.h;
+    stand(this.root, t.pose, 2.2, 0.6, 0.9);
     const roll = (t.speed * dt) / SCALE;
     const q = this.shape;
     for (const w of q.wheels) { w.rear.rotation.z -= roll / q.rearR; w.front.rotation.z -= roll / q.frontR; w.pivot.rotation.y = -t.steer; }
@@ -247,8 +247,7 @@ export class PlowModel {
 
   update(dt: number): void {
     const p = this.unit, hitched = p.by !== null, pose = p.by?.pose ?? p.pose;
-    this.root.position.set(pose.x, 0, pose.z);
-    this.root.rotation.y = -pose.h;
+    stand(this.root, pose, 0.4, 4.6, 0.8);
     const up = p.lift * p.lift * (3 - 2 * p.lift);
     this.lifter.position.y = hitched ? THREE.MathUtils.lerp(-0.12, 0.62, up) : 0.09;
     this.lifter.rotation.z = hitched ? THREE.MathUtils.lerp(0, -0.05, up) : 0;

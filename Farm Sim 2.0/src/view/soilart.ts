@@ -101,8 +101,20 @@ function sheet(): THREE.BufferGeometry {
       idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
     }
   }
-  // Beyond that, flat: four big sides out to the horizon.
-  const e = REACH * 2 ** (RINGS - 1), f = 9000, base = pos.length / 3;
+  // Beyond that no furrows show, only the lie of the land: bigger and bigger squares. Each ring starts a square early and tucks under the one inside it.
+  const HALF = 24;
+  let e = REACH * 2 ** (RINGS - 1);
+  for (let ring = 0; ring < 5; ring++, e *= 2) {
+    const s = e / HALF, base = pos.length / 3, n = HALF * 4 + 1;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) pos.push((i - HALF * 2) * s, Math.max(Math.abs(i - HALF * 2), Math.abs(j - HALF * 2)) < HALF ? RINGS + 1 : RINGS, (j - HALF * 2) * s);
+    for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+      if (Math.max(Math.abs(i + 0.5 - HALF * 2), Math.abs(j + 0.5 - HALF * 2)) < HALF - 1) continue;
+      const a = base + j * n + i;
+      idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
+    }
+  }
+  // Then four big sides out to the horizon.
+  const f = 90000, base = pos.length / 3;
   for (const [x, z] of [[-e, -e], [e, -e], [e, e], [-e, e], [-f, -f], [f, -f], [f, f], [-f, f]] as const) pos.push(x, RINGS, z);
   for (let k = 0; k < 4; k++) { const a = base + k, b = base + ((k + 1) % 4); idx.push(a + 4, a, b + 4, b + 4, a, b); }
   const g = new THREE.BufferGeometry();
@@ -116,17 +128,17 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
   const m = new THREE.MeshStandardMaterial({ roughness: 1 });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, traced, cornIs, { uMid: at, tSoil: { value: maps.soil }, uNow: maps.now, uWet: shade.uWet, uSun: shade.uSun, uDay: shade.uDay });
-    s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nvarying vec3 vW; uniform vec2 uMid; ${TRACE} ${FIELD_HEIGHT}`)
+    s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nvarying vec3 vW; varying vec2 vTip; uniform vec2 uMid; ${TRACE} ${FIELD_HEIGHT}`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         // Toward a ring's outer edge, in-between corners slide onto the next ring's, so no cracks open.
         float cell = exp2(position.y); vec2 g = position.xz / cell; float out_ = max(abs(g.x), abs(g.y)) / ${REACH.toFixed(1)};
         g -= mod(g, 2.0) * smoothstep(0.8, 0.97, out_) * step(position.y, ${(RINGS - 1).toFixed(1)} - 0.5);
         vec2 at = uMid + g * cell * ${STEP}; aim(at);
         float flat_ = position.y > ${(RINGS - 1).toFixed(1)} - 0.5 ? smoothstep(0.98, 0.8, position.y > ${RINGS.toFixed(1)} - 0.5 ? 1.0 : out_) : 1.0;
-        transformed = vec3(at.x, 0.012 + ground(at, 1.0 + position.y) * smoothstep(0.6, 1.2, landAt(at).r) * flat_, at.y);
-        vW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+        transformed = vec3(at.x, 0.012 + ground(at, 1.0 + position.y) * smoothstep(0.6, 1.2, landAt(at).r) * flat_ - 0.3 * step(${RINGS.toFixed(1)} + 0.5, position.y), at.y);
+        vW = transformed + vec3(0.0, highAt(at), 0.0); vTip = tipAt(at);`);
     s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-      varying vec3 vW; uniform sampler2D tSoil; uniform vec3 uSun; uniform float uDay; ${NOISE} ${TRACE} ${FIELD_HEIGHT} ${EARTH} ${CORN_GL}
+      varying vec3 vW; varying vec2 vTip; uniform sampler2D tSoil; uniform vec3 uSun; uniform float uDay; ${NOISE} ${TRACE} ${FIELD_HEIGHT} ${EARTH} ${CORN_GL}
       const mat2 TURN = mat2(0.8, -0.6, 0.6, 0.8);
       float lodS; float amp;
       // Two layers of the same square, one turned and shrunk, so the repeat never shows.
@@ -203,7 +215,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         // Rain lies in the bottoms of the furrows.
         float pool = uWet * plowed * smoothstep(-0.1, -0.135, big + lump * 0.05) * smoothstep(0.42, 0.55, patchy * 0.5 + broad * 0.5);
         diffuseColor.rgb = mix(diffuseColor.rgb, ${lin("#4a4a44")}, pool * 0.8); slopeAll *= 1.0 - pool; roughV = mix(roughV, 0.08, pool); sunlit = mix(sunlit, 1.0, pool);
-        float painted = shut * bed * smoothstep(0.05, 0.18, px); sunlit = mix(sunlit, 1.0, painted); nook = mix(nook, 1.0, painted); slopeAll *= 1.0 - painted;`)
+        float painted = shut * bed * smoothstep(0.05, 0.18, px); sunlit = mix(sunlit, 1.0, painted); nook = mix(nook, 1.0, painted); slopeAll *= 1.0 - painted; slopeAll += vTip;`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = roughV;")
       .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(normalize(vec3(-slopeAll.x, 1.0, -slopeAll.y)), 0.0)).xyz);")
       // Ground under corn is already painted in its shade. The corn's own shadow on top would turn every gap black.

@@ -1,5 +1,6 @@
 /** The buildings you put up. Modeled facing +z, then turned to face wherever you point them. */
 import * as THREE from "three";
+import { lie } from "./relief";
 import { BAY, KINDS, corners } from "../game/buildings";
 import type { Box, Building, BuildKind, Placed } from "../game/buildings";
 import type { Pose } from "../game/config";
@@ -183,7 +184,7 @@ class Structure {
   }
 
   place(): void {
-    for (const o of [this.root, this.picker]) { o.position.set(this.b.x, 0, this.b.z); o.rotation.y = -this.b.h; o.updateMatrixWorld(true); }
+    for (const o of [this.root, this.picker]) { o.position.set(this.b.x, o === this.picker ? lie(this.b.x, this.b.z) : 0, this.b.z); o.rotation.y = -this.b.h; o.updateMatrixWorld(true); }
   }
 }
 
@@ -258,7 +259,7 @@ export class Ghost {
       this.unit = model;
       this.body.clear();
       model.updateMatrixWorld(true);
-      const back = new THREE.Matrix4().makeRotationY(model.rotation.y).setPosition(model.position).invert();
+      const back = new THREE.Matrix4().makeRotationFromEuler(model.rotation).setPosition(model.position).invert();
       model.traverseVisible((o) => { if (!(o instanceof THREE.Mesh)) return; const m = new THREE.Mesh(o.geometry as THREE.BufferGeometry, this.glass); m.matrixAutoUpdate = false; m.matrix.multiplyMatrices(back, o.matrixWorld); this.body.add(m); });
     }
     this.body.position.set(at.x, 0.05, at.z);

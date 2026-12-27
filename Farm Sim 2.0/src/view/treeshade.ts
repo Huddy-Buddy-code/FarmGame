@@ -13,10 +13,10 @@ const X0 = LAND.x0, Z0 = LAND.z0, W = LAND.size, D = LAND.size;
 /** Make a material sit in the trees' shade. */
 export function soften(s: { uniforms: Record<string, THREE.IUniform>; fragmentShader: string }): void {
   s.uniforms.tTrees = shade.tTrees; s.uniforms.uSunT = shade.uSun;
-  s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D tTrees; uniform vec3 uSunT;")
+  s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D tTrees; uniform vec3 uSunT; varying float vRaise;")
     .replace("#include <lights_fragment_end>", /* glsl */ `#include <lights_fragment_end>
       vec3 spotT = cameraPosition - vViewPosition * mat3(viewMatrix);
-      vec2 uvT = (spotT.xz - uSunT.xz / max(uSunT.y, 0.12) * spotT.y - vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)})) / vec2(${W.toFixed(1)}, ${D.toFixed(1)});
+      vec2 uvT = (spotT.xz - uSunT.xz / max(uSunT.y, 0.12) * (spotT.y - vRaise) - vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)})) / vec2(${W.toFixed(1)}, ${D.toFixed(1)});
       float leafT = 0.0; for (int i = 0; i < 6; i++) { float a = float(i) * 1.047; leafT += textureLod(tTrees, uvT + vec2(cos(a), sin(a)) * ${(0.7 / W).toFixed(6)}, 1.0).r; }
       float coverT = 1.0 - exp(-leafT * 0.75), underT = 1.0 - 0.86 * coverT;
       reflectedLight.indirectDiffuse *= 1.0 - 0.4 * coverT;
