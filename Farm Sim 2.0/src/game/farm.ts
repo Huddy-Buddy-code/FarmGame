@@ -462,7 +462,11 @@ export class Farm {
     return true;
   }
   /** For trying things out: be on any day of this year, at any time, at once. Nothing wears or weathers, and corn is as it would be that day. */
-  jump(day: number, minutes = this.minutes): void { this.passing = null; this.day = day; this.minutes = minutes; }
+  jump(day: number, minutes = this.minutes): void {
+    // Soil that was turned before then has had time to dry.
+    if (day > this.day) this.clock = Math.max(this.clock, this.marks.newest + 3);
+    this.passing = null; this.day = day; this.minutes = minutes;
+  }
   /** Carry the skipping on by some real seconds. */
   pass(real: number): void {
     const p = this.passing;

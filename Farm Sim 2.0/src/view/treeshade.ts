@@ -18,6 +18,8 @@ export function soften(s: { uniforms: Record<string, THREE.IUniform>; fragmentSh
       vec3 spotT = cameraPosition - vViewPosition * mat3(viewMatrix);
       vec2 uvT = (spotT.xz - uSunT.xz / max(uSunT.y, 0.12) * (spotT.y - vRaise) - vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)})) / vec2(${W.toFixed(1)}, ${D.toFixed(1)});
       float leafT = 0.0; for (int i = 0; i < 6; i++) { float a = float(i) * 1.047; leafT += textureLod(tTrees, uvT + vec2(cos(a), sin(a)) * ${(0.7 / W).toFixed(6)}, 1.0).r; }
+      // Past the edge of the map there are no trees to speak of.
+      leafT *= step(max(abs(uvT.x - 0.5), abs(uvT.y - 0.5)), 0.497);
       float coverT = 1.0 - exp(-leafT * 0.75), underT = 1.0 - 0.86 * coverT;
       reflectedLight.indirectDiffuse *= 1.0 - 0.4 * coverT;
       reflectedLight.directDiffuse *= underT; reflectedLight.directSpecular *= underT;`);

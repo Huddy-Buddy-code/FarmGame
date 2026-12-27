@@ -70,8 +70,10 @@ const VERT = /* glsl */ `attribute vec4 a, b, c; attribute vec2 k; uniform vec4 
  * a clean wall, the open furrow, then the slice it just turned over, broken
  * into chunks that sit at their own heights and angles.
  */
-const CUT_FRAG = /* glsl */ `varying vec2 vUv, vP; varying float vT, vSeed, vKind; ${NOISE}
+const CUT_FRAG = /* glsl */ `varying vec2 vUv, vP; varying float vT, vSeed, vKind; uniform float uDot; ${NOISE}
   void main(){
+    // On the map of the whole land a dot is as wide as a furrow. Picking single spots would turn rows into wide bands, so draw what they come to on average.
+    if (uDot > 0.5 && vKind < ${SOWN}.5) { gl_FragColor = vKind > ${CUT}.5 ? vec4(0.0, 3.0, 0.0, vT) : vec4(0.047, 1.1, 0.0, vT); return; }
     if (vKind > ${SOWN}.5) { // Cut over by the combine: back to bare ground and stubble.
       gl_FragColor = vec4((vnoise(vP * 3.0) - 0.5) * 0.02, 0.0, 0.0, vT); return;
     }
@@ -111,7 +113,7 @@ class Brush {
   private readonly buffer = new THREE.InstancedInterleavedBuffer(new Float32Array(BATCH * STRIDE), STRIDE);
   private readonly scene = new THREE.Scene();
   private readonly shape = new THREE.InstancedBufferGeometry();
-  readonly u = { uRect: { value: new THREE.Vector4() }, uNow: { value: 0 }, uFirst: { value: 0 } };
+  readonly u = { uRect: { value: new THREE.Vector4() }, uNow: { value: 0 }, uFirst: { value: 0 }, uDot: { value: 0 } };
 
   constructor(cut: boolean) {
     this.buffer.setUsage(THREE.DynamicDrawUsage);
@@ -152,7 +154,7 @@ class Level {
   private j0 = 0;
   stale = false;
 
-  constructor(readonly size: number, private readonly texels: number) {
+  constructor(readonly size: number, readonly texels: number) {
     this.tile = size / TILES;
     this.target = new THREE.WebGLRenderTarget(texels, texels, {
       type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
@@ -225,7 +227,7 @@ export class Traces {
     level.open(rect);
     this.r.setRenderTarget(level.target);
     if (wipe) this.r.clear(true, true, false); else this.r.clear(false, true, false);
-    for (const b of [this.cut, this.tire]) b.u.uRect.value.copy(rect);
+    for (const b of [this.cut, this.tire]) { b.u.uRect.value.copy(rect); b.u.uDot.value = level.size / level.texels; }
     this.cut.draw(this.r, this.cam, data, cuts);
     this.tire.draw(this.r, this.cam, data, tires);
     level.stale = true;

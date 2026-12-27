@@ -115,7 +115,7 @@ describe("a season", () => {
     expect(f.whyNot("plant", f.soil("front"))).toContain("Plow");
   });
 
-  it("a field job stops when its season is skipped past, and jumping about the year changes nothing else", () => {
+  it("a field job stops when its season is skipped past, and jumping about the year only grows the corn and dries the soil", () => {
     const { f, a } = farm(), s = f.soil("middle");
     a.give({ kind: "plow", field: "middle" });
     runUntil(f, () => s.share(1) > 0.05, 3000);
@@ -128,6 +128,11 @@ describe("a season", () => {
     expect(seen[0]).toBe(seen[3]);
     expect(seen[2]).toBeLessThan(seen[0]!);
     expect(f.minutes).toBe(720);
+    // Turned soil dries on the way, once.
+    const dry = f.clock;
+    expect(dry - f.marks.newest).toBeCloseTo(3, 5);
+    f.jump(dayOf(8, 1)); f.jump(dayOf(9, 1));
+    expect(f.clock).toBe(dry);
   });
 
   it("a wagon follows its tractor round corners without jackknifing", () => {

@@ -96,6 +96,9 @@ export class Marks {
     this.keep((kind) => kind >= CUT || seen++ >= tires / 2);
   }
 
+  /** When the ground was last worked. */
+  get newest(): number { let t = 0; for (let i = 0; i < this.count; i++) if (this.data[i * STRIDE + 12]! >= CUT) t = Math.max(t, this.data[i * STRIDE + 11]!); return t; }
+
   /** The oldest time on record. */
   first = 0;
   /**

@@ -80,7 +80,7 @@ export const EARTH = /* glsl */ `uniform float uNow, uWet;
     float age = max(uNow - turned, 0.0) * ${TIME_UNIT.toFixed(1)};
     float dry = (1.0 - exp(-age / 260.0)) * (0.3 + 0.7 * high) * (1.0 - 0.85 * uWet);
     moist = 1.0 - dry;
-    vec3 c = mix(mix(${lin("#261b13")}, ${lin("#38291c")}, tone), mix(${lin("#574835")}, ${lin("#7c694c")}, tone), dry);
+    vec3 c = mix(mix(${lin("#241c14")}, ${lin("#362a1f")}, tone), mix(${lin("#4b4032")}, ${lin("#6b5e49")}, tone), dry);
     return c * (0.72 + 0.5 * grain) * (1.0 - 0.3 * uWet);
   }`;
 
@@ -199,7 +199,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         // Under corn it's shaded; from high up, the corn is painted on.
         float shut = smoothstep(0.3, 1.7, corn.x); roofed = bed * max(smoothstep(0.3, 1.0, corn.x), smoothstep(0.05, 0.2, corn.x) * smoothstep(0.06, 0.2, px)); float line = 0.5 + 0.5 * cos((run_.y - 0.4) * 7.854), thin = 1.0 - smoothstep(0.1, 0.35, px);
         line = mix(0.4, pow(line, 3.0), thin);
-        vec3 leafy = cornFar(corn, 0.25 + 0.5 * (vnoise(p * 0.09) * 0.6 + vnoise(p * 0.31) * 0.4));
+        vec3 leafy = cornFar(corn, cornTone(p, corn.y));
         soil = mix(soil, mix(soil * 0.45, leafy * 0.42, 0.65), shut * bed); // light comes down through the leaves in their color
         soil = mix(soil, leafy * mix(1.0, 0.75 + 0.3 * line, shut), bed * smoothstep(0.03, 0.2, corn.x) * mix(line * smoothstep(0.03, 0.12, px) * min(1.0, 0.35 + corn.x), smoothstep(0.12, 0.3, px), shut));
         diffuseColor.rgb = mix(mat_, soil, plowed);

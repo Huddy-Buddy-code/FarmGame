@@ -41,6 +41,8 @@ export const CORN_GL = /* glsl */ `uniform vec4 uBox[${N}], uCorn[${N}];
   }
   // Deep in the crop it's dark. The taller the corn, the more it closes in.
   float cornDeep(float up, float tall){ return mix(1.0, 0.24 + 0.86 * smoothstep(0.1, 0.95, up), smoothstep(0.4, 1.8, tall)); }
+  // How the shade of a stand drifts across the field. Green corn is patchy; once it has dried it's much more even, with faint streaks along the rows.
+  float cornTone(vec2 w, float ripe){ float patches = vnoise(w * 0.09) * 0.6 + vnoise(w * 0.31) * 0.4, swell = vnoise(w * vec2(0.008, 0.02) + 3.0), streak = vnoise(w * vec2(0.012, 0.3)); return 0.5 + (patches - 0.5) * mix(0.5, 0.12, ripe) + ((swell - 0.5) * 0.18 + (streak - 0.5) * 0.24) * ripe; }
   // What a whole stand comes to once single leaves are too small to see.
   vec3 cornFar(vec4 corn, float tone){ float young = 1.0 - smoothstep(0.1, 0.9, corn.x); return mix(cornColor(0.7, 0.0, corn.y, tone, young), cornColor(1.0, 2.0, corn.y, 0.5, young), 0.1 * corn.z) * cornDeep(0.66, corn.x) * vec3(0.72, 0.78, 0.8); }`;
 
@@ -202,8 +204,8 @@ export class CornField {
         fragment: /* glsl */ `if (${shows}) discard;
           row.rgb /= row.a; kind = clamp(kind, 0.0, 1.0);
           // Single leaves blur into the stand as they get too small to see.
-          float apartC = length(cameraPosition - vec3(vRoot.x, 1.5, vRoot.y)), blurC = smoothstep(60.0, 260.0, apartC), broadC = vnoise(vRoot * 0.09) * 0.6 + vnoise(vRoot * 0.31) * 0.4;
-          float toneC = mix(fract(row.b + vRow.z * 0.6 + floor(vRoot.x / 0.21) * 0.37), 0.25 + 0.5 * broadC, blurC), young = 1.0 - smoothstep(0.1, 0.9, vMore.x);
+          float apartC = length(cameraPosition - vec3(vRoot.x, 1.5, vRoot.y)), blurC = smoothstep(60.0, 260.0, apartC);
+          float toneC = mix(fract(row.b + vRow.z * 0.6 + floor(vRoot.x / 0.21) * 0.37), cornTone(vRoot, vMore.y), blurC), young = 1.0 - smoothstep(0.1, 0.9, vMore.x);
           vec3 inkC = cornColor(row.g, 0.0, vMore.y, toneC, young) * max(0.0, 1.0 - kind.r - kind.g - kind.b) + cornColor(row.g, 1.0, vMore.y, toneC, young) * kind.r + cornColor(row.g, 2.0, vMore.y, toneC, young) * kind.g + cornColor(row.g, 3.0, vMore.y, toneC, young) * kind.b;
           diffuseColor.rgb = mix(inkC * cornDeep(row.g, vMore.x) * row.r, cornFar(vMore, toneC), blurC * 0.8);`,
       });
