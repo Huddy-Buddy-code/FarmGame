@@ -670,7 +670,9 @@ export class Tractor {
    */
   private *lineUp(soil: SoilGrid, next: Pass): Job {
     const { roads } = this.farm, { wheelbase, turnSpeed, reverseSpeed } = this.spec, near = apart(this.pose, next.start) < 45 && depthIn(soil.field, this.pose) > -6;
-    const round = near && dubinsPaths(this.pose, next.start, this.radius).find((path) => path.every((p) => {
+    // Of the ways round, take the short one that keeps off what's just been planted.
+    const seed = (path: PathPoint[]): number => this.op === "plant" ? path.reduce((n, p, i) => n + (i && soil.at(p.x, p.z) === PLANTED ? p.s - path[i - 1]!.s : 0), 0) : 0;
+    const round = near && dubinsPaths(this.pose, next.start, this.radius).map((path) => ({ path, cost: path[path.length - 1]!.s + seed(path) * 4 })).sort((p, q) => p.cost - q.cost).map(({ path }) => path).find((path) => path.every((p) => {
       const nose = ahead(p, wheelbase);
       return !roads.poseBlocked(p) && depthIn(soil.field, p) > -ROUND_OUT && !(this.op === "harvest" && soil.at(nose.x, nose.z) === PLANTED);
     }));
@@ -740,9 +742,11 @@ export class Tractor {
       if (strip.lap) {
         // With the whole way round to do, start wherever's handy, but not in someone's way.
         const lap = strip.lap, all = lap.closed && left.hi - left.lo > lap.long - 4;
-        for (let s = 0; s < (all ? lap.long : 1); s += 8) {
-          const from_ = all ? s : left.lo, start = onLap(lap, from_ - lead + back), cost = rank + dubinsLength(from, start, this.radius) + (busy.some((o) => apart(o.pose, start) < 25) ? 300 : 0);
-          if (cost < bestCost) { bestCost = cost; best = { strip, start, length, from: from_ }; }
+        // The last rows can cover some of the first lap. Going over that again beats driving back across it to where the lap picks up.
+        const gap = Math.max(0, lap.long - (left.hi - left.lo)), again = lap.closed && !all && !reap && gap < lap.long * 0.4;
+        for (let s = 0; s < (all || again ? lap.long : 1); s += 8) {
+          const from_ = all ? s : left.lo - s, start = onLap(lap, from_ - lead + back), cost = rank + dubinsLength(from, start, this.radius) + (all ? 0 : Math.min(s, gap) / 2) + (busy.some((o) => apart(o.pose, start) < 25) ? 300 : 0);
+          if (cost < bestCost) { bestCost = cost; best = { strip, start, length: all ? length : length + Math.min(s, gap), from: from_ }; }
         }
         continue;
       }

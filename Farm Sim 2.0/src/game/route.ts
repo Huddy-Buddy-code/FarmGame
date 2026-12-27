@@ -45,8 +45,8 @@ const OWN_FIELD = 1.1;
 
 /** Meters of a short hop that may go through a ditch. */
 const THROUGH_DITCH = 2;
-/** Meters of a hop that may go through standing corn before it's worth finding another way. */
-const THROUGH_CORN = 7;
+/** Meters of a hop that may go over planted ground before it's worth finding another way. */
+const THROUGH_CROP = 7;
 
 type Goal = Pt & { h?: number };
 const lengthOf = (p: PathPoint[]): number => p[p.length - 1]!.s;
@@ -56,8 +56,8 @@ export class Roads {
   private cost = bareCost();
   private solid: { at: Pose; box: Box }[] = [];
   private walls: { at: Pose; box: Box }[] = [];
-  /** Is there tall corn here? The farm fills this in; null when there's none anywhere. */
-  standing: ((x: number, z: number) => boolean) | null = null;
+  /** Is this ground planted, from fresh seed to ripe corn? The farm fills this in; null when there's none anywhere. */
+  planted: ((x: number, z: number) => boolean) | null = null;
   /** Is this field being picked just now, so machines come and go on it? The farm fills this in. */
   working: (f: Field) => boolean = () => false;
   private radius = TRACTOR.turnRadius;
@@ -99,7 +99,7 @@ export class Roads {
       for (let i = 0; i < path.length; i += 3) {
         const p = path[i]!;
         if (this.poseBlocked(p)) return false;
-        if (this.standing?.(p.x, p.z) && (corn += 0.75) > THROUGH_CORN) return false;
+        if (this.planted?.(p.x, p.z) && (corn += 0.75) > THROUGH_CROP) return false;
         if (hop && inDitch(p) && (ditch += 0.75) > THROUGH_DITCH) return false;
       }
       return !this.poseBlocked(path[path.length - 1]!);
@@ -114,12 +114,9 @@ export class Roads {
       if (cost === this.cost) cost = cost.slice();
       for (const c of cellsOf(f)) if (cost[c]! < 10) cost[c] = OWN_FIELD;
     }
-    if (this.standing) {
+    if (this.planted) {
       if (cost === this.cost) cost = cost.slice();
-      for (const { corners } of FIELDS) for (let z = Math.min(...corners.map((p) => p.z)); z < Math.max(...corners.map((p) => p.z)) + CELL; z += CELL) for (let x = Math.min(...corners.map((p) => p.x)); x < Math.max(...corners.map((p) => p.x)) + CELL; x += CELL) {
-        const c = cellAt(x, z), p = spot(c);
-        if (c >= 0 && this.standing(p.x, p.z)) cost[c] = cost[c]! * 7;
-      }
+      for (const f of FIELDS) for (const c of cellsOf(f)) { const p = spot(c); if (this.planted(p.x, p.z)) cost[c] = cost[c]! * 7; }
     }
     const nearest = (p: Pt): number => {
       let best = -1, bestD = Infinity;

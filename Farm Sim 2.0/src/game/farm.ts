@@ -158,8 +158,8 @@ export class Farm {
   }
 
   route(t: Tractor, to: Pt & { h?: number }): PathPoint[] {
-    const tall = this.soils.filter((s) => (s.corn(this.day)?.height ?? 0) > 0.5);
-    this.roads.standing = tall.length ? (x, z) => tall.some((s) => s.at(x, z) === PLANTED) : null;
+    const planted = this.soils.filter((s) => s.share(PLANTED) > 0);
+    this.roads.planted = planted.length ? (x, z) => planted.some((s) => s.at(x, z) === PLANTED) : null;
     this.roads.working = ({ id }) => this.combineOn(id, true) !== null || (t.order?.kind === "haul" && t.order.field === id);
     return this.roads.plan(t.pose, to, this.others(t), t.radius, t.combine);
   }
