@@ -61,7 +61,7 @@ Buildings and machines cast crisp shadows. Trees use soft shade instead (`treesh
 ## Machine lights
 `src/view/lights.ts` has them all. Drivers switch on at dusk whenever the engine is running: a far and a near beam ahead, two work lights angled back over the implement, and red tail lights. A tractor's amber beacon turns when it's on the move after dark, outside field work.
 
-The combine's two beacons mean one thing, day or night: it has called a wagon, or has one under the spout (`Tractor.signaling`). They turn on your clock, so they don't become a blur at 60x.
+The combine's two beacons mean one thing, day or night: it has called a wagon, or has one under the spout (`Tractor.signaling`). Each turn throws a beam out of both sides. They turn on your clock, so they don't become a blur at 60x.
 
 Lights stay in the scene at zero when off, since adding or removing one rebuilds every material. The start of the file swaps in a spot-light loop that skips lights that are off or out of reach; without it the frame rate halves.
 

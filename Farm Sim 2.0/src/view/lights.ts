@@ -44,10 +44,10 @@ export class Lamps {
   private readonly white = Lamps.halo(WARM); private readonly red = Lamps.halo("#ff2a14");
   private readonly tail = new THREE.MeshStandardMaterial({ color: "#a11d16", emissive: "#ff2410", emissiveIntensity: 0, roughness: 0.3 });
   private readonly spins: { halo: THREE.SpriteMaterial; lens: THREE.MeshStandardMaterial }[] = [];
-  private sweep: THREE.SpotLight | null = null;
+  private readonly sweeps: THREE.SpotLight[] = [];
   private on = 0; private call = 0; private turn = 0;
 
-  /** `calls`: this one's beacons also sweep the ground around it. */
+  /** `calls`: this one's beacons also sweep the ground around it, with a beam out of each side. */
   constructor(private readonly body: THREE.Object3D, private readonly lens: THREE.MeshStandardMaterial, plan: LampPlan, calls = false) {
     const flip = ([x, y, z]: V3): V3 => [x, y, -z];
     this.beam(plan.far, 150, 60, 0.5); this.beam(plan.near, 45, 26, 0.95);
@@ -64,7 +64,7 @@ export class Lamps {
     }
     if (calls) {
       const at = plan.beacons.reduce((a, b) => [a[0] + b[0] / plan.beacons.length, a[1] + b[1] / plan.beacons.length, a[2] + b[2] / plan.beacons.length] as V3, [0, 1.7, 0] as V3);
-      this.sweep = new THREE.SpotLight(AMBER, 0, 36, 0.5, 0.8, 0.8); this.sweep.position.set(...at); body.add(this.sweep, this.sweep.target);
+      for (let i = 0; i < 2; i++) { const l = new THREE.SpotLight(AMBER, 0, 36, 0.5, 0.8, 0.8); l.position.set(...at); body.add(l, l.target); this.sweeps.push(l); }
     }
   }
 
@@ -89,10 +89,10 @@ export class Lamps {
     this.white.opacity = this.on * 0.8; this.red.opacity = this.on * 0.7;
     this.turn = (this.turn + real * TURNS * 6.283) % 6.283;
     this.spins.forEach((s, i) => {
-      // Brightest as the mirror comes round to face you; never quite out.
-      const flash = Math.max(0, Math.cos(this.turn + i * Math.PI)) ** 5 * this.call;
+      // Brightest as a beam comes round to face you; never quite out. Two beams, two flashes a turn.
+      const flash = Math.max(0, Math.cos(this.turn * (this.sweeps.length || 1) + i * Math.PI)) ** 5 * this.call;
       s.halo.opacity = Math.min(1, flash * 1.1 + 0.12 * this.call); s.lens.emissiveIntensity = flash * 5 + this.call * 0.8;
     });
-    if (this.sweep) { this.sweep.intensity = 260 * this.call; const p = this.sweep.position; this.sweep.target.position.set(p.x + Math.cos(this.turn) * 11, 0, p.z - Math.sin(this.turn) * 11); }
+    this.sweeps.forEach((l, i) => { const a = this.turn + i * Math.PI, p = l.position; l.intensity = 260 * this.call; l.target.position.set(p.x + Math.cos(a) * 11, 0, p.z - Math.sin(a) * 11); });
   }
 }
