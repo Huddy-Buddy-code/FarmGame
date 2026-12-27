@@ -8,22 +8,6 @@ import { wind } from "./scatter";
 
 const BARK = { rough: 0.9 };
 
-/** A bare tree's limbs, forking `levels` times. */
-export function branches(k: Kit, x: number, z: number, h: number, rnd: () => number, levels: number, sides = 5, girth = 1): void {
-  const grow = (a: THREE.Vector3, dir: THREE.Vector3, len: number, rad: number, left: number): void => {
-    const b = a.clone().addScaledVector(dir, len);
-    k.bar([a.x, a.y, a.z], [b.x, b.y, b.z], rad, left > 1 ? "#5a4c3e" : "#6b5c4b", BARK, left > 1 ? sides : 3);
-    if (!left) return;
-    const n = left === levels ? 5 : 3;
-    for (let i = 0; i < n; i++) {
-      const t = (i / n) * 6.28 + rnd() * 1.4, out = 0.55 + rnd() * 0.4;
-      const d = dir.clone().multiplyScalar(1 - out * 0.55).add(new THREE.Vector3(Math.cos(t) * out, 0.18, Math.sin(t) * out)).normalize();
-      grow(a.clone().lerp(b, 0.62 + 0.38 * rnd()), d, len * (0.6 + rnd() * 0.18), rad * 0.52, left - 1);
-    }
-  };
-  grow(new THREE.Vector3(x, 0, z), new THREE.Vector3((rnd() - 0.5) * 0.1, 1, (rnd() - 0.5) * 0.1).normalize(), h * 0.38, h * 0.024 * girth, levels);
-}
-
 let sprigArt: THREE.Texture | null = null;
 /** Sprigs drawn inside a diamond, for the cards that make up a tree. Small leaves: r = shade, g = is anything there. Needles: b and a, likewise. */
 function sprig(): THREE.Texture {
@@ -76,15 +60,16 @@ export class Grove {
     this.trunks.add(g, hex, {}, BARK, 0.06);
   }
 
-  tree(x: number, z: number, h: number, colors: string[], kind: TreeKind): void {
+  /** `far` makes a lighter one for the woods, which are never seen up close: fewer limbs, fewer and bigger leaves. */
+  tree(x: number, z: number, h: number, colors: string[], kind: TreeKind, far = false): void {
     if (kind === "fir") { this.spruce(x, z, h, colors); return; }
-    const r = this.rnd, k = HABIT[kind], ends: Cluster[] = [], up = new THREE.Vector3(0, 1, 0), LEVELS = 3;
+    const r = this.rnd, k = HABIT[kind], ends: Cluster[] = [], up = new THREE.Vector3(0, 1, 0), LEVELS = far ? 2 : 3;
     const grow = (a: THREE.Vector3, dir: THREE.Vector3, len: number, rad: number, left: number): void => {
       // Every limb bends a little, and turns up toward the light.
       const mid = a.clone().addScaledVector(dir, len * 0.5), on = dir.clone().add(new THREE.Vector3((r() - 0.5) * 0.4, k.rise * 0.45, (r() - 0.5) * 0.4)).normalize(), b = mid.clone().addScaledVector(on, len * 0.5);
-      const sides = [4, 5, 7, 11][left]!, hex = left > 1 ? "#5b4e41" : "#66594a";
+      const sides = (far ? [3, 3, 5] : [4, 5, 7, 11])[left]!, hex = left > 1 ? "#5b4e41" : "#66594a";
       this.limb(a, mid, rad, rad * 0.8, sides, hex); this.limb(mid, b, rad * 0.8, rad * 0.62, sides, hex);
-      if (left < 2) ends.push({ x: b.x, y: b.y, z: b.z, r: h * (left ? 0.115 : 0.095) * (0.85 + r() * 0.3) });
+      if (left < 2) ends.push({ x: b.x, y: b.y, z: b.z, r: h * (far ? 0.15 : left ? 0.115 : 0.095) * (0.85 + r() * 0.3) });
       if (!left) return;
       const n = left === LEVELS ? k.limbs : 3, turn = r() * 6.28;
       for (let i = 0; i < n; i++) {
@@ -95,9 +80,9 @@ export class Grove {
       }
     };
     const root = new THREE.Vector3(x, 0, z), lean = up.clone().add(new THREE.Vector3((r() - 0.5) * 0.12, 0, (r() - 0.5) * 0.12)).normalize();
-    this.limb(root, root.clone().addScaledVector(lean, h * 0.05), h * k.girth * 1.7, h * k.girth, 11, "#54483c"); // roots flare
+    this.limb(root, root.clone().addScaledVector(lean, h * 0.05), h * k.girth * 1.7, h * k.girth, far ? 5 : 11, "#54483c"); // roots flare
     grow(root, lean, h * k.fork, h * k.girth, LEVELS);
-    this.leaves(ends, colors, 74, 0.2);
+    this.leaves(ends, colors, far ? 24 : 74, far ? 0.52 : 0.2);
   }
 
   /** Brush: a few leafy lumps straight out of the ground. */
@@ -158,23 +143,6 @@ export class Grove {
       this.nor.push(n.x, n.y, n.z); this.at.push(a, b / 0.7); this.col.push(c.r, c.g, c.b); this.card.push(p.x, p.y, p.z, falls + (b ? 2 : 0));
     }
     this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
-
-  /** A plain ball of leaves, for woods seen from afar. It keeps its twigs when they fall. */
-  blob(x: number, y: number, z: number, rad: number, squash: number, colors: string[], n: number, leaf: number): void {
-    const r = this.rnd, c = new THREE.Color(), nrm = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3(), p = new THREE.Vector3();
-    for (let i = 0; i < n; i++) {
-      const cosT = r() * 1.75 - 0.75, ph = r() * 6.283, sinT = Math.sqrt(1 - Math.min(1, cosT * cosT));
-      nrm.set(Math.cos(ph) * sinT, cosT, Math.sin(ph) * sinT);
-      const depth = 0.72 + r() * 0.36;
-      p.set(x + nrm.x * rad * depth, y + nrm.y * rad * squash * depth, z + nrm.z * rad * depth);
-      u.set(r() - 0.5, r() - 0.5, r() - 0.5).cross(nrm).normalize(); v.crossVectors(nrm, u).addScaledVector(nrm, (r() - 0.5) * 1.1).normalize();
-      const s = leaf * (1.45 + r() * 1.1);
-      // Shade the undersides and the inner leaves.
-      c.set(colors[Math.floor(r() * colors.length)]!).multiplyScalar((0.66 + 0.34 * ((depth - 0.72) / 0.36)) * (0.8 + 0.2 * cosT) * (0.92 + r() * 0.16));
-      nrm.y += 0.6;
-      this.put(p, u, v, s, nrm, c, 0.99);
-    }
   }
 
   build(): THREE.Mesh {

@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { FIELDS, LAND, PIXEL, at, depthIn, depthInRoad, wooded } from "../game/land";
 import { Kit, seeded } from "./kit";
 import { shade } from "./looks";
-import { Grove, branches } from "./trees";
+import { Grove } from "./trees";
 
 const TILES = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile";
 const ZOOM = 16, ACROSS = 10;
@@ -114,18 +114,17 @@ export class Country {
 
   /** Plant trees in blocks, so whole blocks out of view can be skipped. */
   private plant(spots: [number, number][], into: THREE.Group): THREE.InstancedMesh[] {
-    const made: THREE.InstancedMesh[] = [], KINDS = 3, BLOCK = 340;
+    const made: THREE.InstancedMesh[] = [], KINDS = 4, BLOCK = 340, TALL = 16;
     const parts = Array.from({ length: KINDS }, (_, v) => {
       const k = new Kit(30 + v), r = seeded(60 + v), grove = new Grove(k, r);
-      branches(k, 0, 0, 1, r, 2, 4, 0.55);
-      for (let b = 0; b < 6; b++) grove.blob((r() - 0.5) * 0.5, 0.55 + r() * 0.32, (r() - 0.5) * 0.5, 0.22, 0.9, ["#927c52", "#a07f4c", "#7f6c48"], 46, 0.04);
+      grove.tree(0, 0, TALL, ["#927c52", "#a07f4c", "#7f6c48"], v % 2 ? "maple" : "oak", true);
       return [grove.build(), k.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }))];
     });
     const blocks = new Map<string, [number, number][]>();
     spots.forEach((s, i) => { const key = `${i % KINDS},${Math.floor(s[0] / BLOCK)},${Math.floor(s[1] / BLOCK)}`; const b = blocks.get(key); if (b) b.push(s); else blocks.set(key, [s]); });
     const rr = seeded(90), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     for (const [key, mine] of blocks) {
-      const at = mine.map(([x, z]) => { const h = 12 + rr() * 8; return m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, rr() * 6.28), new THREE.Vector3(h, h, h)).clone(); });
+      const at = mine.map(([x, z]) => { const h = 12 + rr() * 8; return m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, rr() * 6.28), new THREE.Vector3(h, h, h).divideScalar(TALL)).clone(); });
       for (const part of parts[Number(key[0])]!) {
         const inst = new THREE.InstancedMesh(part.geometry, part.material, mine.length);
         at.forEach((a, i) => inst.setMatrixAt(i, a));

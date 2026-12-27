@@ -139,18 +139,20 @@ export class Hud {
       if (e.type === "notice") this.toast(e.text, e.tone);
       if (e.type === "newYear") this.toast(`Year ${farm.year}.`, "good");
     });
-    const look = localStorage.getItem("look");
-    this.setLook(look && look in LOOKS ? look as LookId : "dust");
+    // Only a look you picked is kept, so everyone else gets the default.
+    const look = localStorage.getItem("light");
+    this.setLook(look && look in LOOKS ? look as LookId : this.stage.look);
     this.refresh();
   }
 
-  /** Change the light, mark the one that's on, and remember it for next time. */
+  /** Change the light and mark the one that's on. */
   setLook(id: LookId): void {
     this.stage.setLook(id);
     for (const b of this.el.options!.querySelectorAll<HTMLElement>("[data-look]")) b.classList.toggle("on", b.dataset.look === id);
-    localStorage.setItem("look", id);
   }
-  nextLook(): void { const all = Object.keys(LOOKS) as LookId[]; this.setLook(all[(all.indexOf(this.stage.look) + 1) % all.length]!); }
+  /** The same, remembered for next time. */
+  pickLook(id: LookId): void { this.setLook(id); localStorage.setItem("light", id); }
+  nextLook(): void { const all = Object.keys(LOOKS) as LookId[]; this.pickLook(all[(all.indexOf(this.stage.look) + 1) % all.length]!); }
 
   toast(text: string, tone: Tone = "info"): void {
     const box = this.el.toasts!;
@@ -219,7 +221,7 @@ export class Hud {
     const d = b.dataset, building = f.buildings.find((q) => q.id === Number(d.id));
     if (this.menu && d.choice) c.choose(this.menu.choices[Number(d.choice)]!, later || d.later !== undefined, this.menu.target.ground);
     this.closeMenu();
-    if (d.look) this.setLook(d.look as LookId);
+    if (d.look) this.pickLook(d.look as LookId);
     if (d.act !== "fresh") this.sure = false;
     if (d.speed) c.setSpeed(Number(d.speed));
     if (d.pick) { const t = f.tractors[Number(d.pick)]!; if (!later && c.picked.length === 1 && c.picked[0] === t) this.stage.watch(t, 34); c.pick([t], later); }

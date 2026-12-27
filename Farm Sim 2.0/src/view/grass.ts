@@ -50,7 +50,7 @@ export const GRASS = /* glsl */ `
   vec3 grassColor(float up, float tone, vec2 m){
     float t = clamp(up * 1.25, 0.0, 1.0);
     vec3 dead = mix(vec3(0.105, 0.082, 0.040), mix(vec3(0.225, 0.172, 0.082), vec3(0.330, 0.268, 0.140), tone), t);
-    vec3 live = mix(vec3(0.044, 0.060, 0.018), mix(vec3(0.105, 0.150, 0.036), vec3(0.185, 0.215, 0.068), tone), t);
+    vec3 live = mix(vec3(0.044, 0.060, 0.018), mix(vec3(0.088, 0.136, 0.032), vec3(0.160, 0.198, 0.060), tone), t);
     live = mix(live, dead * vec3(0.80, 0.86, 0.66), 0.42 * smoothstep(0.35, 0.8, m.x));
     dead = mix(dead, live * 1.15, 0.22 * smoothstep(0.6, 0.25, m.x)); // a little green hangs on in the low spots
     return mix(dead, live, uGreen) * (0.86 + 0.28 * m.y);

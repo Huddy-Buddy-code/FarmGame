@@ -76,8 +76,8 @@ export class Stage {
   private readonly farm: Farm;
   readonly country = new Country();
   private readonly finish = new Finish();
-  look: LookId = "dust";
-  private style: Look = LOOKS.dust;
+  look: LookId = "clear";
+  private style: Look = LOOKS.clear;
   private time = 0;
   /** For passing a spot around without making a new one each time. */
   readonly scratch = new THREE.Vector3();

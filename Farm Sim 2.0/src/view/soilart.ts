@@ -78,7 +78,7 @@ export const EARTH = /* glsl */ `uniform float uNow, uWet;
     float age = max(uNow - turned, 0.0) * ${TIME_UNIT.toFixed(1)};
     float dry = (1.0 - exp(-age / 260.0)) * (0.3 + 0.7 * high) * (1.0 - 0.85 * uWet);
     moist = 1.0 - dry;
-    vec3 c = mix(mix(${lin("#271b13")}, ${lin("#3a2a1d")}, tone), mix(${lin("#5d4937")}, ${lin("#846d54")}, tone), dry);
+    vec3 c = mix(mix(${lin("#261b13")}, ${lin("#38291c")}, tone), mix(${lin("#574835")}, ${lin("#7c694c")}, tone), dry);
     return c * (0.72 + 0.5 * grain) * (1.0 - 0.3 * uWet);
   }`;
 
@@ -160,12 +160,12 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         float s1in = smoothstep(0.12, 0.3, s1.b), s2in = smoothstep(0.12, 0.3, s2.b), far = smoothstep(0.012, 0.05, px);
         s1in = mix(s1in, s1.b * 1.35, far); s2in = mix(s2in, s2.b * 1.35, far);
         float some = clamp((f.g - 1.0) * 1.5, 0.0, 1.0) * (1.0 - bed) + 0.16 * smoothstep(0.5, 0.7, patchy);
-        vec3 stalk1 = mix(${lin("#6b5535")}, ${lin("#cdb283")}, mix(s1.b, 0.62, far)), stalk2 = mix(${lin("#5d4c33")}, ${lin("#b39b70")}, mix(s2.b, 0.62, far));
+        vec3 stalk1 = mix(${lin("#645333")}, ${lin("#c4ad7a")}, mix(s1.b, 0.62, far)), stalk2 = mix(${lin("#584b31")}, ${lin("#a89566")}, mix(s2.b, 0.62, far));
         soil = mix(soil, stalk1 * 0.82, clamp(s1in * some, 0.0, 1.0) * 0.95);
 
         // Stubble ground: crusted soil under a mat of stalks and leaf, thinner between rows.
         float row = 0.5 + 0.5 * cos((p.y - 0.4) * 7.854 + (patchy - 0.5) * 1.2) * (1.0 - smoothstep(0.12, 0.32, px));
-        vec3 crust = mix(${lin("#514130")}, ${lin("#7d6a50")}, clamp(tone * 0.5 + lump * 0.6 + (broad - 0.5), 0.0, 1.0)) * (0.7 + 0.5 * grain) * (1.0 - 0.45 * uWet);
+        vec3 crust = mix(${lin("#493d2b")}, ${lin("#716247")}, clamp(tone * 0.5 + lump * 0.6 + (broad - 0.5), 0.0, 1.0)) * (0.7 + 0.5 * grain) * (1.0 - 0.45 * uWet);
         // Fresh behind the combine it's all husks and leaf. A winter rots most of that away.
         vec4 corn = cornAt(p); float husks = corn.w * (1.0 - 0.45 * smoothstep(0.2, 0.7, f.b));
         crust = mix(crust, mix(${lin("#8d744a")}, ${lin("#c9b07c")}, clamp(grain * 0.7 + (patchy - 0.35), 0.0, 1.0)) * (0.55 + 0.6 * lump), husks * (0.42 + 0.3 * row));

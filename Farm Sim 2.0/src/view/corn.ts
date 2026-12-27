@@ -29,17 +29,17 @@ export const CORN_GL = /* glsl */ `uniform vec4 uBox[${N}], uCorn[${N}];
   vec4 cornAt(vec2 w){ for (int i = 0; i < ${N}; i++) { vec4 b = uBox[i]; if (w.x > b.x && w.x < b.y && w.y > b.z && w.y < b.w) return uCorn[i]; } return vec4(0.0); }
   vec3 cornColor(float up, float part, float ripe, float tone, float young){
     float dry = clamp(ripe * 1.45 - 0.45 * tone * (1.0 - ripe) - up * 0.25 * (1.0 - ripe), 0.0, 1.0);
-    vec3 green = mix(mix(${c3("#2f4a18")}, ${c3("#577530")}, up), ${c3("#7f9a45")}, young * 0.55);
-    vec3 tan_ = mix(${c3("#8f7747")}, ${c3("#cdb682")}, 0.25 + 0.75 * tone);
-    if (part > 0.5 && part < 1.5) { green = mix(${c3("#5b7434")}, ${c3("#86984e")}, tone); tan_ = ${c3("#a08a58")}; }
+    vec3 green = mix(mix(${c3("#233c17")}, ${c3("#43612b")}, up), ${c3("#6f8c42")}, young * 0.55);
+    vec3 tan_ = mix(${c3("#7f6839")}, ${c3("#b89c66")}, 0.2 + 0.8 * tone);
+    if (part > 0.5 && part < 1.5) { green = mix(${c3("#4c662f")}, ${c3("#728646")}, tone); tan_ = ${c3("#947d4c")}; }
     if (part > 1.5) { green = ${c3("#b09a58")}; tan_ = ${c3("#a38a5c")}; }
-    if (part > 2.5) { green = ${c3("#7c9440")}; tan_ = ${c3("#dcc896")}; }
+    if (part > 2.5) { green = ${c3("#7c9440")}; tan_ = ${c3("#cfb880")}; }
     return mix(green, tan_, dry) * (0.82 + 0.36 * tone);
   }
   // Deep in the crop it's dark. The taller the corn, the more it closes in.
   float cornDeep(float up, float tall){ return mix(1.0, 0.24 + 0.86 * smoothstep(0.1, 0.95, up), smoothstep(0.4, 1.8, tall)); }
   // What a whole stand comes to once single leaves are too small to see.
-  vec3 cornFar(vec4 corn, float tone){ float young = 1.0 - smoothstep(0.1, 0.9, corn.x); return mix(cornColor(0.7, 0.0, corn.y, tone, young), cornColor(1.0, 2.0, corn.y, 0.5, young), 0.1 * corn.z) * cornDeep(0.66, corn.x) * 0.92; }`;
+  vec3 cornFar(vec4 corn, float tone){ float young = 1.0 - smoothstep(0.1, 0.9, corn.x); return mix(cornColor(0.7, 0.0, corn.y, tone, young), cornColor(1.0, 2.0, corn.y, 0.5, young), 0.1 * corn.z) * cornDeep(0.66, corn.x) * vec3(0.72, 0.78, 0.8); }`;
 
 /** One plant at full height. `aPart` holds: what it is, how high it joins the stalk, how far along it is, and a shade. */
 function plant(rnd: () => number, leaves: number): THREE.BufferGeometry {

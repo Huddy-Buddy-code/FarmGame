@@ -52,11 +52,11 @@ Everything is true size, and 1x is real time (a 10-acre field is close to two ho
 
 ## Looks
 **Menu** (or `L`) changes the light and weather (`src/view/looks.ts`). Pictures are in `looks/`, including a before-and-after of the softer world.
-- **Dust & sun** is the main look. **Mud season**, **Clear day**, **Harvest evening** and **Old photograph** are meant to come and go with the weather and time of day later on.
+- **Clear day** is the default, and the one to judge colors in: get grass, soil and crops right there first, since the others are only light and grading on top. **Dust & sun**, **Mud season**, **Harvest evening** and **Old photograph** are meant to come and go with the weather and time of day later on. The browser remembers a look only once the player picks one.
 - All are set in a real place. `country.ts` loads public USDA/USGS aerial photos of Story County, Iowa while playing (needs internet; falls back to plain ground), shifts them from summer to late fall, and stands 3D trees where the photo shows woods. `finish.ts` adds contact shading, haze and film grain.
 - Machines and buildings are the modern set only. `shapes.ts` has the tractor and combine bodies. The old set and the "Model farm" look were removed; the code as it was then is in `attic/before-modern-only.zip`.
 
-Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`). `trees.ts` grows them: limbs that fork and taper, with leaf clusters at the ends, and drooping tiers for spruces. The breeze is measured in real meters and is meant to be barely there.
+Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`). `trees.ts` grows them: limbs that fork and taper, with leaf clusters at the ends, and drooping tiers for spruces. The woods use a lighter version (`far`) of the same trees. The breeze is measured in real meters and is meant to be barely there.
 
 ## Grass
 `src/view/grass.ts` photographs thousands of blades once, at load, onto a square that repeats across the ground. Real blades (`scenery.ts`) stand on it only near the camera, thinning out one by one with distance. Ground and blades take their color from the same `grassColor()`, so never tint one without the other, or the patch shows.
