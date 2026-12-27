@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { HEADLAND_STRIPS, PLOW_WIDTH } from "../src/game/config";
 import { depthIn } from "../src/game/land";
+import type { Track } from "../src/game/marks";
 import { farm, idle, runUntil } from "./help";
 
 it("plows each lap round a rounded field in one trip, without lifting at the corners", () => {
@@ -11,9 +12,17 @@ it("plows each lap round a rounded field in one trip, without lifting at the cor
   soil.unpack({ ...s, op: "plow" });
   const laps = soil.strips.filter((q) => q.lap);
   expect(laps.map((q) => q.lap!.closed)).toEqual([true, true, true]);
-  let down = 0, was = false;
+  let down = 0, was = false, skips = 0, cut: boolean[] = [];
+  const blades = (a as unknown as { bottoms: Track[] }).bottoms;
   a.give({ kind: "plow", field: "corner" });
-  runUntil(f, () => { const on = a.cutting === "plow"; if (on && !was && a.pass?.lap) down++; was = on; return idle(a)(); }, 9000);
+  runUntil(f, () => { const on = a.cutting === "plow"; if (on && !was && a.pass?.lap) down++; was = on;
+    // No blade may let go while the plow stays down, or the furrow has gaps in it.
+    const now = blades.map((b) => b.last !== null), steady = a.pass?.lap && a.tool!.lift < 0.3 && a.speed > 0.5;
+    if (steady) skips += now.filter((v, i) => cut[i] && !v).length;
+    cut = steady ? now : [];
+    return idle(a)();
+  }, 9000);
   expect(soil.share(1)).toBe(1);
   expect(down).toBe(3);
+  expect(skips).toBe(0);
 });

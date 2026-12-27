@@ -915,6 +915,8 @@ export class Tractor {
           c.work = { kind: "grain", label: "Unloading on the go", done: poured / (poured + tank.grain), left };
           this.work = { kind: "grain", label: "Loading", done: wagon.grain / wagon.room, left };
         } else c.work = this.work = null;
+        // It filled up and stopped before the wagon was straight behind the tractor, or once it was too far ahead. Neither can move, so come round again.
+        if (c.full && c.speed < 0.05 && this.speed < 0.05 && !c.pouring && off < 0.5) return null;
         return Math.max(0, c.speed + off * 0.6);
       } });
     }
@@ -1051,7 +1053,8 @@ export class Tractor {
     this.cutting = null;
     this.bottoms.forEach((b, i) => {
       const { back, wall } = bottomAt(i), mid = (wall + 0.4) * s;
-      const soil = down && p.kind === "plow" ? soils.find((g) => g.has(x(-back, mid), z(-back, mid))) : undefined;
+      // Once it's cutting it may skim just past the edge, as the last one does in a bend, or the furrow would come out in pieces.
+      const soil = down && p.kind === "plow" ? soils.find((g) => g.has(x(-back, mid), z(-back, mid)) || (b.last && depthIn(g.field, { x: x(-back, mid), z: z(-back, mid) }) > -0.5)) : undefined;
       if (!soil) { marks.lift(b); return; }
       this.cutting = "plow";
       const was = b.last, ax = x(-back, wall * s), az = z(-back, wall * s), far = (wall + CUT_WIDTH) * s;

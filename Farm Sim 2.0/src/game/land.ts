@@ -93,12 +93,21 @@ function field(id: string, name: string, rows: number, outline: [number, number,
   return { id, name, rows, poly, corners, edges, acres: Math.abs(twice) / 2 / SQM_PER_ACRE, center: { x: cx / (3 * twice), z: cz / (3 * twice) } };
 }
 
+/**
+ * Square corners are about as tight as they can be and still have every lap
+ * driven in one go: the inside one bends 9 m tighter than the edge does, which
+ * leaves it just wider than the combine can turn.
+ */
 export const FIELDS: Field[] = [
-  field("front", "Front field", 0, [[1123, 784, 30], [1334, 783, 24], [1335, 878, 34], [1123, 878, 22]]),
-  field("corner", "Corner field", 0, [[1124, 898, 22], [1332, 898, 32], [1332, 966, 24], [1280, 966, 150], [1215, 975, 150], [1131, 973, 27]]),
-  field("middle", "Middle field", 0, [[1220, 668, 26], [1338, 666, 34], [1338, 776, 23], [1196, 777, 4], [1220, 748, 45]]),
-  field("back", "Back field", 0, [[1142, 504, 36], [1336, 502, 25], [1337, 657, 32], [1145, 658, 24]]),
+  field("front", "Front field", 0, [[1123, 784, 16], [1334, 783, 15], [1335, 878, 17], [1123, 878, 15]]),
+  field("corner", "Corner field", 0, [[1124, 898, 15], [1332, 898, 16.5], [1332, 966, 15.5], [1280, 966, 80], [1215, 975, 80], [1131, 973, 16]]),
+  field("middle", "Middle field", 0, [[1220, 668, 16], [1338, 666, 17], [1338, 776, 15], [1196, 777, 4], [1220, 748, 30]]),
+  field("back", "Back field", 0, [[1142, 504, 17], [1336, 502, 15], [1337, 657, 16], [1145, 658, 15.5]]),
 ];
+
+/** How wide the corners were in farms saved with the first rounded fields. */
+const WIDER: Record<string, number[]> = { front: [30, 24, 34, 22], corner: [22, 32, 24, 150, 150, 27], middle: [26, 34, 23, 4, 45], back: [36, 25, 32, 24] };
+export const widerOutline = (f: Field): Pt[] => wear(f.corners, WIDER[f.id]!, f.corners[0]!.x + f.corners[0]!.z).poly;
 
 /** Gravel, as center lines with a half width. */
 export const ROADS: { line: Pt[]; half: number }[] = [

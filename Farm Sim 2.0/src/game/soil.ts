@@ -4,14 +4,14 @@ import type { Op, Pose } from "./config";
 import { bushels, growth, ripeDay, stand } from "./crop";
 import type { Stand } from "./crop";
 import { wrapPi } from "./dubins";
-import { depthIn } from "./land";
+import { depthIn, widerOutline } from "./land";
 import type { Edge, Field, Pt } from "./land";
 import { CUT, SOWN, STRIDE } from "./marks";
 import type { Marks } from "./marks";
 
 const CELL = 0.4;
 /** Goes up when the fields are drawn differently. */
-const SHAPE = 2;
+const SHAPE = 3;
 /** An open lap is followed this far past its ends, to reach into the corner. */
 const PAST = 12;
 export const STUBBLE = 0, PLOWED = 1, PLANTED = 2;
@@ -160,7 +160,7 @@ export class SoilGrid {
   /** Everything worth saving about it. */
   pack() { const { op, planted, sown, picked } = this; return { op, planted, sown, picked, state: this.state.slice(), shape: SHAPE }; }
   unpack(s: ReturnType<SoilGrid["pack"]>): void {
-    const { op, planted, sown, picked } = s, state = s.shape === SHAPE ? s.state : this.reshaped(s.state);
+    const { op, planted, sown, picked } = s, state = s.shape === SHAPE ? s.state : this.reshaped(s.state, s.shape === 2 ? widerOutline(this.field) : this.field.corners);
     if (state.length !== this.state.length) return;
     Object.assign(this, { op, planted, sown, picked });
     this.state.set(state);
@@ -169,16 +169,16 @@ export class SoilGrid {
     for (const t of this.strips) { t.done = false; t.by = null; }
   }
 
-  /** Carry over what was saved when the fields still had square corners. */
-  private reshaped(old: Uint8Array): Uint8Array {
-    const { corners, center } = this.field, xs = corners.map((p) => p.x), zs = corners.map((p) => p.z), x0 = Math.min(...xs), z0 = Math.min(...zs), cols = Math.ceil((Math.max(...xs) - x0) / CELL);
+  /** Carry over what was saved when the field had a different outline. */
+  private reshaped(old: Uint8Array, poly: Pt[]): Uint8Array {
+    const { center } = this.field, xs = poly.map((p) => p.x), zs = poly.map((p) => p.z), x0 = Math.min(...xs), z0 = Math.min(...zs), cols = Math.ceil((Math.max(...xs) - x0) / CELL);
     if (old.length !== cols * Math.ceil((Math.max(...zs) - z0) / CELL)) return old;
-    const square = { ...this.field, poly: corners };
+    const was = { ...this.field, poly };
     return this.state.map((_, n) => {
       if (!this.zone[n]) return 0;
       let p = this.cell(n % this.cols, Math.floor(n / this.cols));
       // A little ground was added, too. It's as good as what's next to it.
-      while (depthIn(square, p) < CELL) { const d = Math.hypot(center.x - p.x, center.z - p.z); p = { x: p.x + (center.x - p.x) / d, z: p.z + (center.z - p.z) / d }; }
+      while (depthIn(was, p) < CELL) { const d = Math.hypot(center.x - p.x, center.z - p.z); p = { x: p.x + (center.x - p.x) / d, z: p.z + (center.z - p.z) / d }; }
       return old[Math.floor((p.z - z0) / CELL) * cols + Math.floor((p.x - x0) / CELL)]!;
     });
   }
