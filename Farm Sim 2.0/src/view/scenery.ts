@@ -6,7 +6,7 @@ import type { Finish } from "./kit";
 import { GRASS } from "./grass";
 import type { Ground } from "./ground";
 import { IN_ROW } from "./trace";
-import { shade } from "./looks";
+import { shade, SNOW } from "./looks";
 import { Grove } from "./trees";
 import { scatter, scatterAt, thin, wind } from "./scatter";
 import type { Bit } from "./scatter";
@@ -264,7 +264,8 @@ export class Scenery {
     const vertex = `vec2 lea = meadow(root); float high = p.y;
       ${grass}
       p.y *= 0.75 + 0.5 * lea.y;
-      tint = grassColor(high / 0.34, fract(tone + position.x * 3.0), lea);`;
+      tint = grassColor(high / 0.34, fract(tone + position.x * 3.0), lea);
+      p.y *= 1.0 - 0.55 * uSnow; tint = mix(tint, ${SNOW}, smoothstep(0.1, 0.8, uSnow) * (0.55 + 0.4 * tone));`;
     // A thin scattering out to where blades get too small to see, and a thick one close in.
     const home = `(texture2D(tPlan, (root - ${vec(YARD.x0, YARD.z0)}) / ${vec(YARD.x1 - YARD.x0, YARD.z1 - YARD.z0)}) * step(0.0, min(min(root.x - ${YARD.x0.toFixed(1)}, ${YARD.x1.toFixed(1)} - root.x), min(root.y - ${YARD.z0.toFixed(1)}, ${YARD.z1.toFixed(1)} - root.y))))`;
     this.group.add(
@@ -275,10 +276,10 @@ export class Scenery {
   }
 
   /** (x, z) is where the camera is looking. */
-  update(dt: number, time: number, night: number, x: number, z: number, zoom: number): void {
-    wind.value = time;
+  update(dt: number, time: number, night: number, x: number, z: number, zoom: number, windy: number): void {
+    wind.value += dt * (0.7 + 0.9 * windy);
     scatterAt.value.set(x, z, zoom); thin(zoom);
-    this.rotor.rotation.x += dt * (1.6 + Math.sin(time * 0.3) * 0.8);
+    this.rotor.rotation.x += dt * (0.7 + 2.6 * windy) * (1.2 + Math.sin(time * 0.3) * 0.8);
     this.shopLight.intensity = 14 + night * 90;
     this.yardLight.intensity = night * 420;
     this.panes.emissiveIntensity = night * 0.9;

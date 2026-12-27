@@ -31,7 +31,7 @@ export class PlanterModel {
   readonly root = new THREE.Group();
   private readonly lifter = new THREE.Group();
   private readonly discs: THREE.Mesh[] = [];
-  private readonly skin: MachineSkin;
+  readonly skin: MachineSkin;
 
   constructor(readonly unit: Tool) {
     this.root.scale.setScalar(SCALE);
@@ -91,7 +91,7 @@ export class WagonModel {
   readonly root = new THREE.Group();
   private readonly wheels: THREE.Mesh[] = [];
   private readonly load = heap(4.1, 2.2, 0, 0);
-  private readonly skin: MachineSkin;
+  readonly skin: MachineSkin;
   private last: { x: number; z: number } | null = null;
 
   constructor(readonly unit: Tool, private readonly paint: string) {
@@ -147,7 +147,7 @@ export class CombineModel implements Machine {
   private readonly big: THREE.Object3D[] = [];
   private readonly small: { pivot: THREE.Group; wheel: THREE.Object3D }[] = [];
   private readonly load = heap(2.1, 2.1, 0, 0);
-  private readonly skin: MachineSkin;
+  readonly skin: MachineSkin;
   private readonly decal = new NameDecal();
   private readonly lamps: Lamps;
   private readonly lens = new THREE.MeshStandardMaterial({ color: "#fff3d0", emissive: "#ffdf9a", emissiveIntensity: 0, roughness: 0.2 });

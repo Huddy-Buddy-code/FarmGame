@@ -39,6 +39,8 @@ export const CORN_GL = /* glsl */ `uniform vec4 uBox[${N}], uCorn[${N}];
     if (part > 2.5) { green = ${c3("#7c9440")}; tan_ = ${c3("#cfb880")}; }
     return mix(green, tan_, dry) * (0.82 + 0.36 * tone);
   }
+  // Where storms have laid it flat: in drifting patches. w holds one plus the share that's down.
+  float cornLaid(vec2 p, float w){ return w <= 1.0 ? 0.0 : smoothstep(0.03, -0.03, vnoise(p * 0.045 + 3.0) * 0.68 + vnoise(p * 0.19 + 8.0) * 0.32 - 0.2 - 1.15 * (w - 1.0)); }
   // Deep in the crop it's dark. The taller the corn, the more it closes in.
   float cornDeep(float up, float tall){ return mix(1.0, 0.24 + 0.86 * smoothstep(0.1, 0.95, up), smoothstep(0.4, 1.8, tall)); }
   // How the shade of a stand drifts across the field. Green corn is patchy; once it has dried it's much more even, with faint streaks along the rows.
@@ -165,6 +167,7 @@ export class CornField {
         p = vec3(cos(aSpot.z) * p.x + sin(aSpot.z) * p.z, p.y, cos(aSpot.z) * p.z - sin(aSpot.z) * p.x) * vec3(spread, size, spread);
         vec3 n = vec3(cos(aSpot.z) * normal.x + sin(aSpot.z) * normal.z, normal.y, cos(aSpot.z) * normal.z - sin(aSpot.z) * normal.x);
         float gust = sin(uWind * 1.5 + root.x * 0.13 + root.y * 0.09) * 0.6 + sin(uWind * 3.3 + root.x * 0.5 + tone * 3.0) * 0.3;
+        float laid = cornLaid(root, corn.w); p.x += p.y * 0.85 * laid * (0.7 + 0.5 * tone); p.z += p.y * 0.35 * laid * (tone - 0.3); p.y *= 1.0 - (0.78 - 0.2 * tone) * laid;
         p.x += gust * 0.09 * up * up * size * 2.0; p.z += gust * 0.04 * aPart.z * size;
         lift = max(0.0, under.r) * 0.5;
         // Leaves facing the sun are a little brighter.
@@ -188,6 +191,7 @@ export class CornField {
           p = vec3(position.x * ${wide}, mix(${LOW.toFixed(2)}, ${HIGH.toFixed(2)}, position.y) * size, (tone - 0.5) * 0.1);
           vSide = vec2(position.x, ${wide});
           vRow = vec3(position.x * ${wide} / ${f1(ROW_LONG)} + floor(tone * 15.0) / 15.0, position.y * 0.498 + 0.001 + 0.5 * step(corn.y, 0.35 + 0.3 * tone), tone); vMore = corn; vRoot = root + p.xz;
+          p.y *= 1.0 - 0.72 * cornLaid(root + p.xz, corn.w);
           p.x += sin(uWind * 1.5 + root.x * 0.13 + root.y * 0.09) * 0.12 * position.y * position.y * size;`,
         // Gone where it's been cut, driven down, or never planted. No tassels before their time.
         cutout: /* glsl */ `vec4 row = texture2D(tRow, vRow.xy), kind = texture2D(tUp, vRow.xy) / max(row.a, 0.01); float finest = length(fwidth(vRoot));
@@ -224,7 +228,7 @@ export class CornField {
       this.litter[i] = c ? 1 : Math.min(this.litter[i]!, farm.moment < 110 ? 1 - (0.8 * farm.moment) / 110 : 1);
       if (!c) { v.set(0, 0, 0, this.litter[i]!); return; }
       any ||= c.height > 0.02;
-      v.set(c.height, c.tan, THREE.MathUtils.smoothstep(c.progress, 0.55, 0.68), 1);
+      v.set(c.height, c.tan, THREE.MathUtils.smoothstep(c.progress, 0.55, 0.68), 1 + farm.flattened(s));
     });
     this.near.visible = any && zoom < 42; this.rows.visible = any && zoom < 178; this.wide.visible = any && zoom > 30; this.edges.visible = any;
   }

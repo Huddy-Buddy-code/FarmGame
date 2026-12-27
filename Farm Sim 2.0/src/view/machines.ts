@@ -25,6 +25,7 @@ type V3 = [number, number, number];
 export interface Machine {
   readonly unit: Tractor;
   readonly root: THREE.Group;
+  readonly skin: MachineSkin;
   /** Exhaust tip, in world space. */
   readonly exhaust: THREE.Vector3;
   update(dt: number, real: number, time: number, night: number): void;
@@ -114,7 +115,7 @@ export class TractorModel implements Machine {
   readonly root = new THREE.Group();
   /** Everything but the wheels: this part leans and shakes. */
   private readonly body = new THREE.Group();
-  private readonly skin: MachineSkin;
+  readonly skin: MachineSkin;
   private readonly shape: TractorShape;
   private readonly arms = new THREE.Group();
   private readonly driver = farmer();
@@ -198,7 +199,7 @@ export class PlowModel {
   readonly root = new THREE.Group();
   private readonly lifter = new THREE.Group();
   private readonly roller = new THREE.Group();
-  private readonly skin: MachineSkin;
+  readonly skin: MachineSkin;
   private roll = 0;
 
   constructor(readonly unit: Tool) {

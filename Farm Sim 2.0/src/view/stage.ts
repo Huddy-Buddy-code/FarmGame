@@ -12,7 +12,8 @@ import type { Field, Pt } from "../game/land";
 import { season } from "../game/crop";
 import { AUGER, WAGON_REACH } from "../game/config";
 import { beside } from "../game/tractor";
-import type { Tool, Tractor, Unit } from "../game/tractor";
+import { Tractor } from "../game/tractor";
+import type { Tool, Unit } from "../game/tractor";
 import { Clutter } from "./clutter";
 import { CornField, YAW } from "./corn";
 import { Country } from "./country";
@@ -21,12 +22,13 @@ import { Finish } from "./finish";
 import { CombineModel, PlanterModel, WagonModel } from "./harvest";
 import { seeded } from "./kit";
 import { Ground } from "./ground";
-import { LOOKS, shade } from "./looks";
-import type { Look, LookId } from "./looks";
+import { shade } from "./looks";
+import type { LookId } from "./looks";
 import { PlowModel, TractorModel } from "./machines";
 import type { Machine } from "./machines";
 import { Overlay } from "./overlay";
 import { Scenery } from "./scenery";
+import { Skies } from "./skies";
 import { tractorShape } from "./shapes";
 import { Ghost, Structures } from "./structures";
 import { TreeShade } from "./treeshade";
@@ -83,8 +85,8 @@ export class Stage {
   private readonly farm: Farm;
   readonly country = new Country();
   private readonly finish = new Finish();
-  look: LookId = "clear";
-  private style: Look = LOOKS.clear;
+  readonly skies = new Skies();
+  private readonly was = new THREE.Vector3();
   private time = 0;
   /** For passing a spot around without making a new one each time. */
   readonly scratch = new THREE.Vector3();
@@ -114,18 +116,23 @@ export class Stage {
     this.sun.shadow.normalBias = 0.05;
     this.sun.shadow.radius = 2.5;
     this.scene.add(this.country.group, this.ground.group, this.scenery.group, this.clutter.group, this.structures.group, ...this.tractors.map((t) => t.root), ...this.tools.map((p) => p.root), this.corn.group, this.overlay.group, this.ghost.group, this.effects.group, this.sun, this.sun.target, this.sky);
-    this.setLook(this.look);
     this.resize();
   }
 
   /** Fetch the real countryside. Rejects when offline; the farm still works. */
   loadCountry(): Promise<void> { return this.country.load(); }
 
-  setLook(id: LookId): void {
-    const l = LOOKS[id];
-    this.look = id; this.style = l;
-    shade.uWet.value = l.wet;
+  /** The look picked by hand, or null while the light follows the weather. */
+  get held(): LookId | null { return this.skies.held; }
+  setLook(id: LookId | null): void { this.skies.held = id; }
+
+  /** Bring the light, the wet and the snow up to date with the sky. */
+  private weather(real: number, calm: boolean): void {
+    const k = this.skies, l = k.now;
+    k.update(this.farm, real, calm);
+    shade.uWet.value = k.wet; shade.uSnow.value = k.snow; shade.uRain.value = k.rain; shade.uTick.value = this.time % 1000;
     this.effects.setLook(l.dust); this.finish.setLook(l);
+    this.finish.setSky(k, this.zoom);
     this.sun.shadow.radius = l.softness;
   }
 
@@ -263,15 +270,22 @@ export class Stage {
   update(dt: number, real: number): void {
     const farm = this.farm;
     this.time += real;
+    this.weather(real, dt <= 0 || farm.passing !== null);
     this.light();
-    for (const t of this.tractors) t.update(dt, real, this.time, this.night);
+    // Lamps come on in a storm or thick fog, too.
+    const dim = Math.max(this.night, this.skies.gloom);
+    for (const t of this.tractors) t.update(dt, real, this.time, dim);
     for (const p of this.tools) p.update(dt);
+    // Snow settles on machines left out, and shakes off the ones at work.
+    const snow = this.skies.snow;
+    for (const m of [...this.tractors, ...this.tools]) { const by = m.unit instanceof Tractor ? m.unit : m.unit.by; m.skin.frost = snow < 0.01 || by?.engineOn || farm.shedAt((by ?? m.unit).pose) ? 0 : snow; }
     this.corn.update(farm, this.zoom); this.country.thin(this.zoom);
     // Loose clods are costly, and only show on turned ground that isn't under tall corn.
-    this.scenery.clods.visible = farm.soils.some((s) => (s.share(1) > 0 || (s.corn(farm.day)?.height ?? 9) < 1.2) && depthIn(s.field, this.focus) > -70);
+    this.scenery.clods.visible = this.skies.snow < 0.5 && farm.soils.some((s) => (s.share(1) > 0 || (s.corn(farm.day)?.height ?? 9) < 1.2) && depthIn(s.field, this.focus) > -70);
     this.structures.update(farm, this.picked, real);
     this.clutter.update(farm);
     if (dt > 0) this.service(real);
+    if (this.skies.rain > 0.02 && this.zoom < 70) this.effects.splash(this.focus, this.zoom, this.skies.rain, real);
     this.treeShade.update(this.renderer);
     this.effects.update(farm, this.tractors, this.focus, this.zoom > 260 ? 0 : this.zoom * 1.6 + 20, dt, dt > 0 ? real : 0, this.time);
     this.overlay.update(farm, this.pickedTool ? [this.pickedTool] : this.picked, this.pickedField, this.homes, this.zoom, real);
@@ -287,7 +301,9 @@ export class Stage {
     // Look a little past the focus: the far half of the view covers more ground.
     const x = this.focus.x + UP.x * this.zoom * 0.25, z = this.focus.z + UP.z * this.zoom * 0.25;
     this.ground.update(farm, x, z);
-    this.scenery.update(real, this.time, this.night, x, z, this.zoom);
+    this.scenery.update(real, this.time, dim, x, z, this.zoom, this.skies.wind);
+    // Rain and snow slide by with the land when the view moves.
+    this.finish.slide(this.focus.clone().sub(this.was).dot(RIGHT) / this.zoom, (this.focus.clone().sub(this.was).dot(UP) * Math.sin(PITCH)) / this.zoom); this.was.copy(this.focus);
     this.zoom += (this.wantZoom - this.zoom) * (1 - Math.exp(-real * 6));
     const dist = this.zoom / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     this.eye.set(this.focus.x, lie(this.focus.x, this.focus.z), this.focus.z);
@@ -306,7 +322,7 @@ export class Stage {
     this.night = 1 - smooth(0.02, 0.3, up);
     const day = 1 - this.night, low = 1 - smooth(0.25, 0.75, up);
     // East in the morning, round the south to the west; the moon takes over after.
-    const az = this.night > 0.98 ? 2.2 : 0.35 + THREE.MathUtils.clamp(t, 0, 1) * 2.7, el = this.night > 0.98 ? 0.8 : 0.2 + up * 0.72 * this.style.sunHeight, l = this.style;
+    const az = this.night > 0.98 ? 2.2 : 0.35 + THREE.MathUtils.clamp(t, 0, 1) * 2.7, el = this.night > 0.98 ? 0.8 : 0.2 + up * 0.72 * this.skies.now.sunHeight, l = this.skies.now;
     const dir = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
     shade.uSun.value.copy(dir); shade.uDay.value = day;
     const s = season(this.farm.moment);
@@ -317,10 +333,10 @@ export class Stage {
     this.sun.target.position.copy(this.eye);
     this.sun.position.copy(this.eye).addScaledVector(dir, 160 + span);
     if (Math.abs(cam.right - span) > 0.01) { cam.left = cam.bottom = -span; cam.right = cam.top = span; cam.near = 10; cam.far = 320 + span * 2.4; cam.updateProjectionMatrix(); }
-    this.sun.color.set(l.sunColor).lerp(new THREE.Color("#ffb066"), low * day * (l.wet ? 0.3 : 0.5)).lerp(new THREE.Color("#8fb0e6"), this.night);
-    this.sun.intensity = l.sun * day * (1 - low * 0.2) + 3.4 * this.night;
-    this.sky.color.set(l.skyColor).lerp(new THREE.Color("#5f7fb5"), this.night);
-    this.sky.groundColor.set(l.bounce).lerp(new THREE.Color("#2b3040"), this.night);
+    this.sun.color.copy(l.sunColor).lerp(new THREE.Color("#ffb066"), low * day * 0.5 * Math.min(1, l.sun / 4.5)).lerp(new THREE.Color("#8fb0e6"), this.night);
+    this.sun.intensity = l.sun * day * (1 - low * 0.2) + 3.4 * this.night * (1 - 0.65 * smooth(0.5, 1, this.farm.sky.cloud));
+    this.sky.color.copy(l.skyColor).lerp(new THREE.Color("#5f7fb5"), this.night);
+    this.sky.groundColor.copy(l.bounce).lerp(new THREE.Color("#2b3040"), this.night);
     this.sky.intensity = l.sky * day + 2 * this.night;
     this.scene.environmentIntensity = l.env * day + 0.07 * this.night;
     this.effects.uniforms.uLight.value.copy(this.sun.color).lerp(new THREE.Color(1, 1, 1), 0.5).multiplyScalar((0.3 + 1.35 * day) * 0.52);

@@ -13,7 +13,7 @@ import { footprint } from "../game/farm";
 import type { Farm } from "../game/farm";
 import { GRASS } from "./grass";
 import { NOISE, seeded } from "./kit";
-import { shade } from "./looks";
+import { shade, SNOW } from "./looks";
 import { scatter, wind } from "./scatter";
 import { soften } from "./treeshade";
 
@@ -165,7 +165,7 @@ export function roughGrass(plan: THREE.IUniform, home: string): THREE.Mesh {
       keep *= step(1.0 - want, luck) * (0.55 + 0.45 * want); p.y *= 1.0 - 0.8 * smoothstep(0.2, 0.6, min(1.0, trace(root, 0.0).b));
       ${WEED_PARTS}
       p.x += (sin(uWind * 1.6 + root.x * 0.16 + root.y * 0.11) * 0.6 + sin(uWind * 3.7 + root.x * 0.7) * 0.25) * 0.14 * p.y;
-      tint = weedColor(aPart, luck, position.x, root);`.replace("homePlan(root)", home),
+      p.y *= 1.0 - 0.45 * uSnow; tint = mix(weedColor(aPart, luck, position.x, root), ${SNOW}, 0.55 * uSnow);`.replace("homePlan(root)", home),
   });
 }
 
@@ -174,15 +174,15 @@ function weedMaterial(): THREE.MeshStandardMaterial {
   const m = leafy = new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide });
   m.depthWrite = false; // too fine for contact shading, like the grass
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uGreen: shade.uGreen, uWind: wind });
-    s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nattribute vec4 aSpot; attribute vec2 aPart; varying vec3 vTint; uniform float uGreen, uWind; ${NOISE} ${GRASS} ${WEED_GL}`)
+    Object.assign(s.uniforms, { uGreen: shade.uGreen, uWind: wind, uSnow: shade.uSnow });
+    s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nattribute vec4 aSpot; attribute vec2 aPart; varying vec3 vTint; uniform float uGreen, uWind, uSnow; ${NOISE} ${GRASS} ${WEED_GL}`)
       .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0.0, 1.0, 0.0);")
       .replace("#include <begin_vertex>", /* glsl */ `vec2 root = (modelMatrix * vec4(aSpot.x, 0.0, aSpot.y, 1.0)).xz; float luck = hash21(aSpot.xy * 3.7), up = aPart.y, far_ = smoothstep(160.0, 420.0, length(cameraPosition.xz - root));
         vec3 p = position * aSpot.w * (1.0 - far_); p.xz *= 1.0 + 0.4 * luck;
         ${WEED_PARTS}
         p = vec3(cos(aSpot.z) * p.x + sin(aSpot.z) * p.z, p.y, cos(aSpot.z) * p.z - sin(aSpot.z) * p.x);
         p.x += (sin(uWind * 1.6 + root.x * 0.16 + root.y * 0.11) * 0.6 + sin(uWind * 3.7 + root.x * 0.7) * 0.25) * 0.1 * p.y;
-        vTint = weedColor(aPart, luck, position.x, root);
+        vTint = mix(weedColor(aPart, luck, position.x, root), ${SNOW}, 0.5 * uSnow);
         vec3 transformed = vec3(aSpot.x, 0.0, aSpot.y) + p;`);
     s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vTint;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = vTint;")
       .replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;");

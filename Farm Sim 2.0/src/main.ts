@@ -99,6 +99,7 @@ async function start(): Promise<void> {
     else if (e.code === "KeyM") hud.toggleMenu();
     else if (e.code === "KeyB") hud.toggleBuild();
     else if (e.code === "KeyJ") hud.toggleSkip();
+    else if (e.code === "KeyV") hud.toggleSky();
     else ctl.key(e.code, e.shiftKey);
     hud.refresh();
   });

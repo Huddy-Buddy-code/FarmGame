@@ -21,13 +21,22 @@ The farm saves itself. Not yet: sound, weeds and spraying, cattle, hired hands, 
 - There is one planter. A tractor that needs it waits, or takes it from one that's idle.
 - All the numbers are in `src/game/crop.ts` and `config.ts`.
 
+## The weather
+`src/game/weather.ts` has the rules and `src/view/skies.ts` how it looks. A year's weather comes from the year's number alone, hour by hour, so the forecast is always right and nothing needs saving but weather you call up and whether it's switched off.
+- **Ground:** rain soaks in and dries over a day or two, faster when it's warm and windy. Plowing, planting and harvest each have their own limit (`LIMIT`). A machine caught by rain finishes its row, waits with the engine off, and carries on by itself. Frozen ground carries the combine.
+- **Corn:** summer rain moves the yield between 84% and 110%, best near 14 inches from June through August. Storms can lay ripe corn flat, never more than 15% of it in a year. The first week of a new farm is always dry.
+- **Machines:** mud builds faster on wet ground, and paint fades faster in rain and snow. Sheds keep it off.
+- **On screen:** the bar shows the sky now; click it (or press `V`) for five days ahead. The Jobs times already count waiting for dry ground.
+- **Menu:** "Turn the weather off" makes it fair and dry for good.
+- The tests in `tests/help.ts` switch the weather off, so they can count on dry ground. `weather.sim.ts` and `weather.work.sim.ts` test the weather itself.
+
 ## Homes
 - Click a parked tool, a tractor or the combine and choose **New home**, then click a bay or open ground. Or click a shed or the barn and pick who lives in each bay. One owner per bay.
 - **Put away** (`H`) takes the tool to its home. **Go home** (`G`) empties the wagon, puts the tool away, then parks the machine. **Leave it here** in the right-click menu drops a tool on the spot and doesn't change its home.
 - If something is in the way, it parks close by and still remembers its home. Homes inside a shed move with the shed.
 
 ## Testing tools
-Click the date (or press `J`): jump to any day or hour, season buttons, **Finish every job now**, and **Add $100,000**. Jumping changes only the date (`Farm.jump`): no wear, and corn looks as it would that day.
+Click the date (or press `J`): jump to any day or hour, season buttons, **Finish every job now**, **Add $100,000**, and buttons that bring on any weather. Jumping changes only the date (`Farm.jump`): no wear, and corn looks as it would that day.
 
 ## Controls
 - **Left click** picks; drag a box for several. **Right click** sends them: ground, station, shed or plow. On a field it opens a menu that follows the crop: plow, plant, harvest, haul. **Shift** adds to the list; Shift + right click on a field skips the menu and drops a waypoint.
@@ -35,7 +44,7 @@ Click the date (or press `J`): jump to any day or hour, season buttons, **Finish
 - The **Jobs** panel shows what each tractor is doing now in full, then its waiting jobs on one line each, with fuel and money for the whole list below. Hover a waiting job for the × to remove it. Keep both panels to one line a row; the full text goes in the tooltip.
 - **Right-drag, WASD** slide the view; **wheel** zooms; **1-9** pick a tractor (again to go to it).
 - **P** work a field, **U** unload grain, **R** refuel, **C** wash, **T** repair, **G** go home, **H** hitch or put away, **X** stop, **F** take the wheel.
-- **B** build; **R** / **Shift R** turn a building; **Esc** backs out. **Space** pauses, **M** opens the menu, **L** changes the light, **J** opens the calendar.
+- **B** build; **R** / **Shift R** turn a building; **Esc** backs out. **Space** pauses, **M** opens the menu, **L** changes the light, **J** opens the calendar, **V** the forecast.
 
 ## The land
 `src/game/land.ts` holds the real fields and gravel roads around a farmstead in Story County, Iowa, traced from the public aerial photo in photo pixels. To add a field, trace its outline there; plowing, routes, clicks and drawing all follow. The third number on a corner is how wide to round it (in meters; under 8 stays sharp), and `wear` lets the sides drift a little. `woods.ts` marks where the photo shows trees, so the driver goes around them. Only the farmyard itself is made up.
@@ -62,7 +71,9 @@ Everything is true size, and 1x is real time (a 10-acre field is close to two ho
 
 ## Looks
 **Menu** (or `L`) changes the light and weather (`src/view/looks.ts`). Pictures are in `looks/`, including a before-and-after of the softer world.
-- **Clear day** is the default, and the one to judge colors in: get grass, soil and crops right there first, since the others are only light and grading on top. **Dust & sun**, **Mud season**, **Harvest evening** and **Old photograph** are meant to come and go with the weather and time of day later on. The browser remembers a look only once the player picks one.
+- The light **follows the weather** unless the player picks a look by hand. `Skies` starts from Clear day and blends in the others: Dust & sun in dry spells, Harvest evening late on a clear day, then its own grey, rain, storm, fog and snow. Rain, snow and wet ground show under a picked look too.
+- **Clear day** is what it all starts from, and the one to judge colors in: get grass, soil and crops right there first, since the others are only light and grading on top. The browser remembers a look only once the player picks one.
+- `shade.uWet` and `shade.uSnow` (0 to 1) reach every surface: puddles, dark soil, snow in the furrows and on roofs and parked machines. Falling rain and snow, fog and lightning are drawn over the finished picture in `finish.ts`, so they cost the same at every zoom.
 - All are set in a real place. `country.ts` loads public USDA/USGS aerial photos of Story County, Iowa while playing (needs internet; falls back to plain ground), shifts them from summer to late fall, and stands 3D trees where the photo shows woods. `finish.ts` adds contact shading, haze and film grain.
 - Machines and buildings are the modern set only. `shapes.ts` has the tractor and combine bodies. The old set and the "Model farm" look were removed; the code as it was then is in `attic/before-modern-only.zip`.
 

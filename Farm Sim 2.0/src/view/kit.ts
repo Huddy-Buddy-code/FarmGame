@@ -9,7 +9,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { Dirt } from "../game/dirt";
 import { soften } from "./treeshade";
-import { shade } from "./looks";
+import { shade, SNOW } from "./looks";
 
 export interface Place3 { at?: [number, number, number]; rot?: [number, number, number]; scale?: [number, number, number] | number }
 export interface Finish {
@@ -85,10 +85,10 @@ export class Kit {
 export function propMaterial(age = 0.25): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uWet: shade.uWet, uAge: { value: age } });
+    Object.assign(s.uniforms, { uWet: shade.uWet, uSnow: shade.uSnow, uAge: { value: age } });
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aFinish; varying vec3 vFinish; varying vec3 vP;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinish = aFinish; vP = (modelMatrix * vec4(position, 1.0)).xyz;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vFinish; varying vec3 vP; uniform float uWet, uAge; float rusted; ${NOISE}`)
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vFinish; varying vec3 vP; uniform float uWet, uSnow, uAge; float rusted, snowed; ${NOISE}`)
       .replace("#include <color_fragment>", `#include <color_fragment>
         { // Kept up, but outdoors: faint runs of grime, and mud splashed up from below.
           float big = vnoise3(vP * vec3(0.55, 0.4, 0.55)), run = vnoise3(vP * vec3(5.0, 0.45, 5.0)), fine = vnoise3(vP * vec3(17.0, 4.0, 17.0));
@@ -106,10 +106,11 @@ export function propMaterial(age = 0.25): THREE.MeshStandardMaterial {
           vec3 down = roof_ > 0.5 ? vP * vec3(2.6, 0.5, 0.5) : vP * vec3(3.6, 0.35, 3.6);
           float rust_ = vnoise3(down + 13.0) * 0.5 + vnoise3(vP * 0.55 + 70.0) * 0.42 + vnoise3(vP * 7.0) * 0.16;
           rusted = smoothstep(0.62, 0.78, rust_) * tin_ * uAge; c = mix(c, mix(vec3(0.090, 0.046, 0.026), vec3(0.190, 0.098, 0.052), fine), rusted * 0.58);
-          diffuseColor.rgb = c * (1.0 - 0.18 * uWet);
+          snowed = smoothstep(0.55, 0.85, facing.y) * smoothstep(0.0, 0.25, uSnow * 1.25 - 0.55 * vnoise3(vP * vec3(0.5, 0.5, 0.5) + 3.0) - 0.15 * fine);
+          diffuseColor.rgb = mix(c * (1.0 - 0.18 * uWet), ${SNOW}, snowed);
         }`)
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(vFinish.z, 0.9, rusted * 0.8);")
-      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vFinish.y * (1.0 - rusted * 0.8);");
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(mix(vFinish.z, 0.9, rusted * 0.8) * (1.0 - 0.35 * uWet), 0.95, snowed);")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vFinish.y * (1.0 - rusted * 0.8) * (1.0 - snowed);");
   };
   return m;
 }
@@ -149,7 +150,7 @@ export class MachineSkin {
     this.tex.unpackAlignment = 1;
     const b = dirt.box;
     this.u = {
-      uPaint: { value: new THREE.Color("#888") }, uFade: { value: 0 }, uDirt: { value: this.tex },
+      uPaint: { value: new THREE.Color("#888") }, uFade: { value: 0 }, uFrost: { value: 0 }, uDirt: { value: this.tex },
       uInv: { value: new THREE.Matrix4() },
       uWet: shade.uWet, uLo: { value: new THREE.Vector3(b.x0, b.y0, b.z0) }, uSpan: { value: new THREE.Vector3(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0) },
     };
@@ -162,7 +163,7 @@ export class MachineSkin {
         vFinish = aFinish; vSelf = position; vBody = (uInv * modelMatrix * vec4(position, 1.0)).xyz;`);
       s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
         varying vec3 vFinish; varying vec3 vBody; varying vec3 vSelf;
-        uniform vec3 uPaint; uniform float uFade, uWet; uniform highp sampler3D uDirt; uniform vec3 uLo; uniform vec3 uSpan;
+        uniform vec3 uPaint; uniform float uFade, uWet, uFrost; float snowed; uniform highp sampler3D uDirt; uniform vec3 uLo; uniform vec3 uSpan;
         ${NOISE}
         float mudAmt; float rustAmt;`)
         .replace("#include <color_fragment>", `#include <color_fragment>
@@ -183,13 +184,17 @@ export class MachineSkin {
         mudAmt = smoothstep(0.0, 0.42, d - (0.62 - 0.62 * d) * (nMid * 0.6 + nFine * 0.4));
         vec3 mud = mix(vec3(0.105, 0.066, 0.04), vec3(0.24, 0.165, 0.105), nMid) * (1.0 - mix(0.25, 0.6, uWet));
         diffuseColor.rgb = mix(diffuseColor.rgb, mud, mudAmt * 0.93);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.23, 0.16) * (1.0 - mix(0.2, 0.65, uWet)), clamp(d * 0.35, 0.0, 0.3) * (1.0 - mudAmt));`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.23, 0.16) * (1.0 - mix(0.2, 0.65, uWet)), clamp(d * 0.35, 0.0, 0.3) * (1.0 - mudAmt));
+        snowed = uFrost > 0.0 ? smoothstep(0.6, 0.85, abs(normalize(cross(dFdx(vBody), dFdy(vBody))).y)) * smoothstep(0.0, 0.3, uFrost * 1.2 - 0.5 * nBig - 0.25 * nMid) : 0.0; diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW}, snowed);`)
         .replace("#include <roughnessmap_fragment>", `float roughnessFactor = mix(vFinish.z, 0.75, vFinish.x * uFade * 0.8);
-        roughnessFactor = mix(roughnessFactor, 0.95 - 0.4 * uWet * mudAmt, max(mudAmt, rustAmt));`)
-        .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vFinish.y * (1.0 - max(mudAmt, rustAmt));");
+        roughnessFactor = mix(roughnessFactor, 0.95 - 0.4 * uWet * mudAmt, max(mudAmt, rustAmt)); roughnessFactor = mix(roughnessFactor, 0.95, snowed);`)
+        .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vFinish.y * (1.0 - max(max(mudAmt, rustAmt), snowed));");
       soften(s);
     };
   }
+
+  /** How much snow has settled on it. */
+  set frost(v: number) { this.u.uFrost.value = v; }
 
   update(paint: THREE.ColorRepresentation, fade: number): void {
     this.u.uPaint.value.set(paint);

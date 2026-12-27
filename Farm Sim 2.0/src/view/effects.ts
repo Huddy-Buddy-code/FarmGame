@@ -27,7 +27,7 @@ export class Effects {
   dust = 1;
   private readonly clods = new THREE.InstancedMesh(clodGeometry(4, 0), new THREE.MeshStandardMaterial({ color: "#38271b", roughness: 0.95 }), 320);
   private readonly thrown: { at: THREE.Vector3; v: THREE.Vector3; spin: THREE.Euler; size: number }[] = [];
-  private due = { smoke: 0, dust: 0, soil: 0, haze: 0, water: 0, husk: 0, grain: 0 };
+  private due = { smoke: 0, dust: 0, soil: 0, haze: 0, water: 0, husk: 0, grain: 0, splash: 0 };
 
   constructor() {
     const g = new THREE.BufferGeometry();
@@ -87,6 +87,12 @@ export class Effects {
         this.emit({ x: to.x, y: to.y, z: to.z, vx: rand(-2.4, 2.4), vy: rand(0.3, 3.2), vz: rand(-1.2, 3), size: muddy ? 0.12 : rand(0.2, 0.8), grow: muddy ? 0 : 1.2, life: rand(0.3, 0.7), color: muddy ? SOIL : WATER, alpha: muddy ? 0.9 : 0.22, gravity: 7, hard: muddy ? 0.7 : 0 });
       }
     }
+  }
+
+  /** Drops bouncing off the ground, close up. */
+  splash(focus: THREE.Vector3, zoom: number, rain: number, real: number): void {
+    const near = zoom * 1.1;
+    for (let i = this.count("splash", 420 * rain * Math.min(1, zoom / 30) * (1 - Math.max(0, zoom - 45) / 25), real); i > 0; i--) this.emit({ x: focus.x + rand(-near, near), y: 0.04, z: focus.z + rand(-near, near), vx: rand(-0.3, 0.5), vy: rand(0.6, 1.5), vz: rand(-0.3, 0.3), size: rand(0.05, 0.11), grow: 0.25, life: rand(0.12, 0.24), color: WATER, alpha: 0.4, gravity: 9, hard: 0.2 });
   }
 
   sparks(at: THREE.Vector3): void {

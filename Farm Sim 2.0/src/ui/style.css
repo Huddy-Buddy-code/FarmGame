@@ -117,3 +117,11 @@ select { font: 600 14px/1 var(--head); color: var(--ink); background: #293238; b
 .skip { max-height: calc(100vh - 90px); overflow: hidden auto; scrollbar-width: thin; } .skip h2:not(:first-child) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .slide { display: block; padding: 0 4px 8px; font-size: 13px; color: var(--soft); } .slide span { display: flex; justify-content: space-between; } .slide b { color: var(--ink); } .slide input { width: 100%; accent-color: var(--accent); cursor: pointer; }
 .days { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 6px; } #ui .skip :is(.days, .acts) button { display: block; width: auto; text-align: center; padding: 8px 4px; font-size: 13.5px; } .skip button:disabled { opacity: .5; cursor: default; }
+
+/* The weather: a glance in the bar, and five days in a panel. */
+.wx { width: 22px; height: 22px; flex: none; align-self: center; margin: -4px 0; } .bar .when[data-act=sky] b { min-width: 0; } #ui .pickers .wide { grid-column: 1 / -1; }
+.sky { width: 360px; display: grid; gap: 8px; } .sky h2 { padding: 0 4px; } .sky > p { padding-inline: 4px; } .sky .status { padding: 7px 9px; } .sky .gauge { grid-template-columns: 76px 1fr auto; padding: 0 4px; } .sky .gauge span { grid-column: auto; }
+.ahead { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; } .ahead li { display: flex; flex-direction: column; gap: 5px; align-items: center; min-width: 0; padding: 8px 2px 7px; background: #29323899; border-radius: 6px; } .ahead b { font: 600 13.5px/1 var(--head); white-space: nowrap; } .ahead .wx { width: 32px; height: 32px; margin: 0; align-self: center; }
+.ahead span { font-size: 13px; font-variant-numeric: tabular-nums; } .ahead i { font-style: normal; color: var(--soft); } .ahead em { font: 12px/1.1 Barlow, sans-serif; color: var(--soft); white-space: nowrap; } .ahead u { width: 80%; height: 4px; background: #8884; border-radius: 2px; overflow: hidden; } .ahead s { display: block; height: 100%; background: var(--green); }
+.wetnote { color: var(--accent); }
+@media (max-width: 1320px) { .bar .when[data-act=sky] span { display: none; } }

@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { BOTTOMS, FURROW } from "../game/config";
 import { CORN_GL, cornIs } from "./corn";
 import { NOISE } from "./kit";
-import { shade } from "./looks";
+import { shade, SNOW } from "./looks";
 import { scatter } from "./scatter";
 import { BEND, TRACE, traced } from "./trace";
 import { soften } from "./treeshade";
@@ -129,7 +129,7 @@ function sheet(): THREE.BufferGeometry {
 export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.Mesh {
   const m = new THREE.MeshStandardMaterial({ roughness: 1 });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, traced, cornIs, { uMid: at, tSoil: { value: maps.soil }, uNow: maps.now, uWet: shade.uWet, uSun: shade.uSun, uDay: shade.uDay });
+    Object.assign(s.uniforms, traced, cornIs, { uMid: at, tSoil: { value: maps.soil }, uNow: maps.now, uWet: shade.uWet, uSnow: shade.uSnow, uSun: shade.uSun, uDay: shade.uDay });
     s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nvarying vec3 vW; varying vec2 vTip; uniform vec2 uMid; ${TRACE} ${FIELD_HEIGHT}`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         // Toward a ring's outer edge, in-between corners slide onto the next ring's, so no cracks open.
@@ -140,7 +140,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         transformed = vec3(at.x, 0.012 + ground(at, 1.0 + position.y) * smoothstep(0.6, 1.2, landAt(at).r) * flat_ - 0.3 * step(${RINGS.toFixed(1)} + 0.5, position.y), at.y);
         vW = transformed + vec3(0.0, highAt(at), 0.0); vTip = tipAt(at);`);
     s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-      varying vec3 vW; varying vec2 vTip; uniform sampler2D tSoil; uniform vec3 uSun; uniform float uDay; ${NOISE} ${TRACE} ${FIELD_HEIGHT} ${EARTH} ${CORN_GL}
+      varying vec3 vW; varying vec2 vTip; uniform sampler2D tSoil; uniform vec3 uSun; uniform float uDay, uSnow; ${NOISE} ${TRACE} ${FIELD_HEIGHT} ${EARTH} ${CORN_GL}
       const mat2 TURN = mat2(0.8, -0.6, 0.6, 0.8);
       float lodS; float amp;
       // Two layers of the same square, one turned and shrunk, so the repeat never shows.
@@ -184,7 +184,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         float row = 0.5 + 0.5 * cos((run_.y - 0.4) * 7.854 + (patchy - 0.5) * 1.2) * (1.0 - smoothstep(0.12, 0.32, px));
         vec3 crust = mix(${lin("#493d2b")}, ${lin("#716247")}, clamp(tone * 0.5 + lump * 0.6 + (broad - 0.5), 0.0, 1.0)) * (0.7 + 0.5 * grain) * (1.0 - 0.45 * uWet);
         // Fresh behind the combine it's all husks and leaf. A winter rots most of that away.
-        vec4 corn = cornAt(p); float husks = corn.w * (1.0 - 0.45 * smoothstep(0.2, 0.7, f.b));
+        vec4 corn = cornAt(p); float husks = min(corn.w, 1.0) * (1.0 - 0.45 * smoothstep(0.2, 0.7, f.b));
         crust = mix(crust, mix(${lin("#8d744a")}, ${lin("#c9b07c")}, clamp(grain * 0.7 + (patchy - 0.35), 0.0, 1.0)) * (0.55 + 0.6 * lump), husks * (0.42 + 0.3 * row));
         float cover = clamp(0.75 * husks + 0.36 + 0.5 * row - 0.2 + ((patchy - 0.5) * 2.4 + (broad - 0.5) * 1.2) * (1.0 - 0.6 * smoothstep(0.03, 0.2, px)) + (vnoise(p * 3.1) - 0.5) * 0.7, 0.04, 1.0) * (1.0 - 0.6 * smoothstep(0.2, 0.7, f.b));
         vec2 off = -uSun.xz * 0.012; float under = max(smoothstep(0.12, 0.3, textureLod(tSoil, (p - off) / ${TILE.toFixed(1)}, lodS).b), smoothstep(0.12, 0.3, textureLod(tSoil, TURN * (p - off) / 2.1 + 0.37, lodS).b));
@@ -199,7 +199,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         // Under corn it's shaded; from high up, the corn is painted on.
         float shut = smoothstep(0.3, 1.7, corn.x); roofed = bed * max(smoothstep(0.3, 1.0, corn.x), smoothstep(0.05, 0.2, corn.x) * smoothstep(0.06, 0.2, px)); float line = 0.5 + 0.5 * cos((run_.y - 0.4) * 7.854), thin = 1.0 - smoothstep(0.1, 0.35, px);
         line = mix(0.4, pow(line, 3.0), thin);
-        vec3 leafy = cornFar(corn, cornTone(p, corn.y));
+        vec3 leafy = cornFar(corn, cornTone(p, corn.y)) * (1.0 - 0.3 * cornLaid(p, corn.w));
         soil = mix(soil, mix(soil * 0.45, leafy * 0.42, 0.65), shut * bed); // light comes down through the leaves in their color
         soil = mix(soil, leafy * mix(1.0, 0.75 + 0.3 * line, shut), bed * smoothstep(0.03, 0.2, corn.x) * mix(line * smoothstep(0.03, 0.12, px) * min(1.0, 0.35 + corn.x), smoothstep(0.12, 0.3, px), shut));
         diffuseColor.rgb = mix(mat_, soil, plowed);
@@ -220,7 +220,13 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         // Rain lies in the bottoms of the furrows.
         float pool = uWet * plowed * smoothstep(-0.1, -0.135, big + lump * 0.05) * smoothstep(0.42, 0.55, patchy * 0.5 + broad * 0.5);
         diffuseColor.rgb = mix(diffuseColor.rgb, ${lin("#4a4a44")}, pool * 0.8); slopeAll *= 1.0 - pool; roughV = mix(roughV, 0.08, pool); sunlit = mix(sunlit, 1.0, pool);
-        float painted = shut * bed * smoothstep(0.05, 0.18, px); sunlit = mix(sunlit, 1.0, painted); nook = mix(nook, 1.0, painted); slopeAll *= 1.0 - painted; slopeAll += vTip;`)
+        float painted = shut * bed * smoothstep(0.05, 0.18, px); sunlit = mix(sunlit, 1.0, painted); nook = mix(nook, 1.0, painted); slopeAll *= 1.0 - painted;
+        // Snow fills the furrows and lies between the rows, with the ridges and stalks standing out of it.
+        if (uSnow > 0.0) {
+          float lies = 0.24 * patchy + 0.3 * broad + plowed * (1.0 - bed) * 0.62 * smoothstep(-0.12, 0.12, big + lump * 0.06) + 0.16 * lump + (1.0 - plowed) * mix(0.75 * max(row, max(s1in, s2in)), 0.52, far) + 0.18 * f.b * (1.0 - uSnow), snow_ = smoothstep(0.0, 0.34, uSnow * 1.08 - lies) * (1.0 - painted);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW} * (0.88 + 0.14 * grain), snow_); slopeAll *= 1.0 - 0.6 * snow_; nook = mix(nook, 1.0, 0.8 * snow_); roughV = mix(roughV, 0.9, snow_); sunlit = mix(sunlit, 1.0, 0.5 * snow_);
+        }
+        slopeAll += vTip;`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = roughV;")
       .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(normalize(vec3(-slopeAll.x, 1.0, -slopeAll.y)), 0.0)).xyz);")
       // Ground under corn is already painted in its shade. The corn's own shadow on top would turn every gap black.

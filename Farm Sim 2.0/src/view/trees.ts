@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { TreeKind } from "../game/config";
 import { seeded } from "./kit";
 import type { Kit } from "./kit";
-import { LEAF_CARD, shade } from "./looks";
+import { LEAF_CARD, shade, SNOW } from "./looks";
 import { wind } from "./scatter";
 
 const BARK = { rough: 0.9 };
@@ -157,13 +157,15 @@ export class Grove {
     g.normalizeNormals();
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uBulk: bulk, uWind: wind, uLeaves: shade.uLeaves, uLeafSize: shade.uLeafSize, uTurn: shade.uTurn, tSprig: { value: sprig() } });
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uBulk, uWind, uLeaves, uLeafSize, uTurn; attribute vec4 aCard; attribute vec2 aAt; varying vec3 vSprig;").replace("#include <begin_vertex>", `#include <begin_vertex>
+      Object.assign(s.uniforms, { uBulk: bulk, uWind: wind, uLeaves: shade.uLeaves, uLeafSize: shade.uLeafSize, uTurn: shade.uTurn, uSnow: shade.uSnow, tSprig: { value: sprig() } });
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uBulk, uWind, uLeaves, uLeafSize, uTurn, uSnow; attribute vec4 aCard; attribute vec2 aAt; varying vec3 vSprig;").replace("#include <begin_vertex>", `#include <begin_vertex>
         vec3 p = transformed; ${LEAF_CARD} transformed = mix(aCard.xyz, p, uBulk);
         vSprig = vec3(aAt * 0.5 + 0.5, falls < 0.0005 ? -1.0 : gone);
         // Green until they turn. Evergreens never do.
         vColor.rgb = mix(vColor.rgb, vec3(0.40, 0.56, 0.17) * (0.1 + 0.74 * dot(vColor.rgb, vec3(0.4))), (1.0 - uTurn) * step(0.0005, falls));
         vColor.rgb = mix(vColor.rgb * vec3(0.84, 0.82, 0.78), vec3(0.15, 0.125, 0.1), gone);
+        // Snow settles on the boughs of evergreens, and lines bare twigs.
+        vColor.rgb = mix(vColor.rgb, ${SNOW}, uSnow * (falls < 0.0005 ? 0.42 * smoothstep(0.2, 0.7, fract(aCard.x * 3.7 + aCard.z * 5.1)) : 0.16));
         // A light breeze, in real meters whatever the size of the tree: the crown leans a hand's width, leaves stir on the spot.
         vec3 spot = aCard.xyz; float grown = 1.0;
         #ifdef USE_INSTANCING

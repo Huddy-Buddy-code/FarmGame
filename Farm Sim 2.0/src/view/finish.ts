@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { NOISE } from "./kit";
-import type { Look } from "./looks";
+import type { Light, Skies } from "./skies";
 
 const VERT = "varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }";
 
@@ -19,6 +19,8 @@ export class Finish {
     uUnproj: { value: new THREE.Matrix4() }, uWorld: { value: new THREE.Matrix4() }, uHalf: { value: new THREE.Vector2() }, uFull: { value: new THREE.Vector2() }, uPx: { value: 1 },
     uFocus: { value: new THREE.Vector4() }, uTime: { value: 0 }, uHaze: { value: new THREE.Color() }, uFar: { value: 1 }, uExposure: { value: 1 },
     uSat: { value: 1 }, uContrast: { value: 1 }, uTint: { value: new THREE.Color() }, uClouds: { value: 0 }, uFaded: { value: 0 }, uDay: { value: 1 },
+    /** What's in the air: rain, snow, fog and wind, then how far the view has slid, how fine to draw it, and lightning. */
+    uAir: { value: new THREE.Vector4() }, uSlide: { value: new THREE.Vector2() }, uFine: { value: 1 }, uFlash: { value: 0 },
   };
   private readonly shadeMat = new THREE.ShaderMaterial({
     uniforms: this.u, vertexShader: VERT, depthTest: false, depthWrite: false, toneMapped: false,
@@ -42,7 +44,17 @@ export class Finish {
   private readonly gradeMat = new THREE.ShaderMaterial({
     uniforms: this.u, vertexShader: VERT, depthTest: false, depthWrite: false,
     fragmentShader: /* glsl */ `varying vec2 vUv; uniform sampler2D tPic, tDepth, tContact; uniform mat4 uWorld; uniform vec2 uHalf; uniform vec3 uHaze, uTint; uniform vec4 uFocus;
-      uniform float uTime, uFar, uExposure, uSat, uContrast, uClouds, uFaded, uDay; ${NOISE}
+      uniform float uTime, uFar, uExposure, uSat, uContrast, uClouds, uFaded, uDay, uFine, uFlash; uniform vec4 uAir; uniform vec2 uSlide, uFull; ${NOISE}
+      // One sheet of falling streaks. The size is how many fit up the window.
+      float streaks(vec2 p, float size, float speed, float slant, float much){
+        p += uSlide * (0.7 + 6.0 / size); p.x += p.y * slant; p *= vec2(size * 2.6, size * 0.32);
+        float col = floor(p.x), h = hash21(vec2(col, size)); p.y += uTime * speed * (0.85 + 0.3 * h) + h * 31.0;
+        float row = floor(p.y), k = hash21(vec2(col, row + size)), across = abs(fract(p.x) - 0.2 - 0.6 * hash21(vec2(row, col))), up = fract(p.y), wide = max(0.05, 1.2 * size * 2.6 / uFull.y);
+        return step(k, much) * smoothstep(wide, 0.0, across) * smoothstep(0.0, 0.25, up) * smoothstep(0.62, 0.4, up) * min(1.0, 0.05 / wide + 0.35); }
+      float flakes(vec2 p, float size, float speed, float much){
+        p += uSlide * (0.8 + 5.0 / size); p.x += uTime * 0.03 * (1.0 + 2.0 * uAir.w) + 0.012 * sin(uTime * 0.7 + p.y * 9.0 + size); p.y += uTime * speed; p *= size;
+        vec2 c = floor(p); float k = hash21(c + size); vec2 at_ = 0.25 + 0.5 * vec2(hash21(c + 1.7), hash21(c + 4.1)); float r = 0.025 + 0.05 * hash21(c + 9.0), px = 1.4 * size / uFull.y;
+        return step(k, much) * smoothstep(r + px, r - px, length(fract(p) - at_)); }
       void main(){
         float z = texture2D(tDepth, vUv).x; vec4 w4 = uWorld * vec4(vec3(vUv, z) * 2.0 - 1.0, 1.0); vec3 w = w4.xyz / w4.w;
         float ao = 0.0; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) ao += texture2D(tContact, vUv + (vec2(float(i), float(j)) - 1.5) / uHalf).r; ao /= 16.0;
@@ -51,6 +63,16 @@ export class Finish {
         c *= 1.0 - uClouds * cloud * 0.75 * uDay;
         float far = distance(w.xz, uFocus.xz);
         c = mix(c, uHaze * (0.04 + 0.5 * uDay), (1.0 - exp(-pow(max(far / uFocus.w - 60.0, 0.0) / uFar, 1.35))) * 0.92);
+        // Fog lies on the land in slow banks, with treetops and roofs standing out of it.
+        if (uAir.z > 0.01) { float bank = fbm(w.xz * 0.011 + uTime * vec2(0.02, 0.008)), low = exp(-max(w.y - 1.0, 0.0) / 7.0); c = mix(c, uHaze * (0.06 + 0.52 * uDay), clamp(uAir.z * (0.2 + (0.25 + 0.75 * smoothstep(0.25, 0.7, bank)) * 0.62 * low), 0.0, 0.9)); }
+        vec2 air = (vUv - 0.5) * vec2(uFull.x / uFull.y, 1.0);
+        if (uAir.x > 0.01) { float slant = 0.1 + 0.3 * uAir.w, fall = streaks(air, 16.0, 2.6, slant, uAir.x * 0.5) + 0.7 * streaks(air + 3.1, 27.0, 3.2, slant, uAir.x * 0.6) + 0.5 * streaks(air + 7.7, 44.0, 4.0, slant, uAir.x * 0.7);
+          // Curtains of it drift across the land.
+          float veil = uAir.x * (0.1 + 0.2 * vnoise(vec2(w.x * 0.02 + uTime * 0.35, w.z * 0.006)));
+          c = mix(c, uHaze * (0.08 + 0.45 * uDay), veil); c += uHaze * fall * (0.03 + 0.24 * uDay) * uFine; }
+        if (uAir.y > 0.01) { float fall = flakes(air, 13.0, 0.13, uAir.y * 0.55) + 0.85 * flakes(air + 2.3, 22.0, 0.1, uAir.y * 0.7) + 0.7 * flakes(air + 5.9, 38.0, 0.075, uAir.y * 0.8);
+          c = mix(c, uHaze * (0.1 + 0.5 * uDay), uAir.y * 0.14); c = mix(c, vec3(0.1 + 0.85 * uDay), clamp(fall, 0.0, 1.0) * 0.75 * uFine); }
+        c *= 1.0 + 1.6 * uFlash; c += vec3(0.05, 0.065, 0.1) * uFlash;
         vec2 e = vUv - 0.5; c *= uExposure * uTint * (1.0 - dot(e, e) * 0.62);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
@@ -69,9 +91,17 @@ export class Finish {
 
   constructor() { this.quad.frustumCulled = false; this.scene.add(this.quad); }
 
-  setLook(l: Look): void {
+  /** What's falling and drifting. From very high up, single drops and flakes are too much. */
+  setSky(k: Skies, zoom: number): void {
+    this.u.uAir.value.set(k.rain, k.flakes, k.fog, k.wind); this.u.uFlash.value = k.flash * k.flash;
+    this.u.uFine.value = 1 - 0.65 * THREE.MathUtils.smoothstep(zoom, 120, 600);
+  }
+  /** The view moved by this much, in window heights. */
+  slide(x: number, y: number): void { const s = this.u.uSlide.value; if (Math.abs(x) + Math.abs(y) < 3) s.set((s.x + x) % 97, (s.y + y) % 97); }
+
+  setLook(l: Light): void {
     const u = this.u;
-    u.uHaze.value.set(l.haze); u.uFar.value = l.hazeFar; u.uExposure.value = l.exposure; u.uSat.value = l.saturation; u.uContrast.value = l.contrast; u.uTint.value.set(l.tint); u.uClouds.value = l.clouds; u.uFaded.value = l.faded ?? 0;
+    u.uHaze.value.copy(l.haze); u.uFar.value = l.hazeFar; u.uExposure.value = l.exposure; u.uSat.value = l.saturation; u.uContrast.value = l.contrast; u.uTint.value.copy(l.tint); u.uClouds.value = l.clouds; u.uFaded.value = l.faded;
   }
 
   render(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, focus: THREE.Vector3, zoom: number, time: number, day: number): void {

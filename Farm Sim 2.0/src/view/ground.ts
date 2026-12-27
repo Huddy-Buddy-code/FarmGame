@@ -13,7 +13,7 @@ import { FIELDS, LAND, ROADS, depthIn, wooded } from "../game/land";
 import { GRASS, GRASS_MAP, bakeGrass } from "./grass";
 import { NOISE, seeded } from "./kit";
 import { COUNTRY, PHOTO } from "./country";
-import { shade } from "./looks";
+import { shade, SNOW } from "./looks";
 import { groundMesh, level } from "./relief";
 import { Curl, MESH_JUMP, bakeSoil, buildField, lin } from "./soilart";
 import type { SoilMaps } from "./soilart";
@@ -132,7 +132,7 @@ export class Ground {
       Object.assign(s.uniforms, traced, shade, yarded, { tPlan: { value: this.plan }, tSoil: { value: this.soilMaps.soil }, uFallen: shade.uFallen, tGrass: { value: this.grass }, tRoad: { value: this.roads } });
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vW, vTip;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position.xz; vTip = aLie.yz;");
       s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-        varying vec2 vW, vTip; uniform sampler2D tPlan, tRoad, tSoil; uniform float uWet, uFallen; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP} ${YARD_GL}
+        varying vec2 vW, vTip; uniform sampler2D tPlan, tRoad, tSoil; uniform float uWet, uFallen, uSnow, uRain, uTick; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP} ${YARD_GL}
         const vec2 Y0 = vec2(${YARD.x0.toFixed(1)}, ${YARD.z0.toFixed(1)}), YS = vec2(${(YARD.x1 - YARD.x0).toFixed(1)}, ${(YARD.z1 - YARD.z0).toFixed(1)});
         vec2 slope; float gloss;
         // Meters of ground under each pixel. Whatever is finer than that can't be seen, so it isn't worked out, and doesn't shimmer as the view slides.
@@ -249,6 +249,9 @@ export class Ground {
         slope += grit(5.0, 0.05) + grit(13.0, 0.025);
         { float near_ = 1.0 - smoothstep(0.012, 0.05, spread); slope += near_ * max(max(bare, pad) * (0.8 - 0.55 * packed), lip) * 0.05 * vec2(texture2D(tSoil, (vW + vec2(0.02, 0.0)) / 3.2).r - so1.r, texture2D(tSoil, (vW + vec2(0.0, 0.02)) / 3.2).r - so1.r) / 0.02; }
         slope *= 1.0 - pool;
+        // Raindrops ring the puddles.
+        if (uRain > 0.02 && pool > 0.2 && spread < 0.05) { vec2 q_ = vW * 3.4, c_ = floor(q_); float h_ = hash21(c_), t_ = fract(uTick * 1.3 + h_ * 7.0); vec2 d_ = fract(q_) - 0.5 - 0.25 * (vec2(hash21(c_ + 3.0), hash21(c_ + 8.0)) - 0.5); float r_ = length(d_);
+          slope += pool * step(h_, uRain) * normalize(d_ + 1e-4) * sin((r_ - t_ * 0.5) * 55.0) * exp(-pow((r_ - t_ * 0.5) * 14.0, 2.0)) * (1.0 - t_) * 0.35; }
         gloss = max(max(gloss, uWet * 0.32), pool * 0.93);
         // The yard runs out into the real land around it: the photo from a distance, grass and earth up close.
         vec3 wild = country(vW); float near_ = 1.0 - smoothstep(0.05, 0.4, spread);
@@ -270,6 +273,11 @@ export class Ground {
         col = mix(col, gravel * mix(vec3(0.72, 0.7, 0.66), vec3(0.42, 0.4, 0.37), uWet), road);
         float turf = (1.0 - road) * (1.0 - pad) * (1.0 - bare) * (1.0 - lip);
         slope *= mix(max(near_, 0.35), 1.0, max(max(home, pad), smoothstep(-7.0, -5.0, land.g))) * (1.0 - 0.85 * turf * (1.0 - ditch));
+        // Snow fills the hollows first, and wheels wear it off the lanes.
+        if (uSnow > 0.0) {
+          float lies = 0.42 * n1 + 0.3 * n2 + 0.16 * n3 + 0.12 * crumb + 0.4 * trk + 0.6 * packed * bare * home + 0.62 * road * (1.0 - mane) - 0.3 * ditch, snow_ = smoothstep(0.0, 0.32, uSnow * 1.16 - lies);
+          col = mix(col, ${SNOW} * (0.86 + 0.1 * n2 + 0.08 * n4) * (1.0 - 0.3 * trk), snow_); slope *= 1.0 - 0.65 * snow_; gloss = mix(gloss, 0.12, snow_);
+        }
         slope += vTip; diffuseColor.rgb = col;`)
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor = 1.0 - gloss;")
         .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(normalize(vec3(-slope.x, 1.0, -slope.y)), 0.0)).xyz);");

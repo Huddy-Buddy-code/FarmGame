@@ -52,9 +52,12 @@ export const shade = {
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uDay: { value: 1 }, tTrees: { value: new THREE.Texture() as THREE.Texture },
   /** The season: how green the grass is, and how far the leaves have turned. */
   uGreen: { value: 0 }, uTurn: { value: 0 }, /** Leaves lying about: thick in fall, gone by summer. */ uFallen: { value: 0 },
-  uWet: { value: 0 }, uLeaves: { value: 1 }, uLeafSize: { value: 1 },
+  uWet: { value: 0 }, /** Snow lying on everything, 0 to 1. */ uSnow: { value: 0 }, /** Rain coming down, and a clock for its ripples. */ uRain: { value: 0 }, uTick: { value: 0 }, uLeaves: { value: 1 }, uLeafSize: { value: 1 },
   tPhoto: { value: new THREE.Texture() as THREE.Texture }, uPhotoRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uPhotoOn: { value: 0 },
 };
+
+/** The color of lying snow. */
+export const SNOW = "vec3(0.56, 0.62, 0.70)";
 
 /** GLSL that puts a leaf card's corner `p` in place. A fallen leaf is gone, though some leave a twig. The shade on the ground uses it too. */
 export const LEAF_CARD = /* glsl */ `float across = step(1.5, aCard.w), falls = aCard.w - across * 2.0, gone = step(uLeaves, falls) * step(0.0005, falls);

@@ -12,6 +12,8 @@ import type { Farm, Tone } from "../game/farm";
 import { forecast } from "../game/forecast";
 import type { SoilGrid } from "../game/soil";
 import { Tractor, isFieldwork } from "../game/tractor";
+import { groundText, rainIn, skyText, workable } from "../game/weather";
+import type { Kind, Sky } from "../game/weather";
 import type { Order, Tool, Unit } from "../game/tractor";
 import { LOOKS } from "../view/looks";
 import type { LookId } from "../view/looks";
@@ -41,6 +43,18 @@ const sketch = (k: BuildKind): string => {
   return k === "fuel" ? `<svg viewBox="0 0 64 36"><path ${line} d="M18 9H46A6 6 0 0 1 46 21H18A6 6 0 0 1 18 9ZM21 21L18 32M43 21L46 32"/></svg>` : `<svg viewBox="0 0 64 36"><path ${line} d="M8 32H56M12 32V15H28V32M10 15H30M34 14Q44 12 50 24M35 18Q42 18 45 27"/></svg>`;
 };
 
+/** A small picture of the weather. */
+const CLOUD = "M7 17.5h10a3.6 3.6 0 0 0 .5-7.2A5.2 5.2 0 0 0 7.6 9.4 4.1 4.1 0 0 0 7 17.5Z", SMALL = "M7.5 14.5h8.6a3.1 3.1 0 0 0 .4-6.2 4.5 4.5 0 0 0-8.5-.8 3.5 3.5 0 0 0-.5 7Z";
+const skyIcon = (k: Kind | "partly" | "night"): string => {
+  const sun = (x: number, y: number, r: number): string => `<g stroke="#ffc857"><circle cx="${x}" cy="${y}" r="${r}" fill="#ffc857"/>${Array.from({ length: 8 }, (_, i) => { const a = (i * Math.PI) / 4, c = Math.cos(a), s = Math.sin(a); return `<path d="M${(x + c * (r + 2)).toFixed(1)} ${(y + s * (r + 2)).toFixed(1)}L${(x + c * (r + 4)).toFixed(1)} ${(y + s * (r + 4)).toFixed(1)}"/>`; }).join("")}</g>`;
+  const grey = (d: string): string => `<path d="${d}" fill="#aab8c0" stroke="none"/>`, drops = (...x: number[]): string => x.map((v) => `<path stroke="#62b6dc" d="M${v} 17l-1.4 4"/>`).join("");
+  const art = k === "clear" ? sun(12, 12, 4.2) : k === "night" ? '<path d="M15.5 4.5a8 8 0 1 0 4.5 11.2A6.6 6.6 0 0 1 15.5 4.5Z" fill="#d5deea" stroke="none"/>' : k === "partly" ? sun(15.5, 8.5, 3) + grey(CLOUD) : k === "cloudy" ? grey(CLOUD)
+    : k === "fog" ? `<g stroke="#aab8c0"><path d="M4 8h13M7 12h13M4 16h14"/></g>` : k === "rain" ? grey(SMALL) + drops(9, 13, 17) : k === "snow" ? grey(SMALL) + '<g fill="#eef4f8" stroke="none"><circle cx="8" cy="18" r="1.2"/><circle cx="12.5" cy="20.4" r="1.2"/><circle cx="16" cy="17.8" r="1.2"/></g>' : grey(SMALL) + drops(8, 17.5) + '<path d="M13 15l-2.6 4h3l-1.8 3.4" stroke="#ffc857" fill="none"/>';
+  return `<svg class="wx" viewBox="0 0 24 24" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${art}</svg>`;
+};
+/** Weather to call up for testing. */
+const CALLS: [Kind, string][] = [["clear", "Clear"], ["cloudy", "Overcast"], ["rain", "Rain"], ["storm", "Storm"], ["fog", "Fog"], ["snow", "Snow"]];
+
 export class Hud {
   private readonly el: Record<string, HTMLElement> = {};
   private readonly badges: HTMLElement[] = [];
@@ -48,6 +62,7 @@ export class Hud {
   private open: "log" | "paint" | null = null;
   private building = false;
   private skipping = false;
+  private skyOpen = false;
   private choosing = false;
   /** Start over was clicked once, and wants a second click. */
   private sure = false;
@@ -71,17 +86,20 @@ export class Hud {
       <header class="panel bar">
         <div class="brand">Farm Sim <b>2.0</b></div>
         <button class="when" data-act="skip" data-r="skipBtn" title="Skip ahead or jump to any day (J)"><span data-r="date"></span><b data-r="clock"></b></button>
+        <button class="when" data-act="sky" data-r="skyBtn" title="Weather and forecast (V)"></button>
         <div class="speeds" role="group" aria-label="Game speed">${SPEEDS.map((s) => `<button data-speed="${s}" title="${s ? `${s} times real speed` : "Pause (Space)"}">${s ? `${s}×` : "❚❚"}</button>`).join("")}</div>
         <div class="cash" data-r="cash"></div>
         <button data-act="build" data-r="buildBtn" title="Build (B)">Build</button>
         <button data-act="menu" data-r="menuBtn" title="Looks and saving (M)">Menu</button>
       </header>
       <section class="panel build options" data-r="options" hidden>
-        <h2>Light and weather</h2><div class="pickers">${(Object.keys(LOOKS) as LookId[]).map((k) => `<button data-look="${k}"><b>${LOOKS[k].name}</b><span>${LOOKS[k].blurb}</span></button>`).join("")}</div>
+        <h2>Light and weather</h2><div class="pickers"><button data-look="weather" class="wide"><b>Follow the weather</b><span>Changes with the sky, the season and the time of day</span></button>${(Object.keys(LOOKS) as LookId[]).map((k) => `<button data-look="${k}"><b>${LOOKS[k].name}</b><span>${LOOKS[k].blurb}</span></button>`).join("")}</div>
+        <div class="acts"><button data-act="weather" data-r="weatherBtn"></button></div>
         <h2>Your farm</h2><p data-r="saved"></p><div class="acts"><button data-act="save">Save now</button><button data-act="fresh" data-r="fresh">Start a new farm</button></div>
       </section>
       <section class="panel build" data-r="build" hidden><h2>Build</h2><ul>${FOR_SALE.map((k) => `<li><button data-build="${k}">${sketch(k)}<b>${KINDS[k].name}</b><em>${money(KINDS[k].price)}</em><span>${KINDS[k].blurb}</span></button></li>`).join("")}</ul></section>
       <section class="panel build skip" data-r="skip" hidden></section>
+      <section class="panel build sky" data-r="sky" hidden></section>
       <div class="passing" data-r="passing" hidden><b></b><span></span></div>
       <div class="side">
         <section class="panel todo"><h2>To do</h2><ul data-r="todo"></ul></section>
@@ -139,20 +157,21 @@ export class Hud {
       if (e.type === "notice") this.toast(e.text, e.tone);
       if (e.type === "newYear") this.toast(`Year ${farm.year}.`, "good");
     });
-    // Only a look you picked is kept, so everyone else gets the default.
-    const look = localStorage.getItem("light");
-    this.setLook(look && look in LOOKS ? look as LookId : this.stage.look);
+    // Only a look you picked is kept. Everyone else's follows the weather.
+    const look = localStorage.getItem("look");
+    this.setLook(look && look in LOOKS ? look as LookId : null);
     this.refresh();
   }
 
-  /** Change the light and mark the one that's on. */
-  setLook(id: LookId): void {
+  /** Change the light and mark the one that's on. Null follows the weather. */
+  setLook(id: LookId | null): void {
     this.stage.setLook(id);
-    for (const b of this.el.options!.querySelectorAll<HTMLElement>("[data-look]")) b.classList.toggle("on", b.dataset.look === id);
+    for (const b of this.el.options!.querySelectorAll<HTMLElement>("[data-look]")) b.classList.toggle("on", b.dataset.look === (id ?? "weather"));
   }
   /** The same, remembered for next time. */
-  pickLook(id: LookId): void { this.setLook(id); localStorage.setItem("light", id); }
-  nextLook(): void { const all = Object.keys(LOOKS) as LookId[]; this.pickLook(all[(all.indexOf(this.stage.look) + 1) % all.length]!); }
+  pickLook(id: LookId | null): void { this.setLook(id); if (id) localStorage.setItem("look", id); else localStorage.removeItem("look"); }
+  nextLook(): void { const all = [null, ...Object.keys(LOOKS)] as (LookId | null)[], id = all[(all.indexOf(this.stage.held) + 1) % all.length]!; this.pickLook(id); this.toast(id ? LOOKS[id].name : "Following the weather"); }
+  toggleSky(on = !this.skyOpen): void { if (on) { this.toggleBuild(false); this.toggleMenu(false); this.toggleSkip(false); } this.skyOpen = on; this.el.sky!.hidden = !on; this.el.skyBtn!.classList.toggle("on", on); }
 
   toast(text: string, tone: Tone = "info"): void {
     const box = this.el.toasts!;
@@ -203,17 +222,19 @@ export class Hud {
     e.hidden = !b;
     if (b) Object.assign(e.style, { left: `${b[0]}px`, top: `${b[1]}px`, width: `${b[2] - b[0]}px`, height: `${b[3] - b[1]}px` });
   }
-  toggleSkip(on = !this.skipping): void { this.skipping = on; this.el.skip!.hidden = !on; this.el.skipBtn!.classList.toggle("on", on); if (on) { this.toggleBuild(false); this.toggleMenu(false); } }
-  toggleMenu(on = !this.choosing): void { if (on) { this.toggleBuild(false); this.toggleSkip(false); } this.choosing = on; this.sure = false; this.el.options!.hidden = !on; this.el.menuBtn!.classList.toggle("on", on); this.showSaved(); }
+  toggleSkip(on = !this.skipping): void { this.skipping = on; this.el.skip!.hidden = !on; this.el.skipBtn!.classList.toggle("on", on); if (on) { this.toggleBuild(false); this.toggleMenu(false); this.toggleSky(false); } }
+  toggleMenu(on = !this.choosing): void { if (on) { this.toggleBuild(false); this.toggleSkip(false); this.toggleSky(false); } this.choosing = on; this.sure = false; this.el.options!.hidden = !on; this.el.menuBtn!.classList.toggle("on", on); this.showSaved(); }
   /** When it was last saved, and what starting over would cost. */
   showSaved(): void {
     const f = this.farm, ago = Math.round((Date.now() - this.savedAt) / 1000);
     if (!this.choosing) return;
+    this.el.weatherBtn!.textContent = f.weather.off ? "Weather is off. Turn it on" : "Turn the weather off";
+    this.el.weatherBtn!.title = f.weather.off ? "Rain, snow and storms come and go, and fields can be too wet to work" : "Always fair and dry, and fields can always be worked";
     this.el.saved!.textContent = `${!this.savedAt ? "Not saved yet." : ago < 5 ? "Saved just now." : `Saved ${ago < 90 ? `${ago} seconds` : `${Math.round(ago / 60)} minutes`} ago.`} It saves itself every half minute, and when you close the game.`;
     this.el.fresh!.textContent = this.sure ? `Erase ${dateText(f.day)}, year ${f.year}, for good?` : "Start a new farm";
     this.el.fresh!.classList.toggle("danger", this.sure);
   }
-  toggleBuild(on = !this.building): void { if (on) { this.toggleSkip(false); this.toggleMenu(false); } this.building = on; this.el.build!.hidden = !on; this.el.buildBtn!.classList.toggle("on", on); if (!on) this.ctl.cancel(); }
+  toggleBuild(on = !this.building): void { if (on) { this.toggleSkip(false); this.toggleMenu(false); this.toggleSky(false); } this.building = on; this.el.build!.hidden = !on; this.el.buildBtn!.classList.toggle("on", on); if (!on) this.ctl.cancel(); }
 
   private click(e: MouseEvent): void {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button"), c = this.ctl, f = this.farm, later = e.shiftKey;
@@ -221,7 +242,8 @@ export class Hud {
     const d = b.dataset, building = f.buildings.find((q) => q.id === Number(d.id));
     if (this.menu && d.choice) c.choose(this.menu.choices[Number(d.choice)]!, later || d.later !== undefined, this.menu.target.ground);
     this.closeMenu();
-    if (d.look) this.pickLook(d.look as LookId);
+    if (d.look) this.pickLook(d.look === "weather" ? null : d.look as LookId);
+    if (d.call) f.callUp(d.call as Kind);
     if (d.act !== "fresh") this.sure = false;
     if (d.speed) c.setSpeed(Number(d.speed));
     if (d.pick) { const t = f.tractors[Number(d.pick)]!; if (!later && c.picked.length === 1 && c.picked[0] === t) this.stage.watch(t, 34); c.pick([t], later); }
@@ -242,6 +264,8 @@ export class Hud {
       case "fresh": if (this.sure) this.startOver(); else { this.sure = true; this.showSaved(); } break;
       case "log": case "paint": this.open = this.open === d.act ? null : d.act; break;
       case "skip": this.toggleSkip(); break;
+      case "sky": this.toggleSky(); break;
+      case "weather": f.setWeather(f.weather.off); this.toast(f.weather.off ? "Weather off. It stays fair and dry." : "Weather on."); this.showSaved(); break;
       case "money": f.money += TEST_MONEY; this.toast(`${money(TEST_MONEY)} added.`, "good"); break;
       case "rush": c.rushing = !c.rushing; break;
       case "home": if (who) c.startHoming(who); break;
@@ -296,7 +320,7 @@ export class Hud {
     const f = this.farm, st = this.stage, up = st.zoom > 70;
     this.ctl.tidy();
     f.tractors.forEach((t, i) => {
-      const e = this.badges[i]!, p = st.toScreen(st.scratch.set(t.pose.x + Math.cos(t.pose.h), 3.6, t.pose.z + Math.sin(t.pose.h))), text = t.work ? t.work.label : t.waiting ? "Waiting" : t.stalled ? "Out of fuel" : up ? t.name : "";
+      const e = this.badges[i]!, p = st.toScreen(st.scratch.set(t.pose.x + Math.cos(t.pose.h), 3.6, t.pose.z + Math.sin(t.pose.h))), text = t.work ? t.work.label : t.rained ? "Waiting to dry out" : t.waiting ? "Waiting" : t.stalled ? "Out of fuel" : up ? t.name : "";
       e.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
       e.hidden = !text || t.driving;
       e.classList.toggle("on", this.ctl.picked.includes(t)); e.classList.toggle("working", t.work !== null); e.classList.toggle("bad", t.stalled);
@@ -333,6 +357,8 @@ export class Hud {
     const f = this.farm, c = this.ctl, m = Math.floor(f.minutes), h = Math.floor(m / 60), one = c.picked.length === 1 ? c.picked[0]! : null;
     this.set("date", `${dateText(f.day)}, year ${f.year}`);
     if (this.skipping) this.set("skip", this.skipPanel());
+    this.set("skyBtn", `${skyIcon(this.skyKind(f.sky))}<b>${Math.round(f.sky.temp)}°</b><span>${skyText(f.sky)}</span>`);
+    if (this.skyOpen) this.set("sky", this.skyPanel());
     this.set("clock", `${h % 12 || 12}:${String(m % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`);
     this.set("cash", money(f.money));
     for (const b of document.querySelectorAll<HTMLElement>("[data-speed]")) b.classList.toggle("on", Number(b.dataset.speed) === c.speed);
@@ -443,16 +469,39 @@ export class Hud {
       else out.push(`<p class="model">${num(each * s.field.acres * s.share(2))} bushels standing, worth ${money(each * s.field.acres * s.share(2) * price(f.day))} today. ${f.day >= CORN.fallsFrom ? "Stalks are going down, so it loses a little every day." : c.moisture > CORN.dry ? "Wet corn loses weight in drying, so waiting pays until it's at 15%." : "It's dry. Get it in before the stalks go down in November."}</p>`);
     }
     if (op !== "harvest" || s.progress("harvest") > 0.003) out.push(this.gauge(OPS[op].past[0]!.toUpperCase() + OPS[op].past.slice(1), s.progress(op), `${Math.round(s.progress(op) * 100)}%`, 0));
+    const wet = no ? null : f.tooWet(op);
+    if (wet) out.push(`<p class="model wetnote">${wet} just now. It should be fit ${f.dryBy(op, true)}.</p>`);
     if (no) { if (op === "plant" || (op === "harvest" && c && c.progress >= 1)) out.push(`<p class="model">${no}.</p>`); } else if (t && (!on.length || op !== "harvest")) {
       out.push(`<p class="model">${esc(t.name)} could ${OPS[op].name.toLowerCase()} ${s.progress(op) > 0.005 ? "the rest" : "it"} in about ${span(forecast(t, [{ kind: op, field: s.field.id }]).seconds)}${on.length ? ", on a share of the rows" : op === "harvest" ? " alone, or quicker with wagons hauling" : ""}.${op === "plant" ? ` Seed and fertilizer come to ${money(s.share(1) * s.field.acres * CORN.seedPerAcre)}.` : ""}</p><button class="main" data-field="${s.field.id}">${OPS[op].name} it</button>`);
     }
     return out.join("");
   }
 
+  private skyKind(s: Sky): Kind | "partly" | "night" {
+    if (s.storm > 0.15 && s.rain > 0.02) return "storm";
+    if (s.rain > 0.005) return "rain";
+    if (s.flakes > 0.03) return "snow";
+    const hour = this.farm.minutes / 60;
+    return s.fog > 0.35 ? "fog" : s.cloud > 0.6 ? "cloudy" : hour < 5.8 || hour > 19.2 ? "night" : s.cloud > 0.2 ? "partly" : "clear";
+  }
+
+  /** The weather now, what it means for the fields, and the days ahead. */
+  private skyPanel(): string {
+    const f = this.farm, s = f.sky, w = f.weather, op = f.soils.some((q) => q.isRipe(f.day)) ? "harvest" : f.soils.some((q) => q.next === "plant") ? "plant" : "plow";
+    const now = `<h2>${skyText(s)}, ${Math.round(s.temp)}°</h2>`;
+    if (w.off) return `${now}<p class="model">The weather is switched off, so it stays fair and dry. You can turn it on in the Menu.</p>`;
+    const why = f.tooWet(op), note = why ? `${why}. Fit again ${f.dryBy(op, true)}.` : `Dry enough to ${OPS[op].name.toLowerCase()}.`;
+    const days = Array.from({ length: 5 }, (_, i) => {
+      const d = w.daily(f.year, f.day + i), ok = workable(w, op, f.year, f.day + i), fell = d.snow > 0.4 ? `${d.snow.toFixed(0)}" snow` : d.rain > 0.02 ? `${d.rain.toFixed(1)}" rain` : d.windy ? "Windy" : "Dry";
+      return `<li title="Fields fit to work ${Math.round(ok * 24)} hours of the day"><b>${i ? dateText(d.day) : "Today"}</b>${skyIcon(d.kind)}<span>${Math.round(d.high)}° <i>${Math.round(d.low)}°</i></span><em>${fell}</em><u><s style="width:${Math.round(ok * 100)}%"></s></u></li>`;
+    }).join("");
+    return `${now}<p class="status">${esc(note)}</p>${this.gauge("Soil water", s.wet, groundText(s), 0)}<ol class="ahead">${days}</ol><p class="model">The green bar is how much of the day the ground is dry enough to work.${f.soils.some((q) => (q.corn(f.day)?.progress ?? 0) > 0.85) ? " Storms lay some ripe corn flat, so get it in ahead of one." : f.day > 151 && f.day < 244 ? ` The corn has had ${w.summer(f.year, f.day) < 11 ? "too little rain" : w.summer(f.year, f.day) > 18 ? "too much rain" : "about the right rain"} so far.` : ""}</p>`;
+  }
+
   /** Dates to skip to. */
   private skipPanel(): string {
     const f = this.farm, busy = f.tractors.some((t) => t.busy), slide = (name: string, now: string, attr: string, max: number, v: number, min = 0): string => `<label class="slide"><span>${name}<b>${now}</b></span><input type="range" min="${min}" max="${max}" value="${Math.round(v)}" ${attr} aria-label="${name}" /></label>`;
-    const test = `<h2>Testing</h2><p class="model">Jump straight to any day or hour. Nothing wears out, and corn looks as it would that day.</p>${slide("Day", dateText(f.day), 'data-jump="1"', 365, f.day, 1)}${slide("Hour", hourText(f.minutes), 'data-hour="1"', 1439, f.minutes)}<div class="days">${SEASONS.map(([n, d]) => `<button data-day="${d}">${n}</button>`).join("")}</div><div class="acts"><button data-act="rush"${busy ? "" : " disabled"}>${this.ctl.rushing ? "Stop" : "Finish every job now"}</button><button data-act="money">Add ${money(TEST_MONEY)}</button></div>`;
+    const test = `<h2>Testing</h2><p class="model">Jump straight to any day or hour. Nothing wears out, and corn looks as it would that day.</p>${slide("Day", dateText(f.day), 'data-jump="1"', 365, f.day, 1)}${slide("Hour", hourText(f.minutes), 'data-hour="1"', 1439, f.minutes)}<div class="days">${SEASONS.map(([n, d]) => `<button data-day="${d}">${n}</button>`).join("")}</div><div class="acts"><button data-act="rush"${busy ? "" : " disabled"}>${this.ctl.rushing ? "Stop" : "Finish every job now"}</button><button data-act="money">Add ${money(TEST_MONEY)}</button></div>${f.weather.off ? "" : `<p class="model">Bring on some weather:</p><div class="days">${CALLS.map(([k, n]) => `<button data-call="${k}">${n}</button>`).join("")}</div>`}`;
     return `<h2>Skip ahead</h2><p class="model">${busy ? "Machines hold still while the days go by, then carry on." : "Let the days go by and watch the farm change."}</p><ul>${f.dates.map((d) => `<li><button data-skip="${d.days}"><b>${d.label}</b><em>${d.days} day${d.days > 1 ? "s" : ""}</em><span${d.warn ? ' class="warn"' : ""}>${d.note}</span></button></li>`).join("")}</ul>${test}`;
   }
 
@@ -461,6 +510,8 @@ export class Hud {
     const f = this.farm, out: string[] = [];
     const row = (text: string, note: string, attr: string, tone = ""): void => { out.push(`<li class="${tone}"><button ${attr} title="${text}: ${note}"><b>${text}</b><span>${note}</span></button></li>`); };
     for (const t of f.tractors) if (t.fuel / t.spec.tankGal < 0.15 && !t.work && t.bound?.kind !== "fuel" && !t.has((o) => o.kind === "use" && f.buildings.some((b) => b.id === o.building && b.kind === "fuel"))) row(`Refuel ${esc(t.name)}`, `${t.fuel.toFixed(0)} gallons left`, `data-act="todoFuel" data-unit="${t.id}"`, "hot");
+    const due = f.passing || f.weather.off ? null : rainIn(f.weather, f.year, f.hour, 20);
+    if (due && due.hours > 0) { const h = Math.floor((f.minutes / 60 + due.hours) % 24); row(`${due.storm ? "Storm" : due.snow ? "Snow" : "Rain"} coming`, `Around ${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`, 'data-act="sky"', due.storm ? "hot" : ""); }
     // Ripe corn comes first.
     for (const s of [...f.soils].sort((a, b) => Number(f.jobFor(b) === "harvest") - Number(f.jobFor(a) === "harvest"))) {
       const op = f.jobFor(s), a = s.field.acres, name = s.field.name.toLowerCase(), c = s.corn(f.day);
@@ -495,7 +546,7 @@ export class Hud {
       const needs = [p.gallons >= 1 ? `${p.gallons.toFixed(0)} gallons of fuel` : "", p.cost >= 1 ? `${money(p.cost)} to spend` : ""].filter(Boolean);
       p.legs.forEach((l, i) => {
         const o = l.order;
-        if (i) { out.push(`<li title="${describe(f, o)}, ${span(l.seconds)}"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><button data-forget="${i - 1}" data-unit="${t.id}" title="Take it off the list" aria-label="Take it off the list">×</button></li>`); return; }
+        if (i) { out.push(`<li title="${describe(f, o)}, ${span(l.seconds)}${l.wet > 900 ? `, ${span(l.wet)} of it waiting for dry ground` : ""}"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><button data-forget="${i - 1}" data-unit="${t.id}" title="Take it off the list" aria-label="Take it off the list">×</button></li>`); return; }
         const soil = isFieldwork(o) ? f.soil(o.field) : null, tool = soil ? OPS[(o as { kind: "plow" }).kind].tool : null, notes: string[] = [];
         if (t.waiting) notes.push(t.waiting);
         else if (t.work) notes.push(t.work.label);
@@ -504,6 +555,7 @@ export class Hud {
         else if (soil && !t.field) notes.push(t.tool?.kind === tool ? "On the way" : `Getting a ${TOOLS[tool!].name}`);
         if (soil && l.acres >= 0.05) notes.push(`${l.acres.toFixed(1)} acres left${f.tractors.some((q) => q !== t && q.order?.kind === o.kind && "field" in q.order && q.order.field === soil.field.id) ? " for its share" : ""}`);
         if (l.bushels >= 1) notes.push(`about ${num(l.bushels)} bushels`);
+        if (l.wet > 900 && !t.rained) notes.push(`${span(l.wet)} waiting for dry ground`);
         if (l.stops) notes.push(`${l.stops} fuel stop${l.stops > 1 ? "s" : ""}`);
         if (p.legs.length === 1) notes.push(...needs);
         const done = soil ? soil.progress((o as { kind: "plow" }).kind) : t.work ? t.work.done : t.path ? t.along / t.path[t.path.length - 1]!.s : 0;
