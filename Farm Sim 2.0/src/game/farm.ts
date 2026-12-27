@@ -13,7 +13,7 @@ import { FIELDS, LANDINGS, LINE_UP, REACH, depthIn, depthInRoad, fieldAt, wooded
 import type { Pt } from "./land";
 import { CUT, Marks, STRIDE } from "./marks";
 import { Roads } from "./route";
-import { BEFORE, PLANTED, SoilGrid } from "./soil";
+import { BEFORE, PLANTED, PLOWED, SoilGrid } from "./soil";
 import { Tool, Tractor, ahead } from "./tractor";
 import type { Order, Unit } from "./tractor";
 
@@ -158,8 +158,8 @@ export class Farm {
   }
 
   route(t: Tractor, to: Pt & { h?: number }): PathPoint[] {
-    const planted = this.soils.filter((s) => s.share(PLANTED) > 0);
-    this.roads.planted = planted.length ? (x, z) => planted.some((s) => s.at(x, z) === PLANTED) : null;
+    const kept = this.soils.flatMap((s) => { const mine = t.order !== null && "field" in t.order && t.order.field === s.field.id; return s.share(PLANTED) > 0 ? [{ s, state: PLANTED }] : s.share(PLOWED) > 0.98 && !(mine && t.field === s) && !(mine && t.order!.kind === "plant") ? [{ s, state: PLOWED }] : []; });
+    this.roads.planted = kept.length ? (x, z) => kept.some(({ s, state }) => s.at(x, z) === state) : null;
     this.roads.working = ({ id }) => this.combineOn(id, true) !== null || (t.order?.kind === "haul" && t.order.field === id);
     return this.roads.plan(t.pose, to, this.others(t), t.radius, t.combine);
   }
