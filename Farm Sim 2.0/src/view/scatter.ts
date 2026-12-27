@@ -12,6 +12,10 @@ import { soften } from "./treeshade";
 /** Shared: the middle of the patch and how far out the view is, and the clock for things that move in the wind. */
 export const scatterAt = { value: new THREE.Vector3() };
 export const wind = { value: 0 };
+/** Everything that thins out with distance, and how far up the camera can be before all of it is gone. */
+const thinning: { mesh: THREE.Mesh; gone: number }[] = [];
+/** Skip what's too small to see from here. The camera sits just under `zoom` above the ground. */
+export function thin(zoom: number): void { for (const t of thinning) t.mesh.visible = zoom * 0.95 - 8 < t.gone; }
 
 export interface Bit { x: number; z: number; turn: number; size: number; tall: number; leanX: number; leanZ: number; tone: number }
 
@@ -73,6 +77,7 @@ export function scatter(o: Options): THREE.Mesh {
   const mesh = new THREE.Mesh(g, m);
   if (o.fine) { m.depthWrite = false; mesh.renderOrder = 1; }
   mesh.frustumCulled = false;
+  if (o.fade === undefined) thinning.push({ mesh, gone: o.across * 0.72 });
   mesh.receiveShadow = !o.shadow;
   if (o.shadow) {
     const d = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });

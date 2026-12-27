@@ -48,6 +48,9 @@ export class TreeShade {
       });
       const copy = mesh.clone();
       copy.material = m;
+      // Its own list of leaves, so the shade stays whole when the view draws fewer.
+      copy.geometry = new THREE.BufferGeometry().setIndex(mesh.geometry.index);
+      for (const [name, a] of Object.entries(mesh.geometry.attributes)) copy.geometry.setAttribute(name, a);
       copy.frustumCulled = false;
       this.scene.add(copy);
     }

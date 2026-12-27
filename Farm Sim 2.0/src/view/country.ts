@@ -22,9 +22,10 @@ export const PHOTO = { x0: corner.x, z0: corner.z, size: ACROSS * 256 * PIXEL };
 /** The photo as ground color, shifted from summer toward late fall by the season, with close-up detail added. */
 export const COUNTRY = /* glsl */ `
 uniform sampler2D tPhoto; uniform vec4 uPhotoRect; uniform float uPhotoOn, uGreen;
-float seen(float freq, vec2 w){ return 1.0 - smoothstep(0.2, 0.7, freq * length(fwidth(w))); }
+// Noise that settles to its average, and costs nothing, once it's too fine to see. px = meters under each pixel.
+float fine(vec2 p, float freq, float px){ float k = 1.0 - smoothstep(0.2, 0.7, freq * px); return k <= 0.0 ? 0.5 : mix(0.5, vnoise(p), k); }
 vec3 country(vec2 w){
-  vec2 q = w + (vec2(vnoise(w * 0.9), vnoise(w * 0.9 + 40.0)) - 0.5) * 0.9;
+  float px = length(fwidth(w)); vec2 q = w + (vec2(fine(w * 0.9, 0.9, px), fine(w * 0.9 + 40.0, 0.9, px)) - 0.5) * 0.9;
   vec2 at_ = (q - uPhotoRect.xy) / uPhotoRect.zw; vec3 p = texture2D(tPhoto, at_).rgb;
   // Bring out the small shapes and flatten the big stains.
   vec3 around = textureLod(tPhoto, at_, 4.0).rgb, region = textureLod(tPhoto, at_, 7.0).rgb;
@@ -33,14 +34,14 @@ vec3 country(vec2 w){
   float woods = green * (1.0 - smoothstep(0.03, 0.075, lum));
   vec3 fall = lum * vec3(1.25, 1.0, 0.62) + vec3(0.03, 0.023, 0.012);
   p = mix(p, mix(fall, lum * vec3(1.35, 1.15, 0.85) + 0.018, woods), green * 0.88 * (1.0 - uGreen));
-  vec3 plain = mix(vec3(0.11, 0.09, 0.045), vec3(0.17, 0.135, 0.075), fbm(w * 0.05)) * mix(vec3(1.0), vec3(0.62, 0.95, 0.6), uGreen);
+  vec3 plain = uPhotoOn >= 1.0 ? vec3(0.0) : mix(vec3(0.11, 0.09, 0.045), vec3(0.17, 0.135, 0.075), fbm(w * 0.05)) * mix(vec3(1.0), vec3(0.62, 0.95, 0.6), uGreen);
   p = mix(p, mix(lum * vec3(1.3, 1.1, 0.8) + vec3(0.024, 0.018, 0.012), lum * vec3(1.0, 1.25, 0.5) + vec3(0.026, 0.036, 0.010), uGreen), 1.0 - smoothstep(0.02, 0.07, lum)); // no blue shadows
   p.b = min(p.b, p.r * 0.72); p.g = min(p.g, p.r * (1.02 + 0.5 * uGreen));
   p *= mix(vec3(0.62, 0.575, 0.49), vec3(0.66, 0.68, 0.46), uGreen); p /= 1.0 + max(0.0, dot(p, vec3(0.33)) - 0.08) * 4.0;
   // Tree shadows and wet spots in the photo read as holes from here, so lift them toward the land around.
   float bright = dot(p, vec3(0.33)); p *= max(1.0, mix(1.0, 0.075 / max(bright, 0.004), 0.8));
   p = mix(plain, p, uPhotoOn);
-  float d = mix(0.5, vnoise(w * 1.3), seen(1.3, w)) * 0.35 + mix(0.5, vnoise(w * 5.0), seen(5.0, w)) * 0.35 + mix(0.5, vnoise(w * 19.0), seen(19.0, w)) * 0.3;
+  float d = fine(w * 1.3, 1.3, px) * 0.35 + fine(w * 5.0, 5.0, px) * 0.35 + fine(w * 19.0, 19.0, px) * 0.3;
   return p * (0.64 + 0.72 * d);
 }`;
 
@@ -64,6 +65,9 @@ export class Country {
   /** The wide photo, once it's here, for the map in the corner. */
   photo: HTMLCanvasElement | null = null;
 
+  private readonly crowns: THREE.BufferGeometry[] = [];
+  private readonly bulk = { value: 1 };
+
   constructor() {
     const rnd = seeded(5), spots: [number, number][] = [], APART = 9;
     for (let z = LAND.z0; z < LAND.z0 + LAND.size; z += APART) for (let x = LAND.x0; x < LAND.x0 + LAND.size; x += APART) {
@@ -72,6 +76,13 @@ export class Country {
     }
     this.woods = this.plant(spots, this.group);
     this.group.add(this.beyond);
+  }
+
+  /** From high up a leaf is smaller than a pixel: draw fewer, each bigger to match, so the woods look just as full. */
+  thin(zoom: number): void {
+    const kept = THREE.MathUtils.clamp(200 / zoom, 0.2, 1);
+    this.bulk.value = 1 / Math.sqrt(kept);
+    for (const g of this.crowns) g.setDrawRange(0, Math.floor((g.index!.count / 6) * kept) * 6);
   }
 
   /** Fetch the photos and plant the woods. Rejects if there's no connection. */
@@ -118,7 +129,9 @@ export class Country {
     const parts = Array.from({ length: KINDS }, (_, v) => {
       const k = new Kit(30 + v), r = seeded(60 + v), grove = new Grove(k, r);
       grove.tree(0, 0, TALL, ["#927c52", "#a07f4c", "#7f6c48"], v % 2 ? "maple" : "oak", true);
-      return [grove.build(), k.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }))];
+      const crown = grove.build(this.bulk);
+      this.crowns.push(crown.geometry);
+      return [crown, k.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }))];
     });
     const blocks = new Map<string, [number, number][]>();
     spots.forEach((s, i) => { const key = `${i % KINDS},${Math.floor(s[0] / BLOCK)},${Math.floor(s[1] / BLOCK)}`; const b = blocks.get(key); if (b) b.push(s); else blocks.set(key, [s]); });

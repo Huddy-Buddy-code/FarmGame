@@ -7,7 +7,7 @@ import { GRASS } from "./grass";
 import type { Ground } from "./ground";
 import { shade } from "./looks";
 import { Grove } from "./trees";
-import { scatter, scatterAt, wind } from "./scatter";
+import { scatter, scatterAt, thin, wind } from "./scatter";
 import type { Bit } from "./scatter";
 import { looseClods } from "./soilart";
 import { YARD_GL, roughGrass, weedLine, weedMesh, weedRing, yarded } from "./yard";
@@ -275,7 +275,7 @@ export class Scenery {
   /** (x, z) is where the camera is looking. */
   update(dt: number, time: number, night: number, x: number, z: number, zoom: number): void {
     wind.value = time;
-    scatterAt.value.set(x, z, zoom);
+    scatterAt.value.set(x, z, zoom); thin(zoom);
     this.rotor.rotation.x += dt * (1.6 + Math.sin(time * 0.3) * 0.8);
     this.shopLight.intensity = 14 + night * 90;
     this.yardLight.intensity = night * 420;

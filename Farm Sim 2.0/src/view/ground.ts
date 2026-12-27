@@ -131,26 +131,33 @@ export class Ground {
         varying vec2 vW, vTip; uniform sampler2D tPlan, tRoad, tSoil; uniform float uWet, uFallen; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP} ${YARD_GL}
         const vec2 Y0 = vec2(${YARD.x0.toFixed(1)}, ${YARD.z0.toFixed(1)}), YS = vec2(${(YARD.x1 - YARD.x0).toFixed(1)}, ${(YARD.z1 - YARD.z0).toFixed(1)});
         vec2 slope; float gloss;
+        // Meters of ground under each pixel. Whatever is finer than that can't be seen, so it isn't worked out, and doesn't shimmer as the view slides.
+        float spread;
+        float speck(vec2 p, float freq){ float k = smoothstep(0.35, 0.9, freq * spread); return k >= 1.0 ? 0.5 : mix(vnoise(p), 0.5, k); }
+        float cloudy(vec2 p, float freq){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * speck(p, freq); p = p * 2.03 + 17.1; freq *= 2.03; a *= 0.5; } return s; }
         float bump(float x, float at, float w){ x = (x - at) / w; return exp(-x * x); }
         // Loose stones: x is how much stone is here, y its shade. Fades out from afar.
-        vec2 stones(vec2 p, float cover){ vec2 c = floor(p), f = fract(p); vec2 best = vec2(0.0, 0.5);
+        vec2 stones(float freq, float shift, float cover){ float shown_ = 1.0 - smoothstep(0.25, 0.7, freq * spread); if (shown_ <= 0.0 || cover <= 0.0) return vec2(0.0, 0.5);
+          vec2 p = vW * freq + shift, c = floor(p), f = fract(p); vec2 best = vec2(0.0, 0.5);
           for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 g = vec2(float(i), float(j)); float h = hash21(c + g);
             if (h > cover) continue;
             vec2 o = vec2(hash21(c + g + 7.7), hash21(c + g + 3.1)) * 0.8 + 0.1; vec2 q = g + o - f; float a = h * 40.0; q = mat2(cos(a), -sin(a), sin(a), cos(a)) * q; q.x *= 1.5;
             float m = 1.0 - smoothstep(0.24, 0.32, length(q) / (0.5 + 1.0 * hash21(c + g + 1.9))); if (m > best.x) best = vec2(m, hash21(c + g + 5.3)); }
-          return vec2(best.x * (1.0 - smoothstep(0.25, 0.7, length(fwidth(p)))), best.y); }
+          return vec2(best.x * shown_, best.y); }
         // Bump detail fades as it gets too small to see, instead of shimmering.
-        vec2 grit(float freq, float amp){ float e = 0.35 / freq; float k = 1.0 - smoothstep(0.12, 0.45, freq * length(fwidth(vW)));
+        vec2 grit(float freq, float amp){ float e = 0.35 / freq; float k = 1.0 - smoothstep(0.12, 0.45, freq * spread); if (k <= 0.0) return vec2(0.0);
           float a = vnoise(vW * freq);
           return k * amp * vec2(vnoise((vW + vec2(e, 0.0)) * freq) - a, vnoise((vW + vec2(0.0, e)) * freq) - a) / e; }`)
         .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
-        vec4 land = landAt(vW); float inside = land.r;
+        spread = length(fwidth(vW)); vec4 land = landAt(vW); float inside = land.r;
         if (inside > 0.72) discard; // the field itself is drawn by soilart.ts
         vec2 inYard = min(vW - Y0, Y0 + YS - vW); float rim = min(inYard.x, inYard.y);
         vec4 plan = texture2D(tPlan, (vW - Y0) / YS) * step(0.0, rim);
         aim(vW); float trk = min(1.0, traceGrad(vW, dFdx(vW), dFdy(vW)).b);
-        float n1 = fbm(vW * 0.07), n2 = fbm(vW * 0.45 + 9.0), n3 = vnoise(vW * 3.2), n4 = vnoise(vW * 9.0);
+        float n1 = cloudy(vW * 0.07, 0.07), n2 = cloudy(vW * 0.45 + 9.0, 0.45), n3 = speck(vW * 3.2, 3.2), n4 = speck(vW * 9.0, 9.0);
         gloss = 0.0;
+        // Which kinds of ground there are to work out here at all.
+        float home = smoothstep(0.5, 11.0, rim + (n2 - 0.5) * 9.0), pad = smoothstep(-0.9, 0.7, land.a + (n2 - 0.5) * 1.6 + (n3 - 0.5) * 0.5);
         // The same broken earth the fields are made of, wherever the ground is bare.
         vec4 so1 = texture2D(tSoil, vW / 3.2), so2 = texture2D(tSoil, mat2(0.8, -0.6, 0.6, 0.8) * vW / 2.1 + 0.37); float crumb = 0.62 * so1.r + 0.38 * so2.r, grain = mix(so1.a, so2.a, 0.5);
 
@@ -159,22 +166,23 @@ export class Ground {
         // How the yard has been used. Wheels sweep the lanes smooth; stones end up along the edges.
         vec3 wear = wearAt(vW), grown = growthAt(vW); float packed = smoothstep(0.1, 0.75, wear.b + (n2 - 0.5) * 0.5 + (n3 - 0.5) * 0.2), rimmed = smoothstep(0.95, 0.5, plan.r) * (1.0 - packed);
         // Between the lanes, where nothing drives, grass keeps a toehold.
-        float idle = (1.0 - smoothstep(0.02, 0.3, wear.b)) * (1.0 - smoothstep(0.05, 0.3, wear.r)) * smoothstep(0.42, 0.62, fbm(vW * 0.16 + 21.0)); plan.r *= 1.0 - 0.52 * idle;
-        vec2 st = stones(vW * 7.0, (0.28 + 0.3 * n2) * (1.0 - 0.75 * packed) + 0.4 * rimmed), st2 = stones(vW * 15.0 + 4.0, 0.5 * (1.0 - 0.6 * packed) + 0.2 * rimmed);
+        float idle = plan.r <= 0.0 ? 0.0 : (1.0 - smoothstep(0.02, 0.3, wear.b)) * (1.0 - smoothstep(0.05, 0.3, wear.r)) * smoothstep(0.42, 0.62, cloudy(vW * 0.16 + 21.0, 0.16)); plan.r *= 1.0 - 0.52 * idle;
+        bool worked = max(home, pad) > 0.0 || inside > -2.9; vec2 st = vec2(0.0), st2 = st; if (worked) { st = stones(7.0, 0.0, (0.28 + 0.3 * n2) * (1.0 - 0.75 * packed) + 0.4 * rimmed); st2 = stones(15.0, 4.0, 0.5 * (1.0 - 0.6 * packed) + 0.2 * rimmed); }
 
         // Gravel: wheels pack pale tracks and throw the loose stone to the middle and the sides. A farm lane keeps grass down its middle.
         vec4 lay = textureLod(tRoad, (vW - vec2(${LAND.x0.toFixed(2)}, ${LAND.z0.toFixed(2)})) / ${LAND.size.toFixed(2)}, 0.0);
         float road = smoothstep(-0.25, 0.25, land.g + (n3 - 0.5) * 0.5 + (n2 - 0.5) * 1.1), wide = step(3.0, lay.g), lane = 1.0 - step(2.2, lay.g);
+        vec3 gravel = vec3(0.0); float mane = 0.0, windrow = 0.0;
+        if (land.g > -1.2) {
         float across_ = abs(lay.r + (vnoise(vW * 0.05) - 0.5) * 0.5), track = max(bump(across_, mix(0.88, 1.72, wide), 0.62), wide * bump(across_, 0.0, 0.66));
         track = mix(mix(track, 0.6, 0.5 * (1.0 - lane) * vnoise(vW * 0.09 + 5.0)), 0.6, lay.b) * (0.78 + 0.44 * vnoise(vW * 0.21 + 2.0));
-        float loose = (1.0 - track) * smoothstep(-0.2, 0.6, land.g), windrow = bump(land.g, 0.55, 0.32) * (1.0 - lay.b) * vnoise(vW * 0.3 + 8.0);
-        vec2 st3 = stones(vW * 9.0, 0.25 + 0.6 * loose);
-        vec3 gravel = mix(${lin("#978b74")}, ${lin("#b6ab94")}, clamp(track, 0.0, 1.0)) * (0.8 + 0.28 * n1 + 0.14 * vnoise(vW * 14.0)) * (0.72 + 0.36 * crumb + 0.32 * grain);
+        float loose = (1.0 - track) * smoothstep(-0.2, 0.6, land.g);
+        windrow = bump(land.g, 0.55, 0.32) * (1.0 - lay.b) * vnoise(vW * 0.3 + 8.0);
+        vec2 st3 = stones(9.0, 0.0, 0.25 + 0.6 * loose);
+        gravel = mix(${lin("#978b74")}, ${lin("#b6ab94")}, clamp(track, 0.0, 1.0)) * (0.8 + 0.28 * n1 + 0.14 * speck(vW * 14.0, 14.0)) * (0.72 + 0.36 * crumb + 0.32 * grain);
         gravel = mix(gravel, mix(${lin("#7d776b")}, ${lin("#cbc4b4")}, st3.y), st3.x * (0.25 + 0.45 * loose)); gravel *= (1.0 + 0.1 * windrow) * (1.0 - 0.1 * trk);
-        float mane = lane * (1.0 - lay.b) * (1.0 - smoothstep(0.22, 0.5, across_ + (n3 - 0.5) * 0.3)); road *= 1.0 - 0.8 * mane;
+        mane = lane * (1.0 - lay.b) * (1.0 - smoothstep(0.22, 0.5, across_ + (n3 - 0.5) * 0.3)); road *= 1.0 - 0.8 * mane; }
 
-        // Gravel worn in around the buildings you put up.
-        float pad = smoothstep(-0.9, 0.7, land.a + (n2 - 0.5) * 1.6 + (n3 - 0.5) * 0.5);
         slope *= 1.0 - road * 0.6;
         // The road stands a little proud, with a ditch down each side.
         float ditch = bump(land.g, -3.3, 1.25) * (1.0 - lane) * (1.0 - lay.b);
@@ -185,63 +193,67 @@ export class Ground {
         if (plan.b > 0.02) { vec2 r_ = vec2(0.25, 0.0) / YS; slope += 0.16 * vec2(texture2D(tPlan, (vW - Y0) / YS - r_).b - texture2D(tPlan, (vW - Y0) / YS + r_).b, texture2D(tPlan, (vW - Y0 - vec2(0.0, 0.25)) / YS).b - texture2D(tPlan, (vW - Y0 + vec2(0.0, 0.25)) / YS).b); }
 
         // A scuffed lip of bare dirt where grass meets the field.
-        float lip = smoothstep(-0.8, -0.1, inside + (n2 - 0.5) * 1.6 + (n3 - 0.5) * 0.7 + (n4 - 0.5) * 0.5 + (crumb - 0.35) * 0.9);
+        float lip = inside < -2.9 ? 0.0 : smoothstep(-0.8, -0.1, inside + (n2 - 0.5) * 1.6 + (n3 - 0.5) * 0.7 + (n4 - 0.5) * 0.5 + (crumb - 0.35) * 0.9);
         // Grass, dead or green by the season, with earth showing where it's thin or driven on.
         vec2 lea = meadow(vW); vec3 blade = grassAt(vW), usual = grassMean(); float mown = smoothstep(0.35, 0.65, grown.b + (n2 - 0.5) * 0.2); blade = mix(blade, usual, 0.4 * mown);
         vec3 plain_ = grassColor(usual.r, usual.g, lea), dead = grassColor(blade.r, blade.g, lea);
         dead = mix(dead, ${lin("#5d4c36")} * (0.8 + 0.4 * n4), clamp(0.3 * smoothstep(0.55, 0.78, n2) * (1.0 - blade.r) + trk * 0.6, 0.0, 1.0));
         // Not one lawn: mower stripes by the house, darker clover, thin sandy spots, and flowers while it's green.
         dead *= mix(vec3(1.0), vec3(0.94, 1.05, 0.9) * (0.97 + 0.11 * smoothstep(-0.25, 0.25, sin((vW.y + vW.x * 0.08) * 2.85))), mown);
-        float clover = smoothstep(0.56, 0.66, fbm(vW * 0.19 + 90.0) + (n3 - 0.5) * 0.12), poor = smoothstep(0.6, 0.72, fbm(vW * 0.12 + 140.0) + (n3 - 0.5) * 0.1) * (1.0 - mown);
+        float clover = smoothstep(0.56, 0.66, cloudy(vW * 0.19 + 90.0, 0.19) + (n3 - 0.5) * 0.12), poor = smoothstep(0.6, 0.72, cloudy(vW * 0.12 + 140.0, 0.12) + (n3 - 0.5) * 0.1) * (1.0 - mown);
         dead = mix(dead, dead * vec3(0.68, 0.86, 0.82), clover * 0.75 * uGreen); dead = mix(dead, mix(dead, ${lin("#7d7448")} * (0.7 + 0.5 * n4), 0.3), poor);
-        vec2 fl = stones(vW * 9.0 + 1.0, 0.05 * smoothstep(0.52, 0.75, vnoise(vW * 0.16 + 12.0))), wh = stones(vW * 14.0 + 5.0, 0.12 * clover);
-        float bloom = smoothstep(0.55, 0.9, uGreen) * (1.0 - 0.5 * mown); dead = mix(dead, mix(${lin("#e0b52e")}, ${lin("#ece6d2")}, step(0.85, fl.y)), fl.x * bloom * 0.7); dead = mix(dead, ${lin("#c9c9b8")}, wh.x * bloom * 0.45);
+        if (uGreen > 0.5 && spread < 0.08) {
+        vec2 fl = stones(9.0, 1.0, 0.05 * smoothstep(0.52, 0.75, vnoise(vW * 0.16 + 12.0))), wh = stones(14.0, 5.0, 0.12 * clover);
+        float bloom = smoothstep(0.55, 0.9, uGreen) * (1.0 - 0.5 * mown); dead = mix(dead, mix(${lin("#e0b52e")}, ${lin("#ece6d2")}, step(0.85, fl.y)), fl.x * bloom * 0.7); dead = mix(dead, ${lin("#c9c9b8")}, wh.x * bloom * 0.45); }
         // Yard: packed, rutted, stony.
-        vec3 yd = mix(${lin("#8d7a60")}, ${lin("#6b5a45")}, n2) * (0.72 + 0.3 * n3 + 0.2 * n4);
+        vec3 yd = vec3(0.0);
+        if (worked) {
+        yd = mix(${lin("#8d7a60")}, ${lin("#6b5a45")}, n2) * (0.72 + 0.3 * n3 + 0.2 * n4);
         yd = mix(yd, mix(${lin("#6a6154")}, ${lin("#a89c88")}, st.y), st.x * 0.7); yd = mix(yd, mix(${lin("#5c5345")}, ${lin("#9a8d78")}, st2.y), st2.x * 0.6);
         yd *= mix(0.68 + 0.5 * crumb + 0.3 * grain, 0.8 + 0.25 * crumb + 0.22 * grain, packed);
-        float mottled = fbm(vW * 0.23 + 50.0); yd *= mix(0.78 + 0.34 * mottled, 1.0, packed);
+        float mottled = cloudy(vW * 0.23 + 50.0, 0.23); yd *= mix(0.78 + 0.34 * mottled, 1.0, packed);
         yd = mix(yd, ${lin("#a3927a")} * (0.78 + 0.16 * n3 + 0.16 * n4), packed * 0.55);
         // Low spots that never quite dry out.
-        float seep = smoothstep(0.52, 0.66, fbm(vW * 0.13 + 61.0) + 0.05 * n3) * (1.0 - 0.75 * packed) * (1.0 - smoothstep(0.1, 0.5, wear.r)); yd = mix(yd, ${lin("#4f4030")} * (0.8 + 0.35 * n4), seep * 0.62);
+        float seep = smoothstep(0.52, 0.66, cloudy(vW * 0.13 + 61.0, 0.13) + 0.05 * n3) * (1.0 - 0.75 * packed) * (1.0 - smoothstep(0.1, 0.5, wear.r)); yd = mix(yd, ${lin("#4f4030")} * (0.8 + 0.35 * n4), seep * 0.62);
         // Crushed stone at the doors, thinning out where it's been tracked away.
-        float crushed = smoothstep(0.32, 0.72, wear.r + (n2 - 0.5) * 0.95 + (n3 - 0.5) * 0.4); vec2 st4 = stones(vW * 10.0 + 2.0, 0.85), st5 = stones(vW * 19.0, 0.8);
+        float crushed = smoothstep(0.32, 0.72, wear.r + (n2 - 0.5) * 0.95 + (n3 - 0.5) * 0.4); vec2 st4 = stones(10.0, 2.0, 0.85), st5 = stones(19.0, 0.0, 0.8);
         vec3 stone = ${lin("#938a7a")} * (0.72 + 0.2 * n1 + 0.22 * n4); stone = mix(stone, mix(${lin("#77705f")}, ${lin("#c2bbaa")}, st5.y), st5.x * 0.6); stone = mix(stone, mix(${lin("#6f6a5e")}, ${lin("#cfc8b8")}, st4.y), st4.x * 0.7);
         yd = mix(yd, stone, crushed * 0.86);
         float oil = smoothstep(0.12, 0.6, wear.g + (n3 - 0.5) * 0.25 + (n4 - 0.5) * 0.15); yd *= mix(vec3(1.0), vec3(0.4, 0.385, 0.4), oil * 0.85); gloss = max(gloss, oil * 0.34);
-        yd = mix(yd, ${lin("#4a3b2b")} * (0.8 + 0.4 * n4), uWet * (0.55 + 0.35 * n2)); yd *= 1.0 - trk * 0.32;
+        yd = mix(yd, ${lin("#4a3b2b")} * (0.8 + 0.4 * n4), uWet * (0.55 + 0.35 * n2)); yd *= 1.0 - trk * 0.32; }
         // Grass gives way bit by bit: thin and trampled first, then tufts, then bare ground. Wheels keep their ruts clean.
         float ragged = (n2 - 0.5) * 0.4 + (n3 - 0.5) * 0.4 + (n4 - 0.5) * 0.3, worn = smoothstep(0.12, 0.5, plan.r + (n2 - 0.5) * 0.35), bare = max(smoothstep(0.4, 0.62, plan.r + ragged), smoothstep(0.35, 0.65, plan.b + ragged * 0.6));
         bare = max(bare, smoothstep(0.35, 0.6, wear.r + (n2 - 0.5) * 0.5 + ragged * 0.8));
         // Under parked machines and trees: thin, yellowed, and down to dirt in places.
         float tired = max(grown.r, grown.g * 0.75), litter = smoothstep(0.12, 0.62, grown.g + (n2 - 0.5) * 0.55 + (n3 - 0.5) * 0.3); worn = max(worn, smoothstep(0.1, 0.6, tired + (n2 - 0.5) * 0.4)); bare = max(bare, smoothstep(0.62, 0.95, tired + ragged * 1.1) * 0.8);
         yd *= 1.0 - 0.16 * plan.b;
-        vec3 col = mix(mix(dead, mix(${lin("#7b6b4a")}, ${lin("#938058")}, n4) * (0.75 + 0.4 * n3), worn * 0.55), yd, bare);
+        vec3 col = vec3(0.0); float pool = 0.0;
+        if (worked) {
+        col = mix(mix(dead, mix(${lin("#7b6b4a")}, ${lin("#938058")}, n4) * (0.75 + 0.4 * n3), worn * 0.55), yd, bare);
         // Shaded ground under a tree: dark earth, twigs, and whatever leaves have come down.
-        vec2 lv = stones(vW * 11.0 + 7.0, 0.25 + 0.6 * uFallen); vec3 shady = mix(${lin("#40352a")}, ${lin("#6b5a42")}, 0.55 * n3 + 0.45 * n4) * 0.92;
+        vec2 lv = stones(11.0, 7.0, 0.25 + 0.6 * uFallen); vec3 shady = mix(${lin("#40352a")}, ${lin("#6b5a42")}, 0.55 * n3 + 0.45 * n4) * 0.92;
         shady = mix(shady, mix(${lin("#6e4a26")}, ${lin("#b98a45")}, lv.y), lv.x * (0.35 + 0.55 * uFallen)); col = mix(col, mix(col, shady, 0.88), litter);
         col = mix(col, yd, pad);
         vec3 crust = mix(${lin("#4a3d2c")}, ${lin("#75664b")}, clamp(so1.g * 0.5 + crumb * 0.7 + (n2 - 0.5) * 0.6, 0.0, 1.0)) * (0.7 + 0.5 * grain);
         crust = mix(crust, mix(${lin("#645333")}, ${lin("#b8a272")}, so1.b), smoothstep(0.12, 0.3, so1.b) * 0.5);
         col = mix(col, crust * (1.0 - 0.45 * uWet), lip * 0.95);
         // Standing water in the low spots and wheel ruts.
-        float low = fbm(vW * 0.17 + 31.0) * 0.93 + 0.045 * n3 + trk * 0.1;
-        float pool = uWet * smoothstep(0.575, 0.592, low) * max(smoothstep(0.55, 0.9, plan.r), plan.b) * (1.0 - pad) * (1.0 - lip);
+        float low = cloudy(vW * 0.17 + 31.0, 0.17) * 0.93 + 0.045 * n3 + trk * 0.1;
+        pool = uWet * smoothstep(0.575, 0.592, low) * max(smoothstep(0.55, 0.9, plan.r), plan.b) * (1.0 - pad) * (1.0 - lip);
         float damp = uWet * smoothstep(0.42, 0.575, low) * plan.r;
-        col = mix(col * (1.0 - 0.5 * damp), mix(${lin("#2a231b")}, ${lin("#7d8486")}, 0.35 + 0.45 * n2), pool);
+        col = mix(col * (1.0 - 0.5 * damp), mix(${lin("#2a231b")}, ${lin("#7d8486")}, 0.35 + 0.45 * n2), pool); }
         slope += grit(5.0, 0.05) + grit(13.0, 0.025);
-        { float near_ = 1.0 - smoothstep(0.012, 0.05, length(fwidth(vW))); slope += near_ * max(max(bare, pad) * (0.8 - 0.55 * packed), lip) * 0.05 * vec2(texture2D(tSoil, (vW + vec2(0.02, 0.0)) / 3.2).r - so1.r, texture2D(tSoil, (vW + vec2(0.0, 0.02)) / 3.2).r - so1.r) / 0.02; }
+        { float near_ = 1.0 - smoothstep(0.012, 0.05, spread); slope += near_ * max(max(bare, pad) * (0.8 - 0.55 * packed), lip) * 0.05 * vec2(texture2D(tSoil, (vW + vec2(0.02, 0.0)) / 3.2).r - so1.r, texture2D(tSoil, (vW + vec2(0.0, 0.02)) / 3.2).r - so1.r) / 0.02; }
         slope *= 1.0 - pool;
         gloss = max(max(gloss, uWet * 0.32), pool * 0.93);
         // The yard runs out into the real land around it: the photo from a distance, grass and earth up close.
-        float home = smoothstep(0.5, 11.0, rim + (n2 - 0.5) * 9.0);
-        vec3 wild = country(vW); float wide_ = length(fwidth(vW)), near_ = 1.0 - smoothstep(0.05, 0.4, wide_);
+        vec3 wild = country(vW); float near_ = 1.0 - smoothstep(0.05, 0.4, spread);
         // The photo gives the lay of the land; the grass gives it its nap.
         // Its light and dark carry over; its color mostly comes from our own grass, so yard, roadside and pasture are one land.
         float lit = dot(wild, vec3(0.33)) / max(dot(plain_, vec3(0.33)), 0.01), from_ = lit - 1.05, shown = 1.05 + from_ / (1.0 + abs(from_) * (from_ > 0.0 ? 3.4 : 4.2)) * mix(0.7, 1.0, uGreen); wild *= shown / max(lit, 0.05);
         vec3 sward = plain_ * mix(1.0, shown, mix(0.75, 0.3, near_));
         // Tussocks and thin spots, to fill in between a blade of grass and a pixel of photo.
-        float tuss = vnoise(vW * vec2(0.55, 0.8)) * 0.5 + vnoise(vW * 1.7 + 3.0) * 0.3 + n3 * 0.2;
+        float tuss = vnoise(vW * vec2(0.55, 0.8)) * 0.5 + speck(vW * 1.7 + 3.0, 1.7) * 0.3 + n3 * 0.2;
         // Pasture grows in tussocks, some of it gone to seed, with greener dung spots.
         sward *= 0.8 + 0.4 * tuss; sward = mix(sward, sward * vec3(1.3, 1.14, 0.95), smoothstep(0.5, 0.7, vnoise(vW * vec2(0.21, 0.3) + 33.0)) * 0.5); sward *= mix(vec3(1.0), vec3(0.72, 0.84, 0.72), smoothstep(0.62, 0.74, vnoise(vW * 0.42 + 19.0)) * 0.55 * uGreen);
         wild = mix(wild, sward, mix(0.62, 0.92, near_)) * mix(vec3(1.0), dead / max(plain_, vec3(0.004)), 0.8);
@@ -261,6 +273,8 @@ export class Ground {
     };
     const top = new THREE.Mesh(this.top, m);
     m.defines = { ...m.defines, LAID: 1 }; top.frustumCulled = false;
+    // Last of the solid things, so no work goes into ground hidden under trees and roofs. The finest blades still come after.
+    top.renderOrder = this.field.renderOrder = 0.5;
     top.receiveShadow = true;
     this.group.add(top);
   }

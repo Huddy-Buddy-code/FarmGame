@@ -145,15 +145,21 @@ export class Grove {
     this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 
-  build(): THREE.Mesh {
+  /** `bulk` swells every leaf, for a tree drawn with only some of them. */
+  build(bulk = { value: 1 }): THREE.Mesh {
     const g = new THREE.BufferGeometry();
+    // In no order, so the first half of the leaves makes a whole tree, only thinner.
+    for (let i = this.idx.length / 6 - 1; i > 0; i--) {
+      const j = Math.floor(this.rnd() * (i + 1));
+      for (let k = 0; k < 6; k++) { const a = i * 6 + k, b = j * 6 + k, was = this.idx[a]!; this.idx[a] = this.idx[b]!; this.idx[b] = was; }
+    }
     g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nor, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3)); g.setAttribute("aCard", new THREE.Float32BufferAttribute(this.card, 4)); g.setAttribute("aAt", new THREE.Float32BufferAttribute(this.at, 2)); g.setIndex(this.idx);
     g.normalizeNormals();
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uWind: wind, uLeaves: shade.uLeaves, uLeafSize: shade.uLeafSize, uTurn: shade.uTurn, tSprig: { value: sprig() } });
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uWind, uLeaves, uLeafSize, uTurn; attribute vec4 aCard; attribute vec2 aAt; varying vec3 vSprig;").replace("#include <begin_vertex>", `#include <begin_vertex>
-        vec3 p = transformed; ${LEAF_CARD} transformed = p;
+      Object.assign(s.uniforms, { uBulk: bulk, uWind: wind, uLeaves: shade.uLeaves, uLeafSize: shade.uLeafSize, uTurn: shade.uTurn, tSprig: { value: sprig() } });
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uBulk, uWind, uLeaves, uLeafSize, uTurn; attribute vec4 aCard; attribute vec2 aAt; varying vec3 vSprig;").replace("#include <begin_vertex>", `#include <begin_vertex>
+        vec3 p = transformed; ${LEAF_CARD} transformed = mix(aCard.xyz, p, uBulk);
         vSprig = vec3(aAt * 0.5 + 0.5, falls < 0.0005 ? -1.0 : gone);
         // Green until they turn. Evergreens never do.
         vColor.rgb = mix(vColor.rgb, vec3(0.40, 0.56, 0.17) * (0.1 + 0.74 * dot(vColor.rgb, vec3(0.4))), (1.0 - uTurn) * step(0.0005, falls));

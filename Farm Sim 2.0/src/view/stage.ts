@@ -70,7 +70,9 @@ export class Stage {
   follow: Tractor | null = null;
 
   private readonly wantFocus = new THREE.Vector3(-30, 0, -10);
-  private readonly aimed = new THREE.Vector3();
+  private readonly aimed = new THREE.Vector3(-30, 0, -10);
+  /** Where the view is headed, with the unevenness of the mouse taken out. */
+  private readonly glide = new THREE.Vector3(-30, 0, -10);
   private wantZoom = 62;
   private readonly scenery: Scenery;
   private readonly clutter = new Clutter();
@@ -264,7 +266,7 @@ export class Stage {
     this.light();
     for (const t of this.tractors) t.update(dt, real, this.time, this.night);
     for (const p of this.tools) p.update(dt);
-    this.corn.update(farm, this.zoom);
+    this.corn.update(farm, this.zoom); this.country.thin(this.zoom);
     // Loose clods are costly, and only show on turned ground that isn't under tall corn.
     this.scenery.clods.visible = farm.soils.some((s) => (s.share(1) > 0 || (s.corn(farm.day)?.height ?? 9) < 1.2) && depthIn(s.field, this.focus) > -70);
     this.structures.update(farm, this.picked, real);
@@ -274,13 +276,14 @@ export class Stage {
     this.effects.update(farm, this.tractors, this.focus, this.zoom > 260 ? 0 : this.zoom * 1.6 + 20, dt, dt > 0 ? real : 0, this.time);
     this.overlay.update(farm, this.pickedTool ? [this.pickedTool] : this.picked, this.pickedField, this.homes, this.zoom, real);
 
-    const was = this.aimed.copy(this.wantFocus);
-    if (this.follow) { const p = this.follow.pose; this.wantFocus.set(p.x + Math.cos(p.h) * 1.5, 0, p.z + Math.sin(p.h) * 1.5); }
+    if (this.follow) { const p = this.follow.pose; this.wantFocus.set(p.x + Math.cos(p.h) * 1.5, 0, p.z + Math.sin(p.h) * 1.5); this.glide.copy(this.wantFocus); }
+    else this.glide.lerp(this.wantFocus, 1 - Math.exp(-real * 22));
+    // `aimed` is where the target was last frame.
     // Trail the target smoothly even when frames come unevenly: solved for a target that moved steadily since last frame.
     // The faster it goes, the tighter the camera holds it, so it's never left behind.
-    const moved = was.clone().sub(this.wantFocus).divideScalar(Math.max(real, 1e-4)), k = this.follow ? Math.max(5, moved.length() / (this.zoom * 0.2)) : 11, lag = moved.divideScalar(k);
-    if (lag.length() > 40) { lag.set(0, 0, 0); was.copy(this.wantFocus); }
-    this.focus.sub(was).sub(lag).multiplyScalar(Math.exp(-real * k)).add(this.wantFocus).add(lag);
+    const was = this.aimed, moved = was.clone().sub(this.glide).divideScalar(Math.max(real, 1e-4)), k = this.follow ? Math.max(5, moved.length() / (this.zoom * 0.2)) : 22, lag = moved.divideScalar(k);
+    this.focus.sub(was).sub(lag).multiplyScalar(Math.exp(-real * k)).add(this.glide).add(lag);
+    was.copy(this.glide);
     // Look a little past the focus: the far half of the view covers more ground.
     const x = this.focus.x + UP.x * this.zoom * 0.25, z = this.focus.z + UP.z * this.zoom * 0.25;
     this.ground.update(farm, x, z);

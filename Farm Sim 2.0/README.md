@@ -88,6 +88,13 @@ Lights stay in the scene at zero when off, since adding or removing one rebuilds
 - `src/ui/`: `controls.ts` turns clicks and keys into orders, `hud.ts` is the panels, `minimap.ts` the corner map.
 - `tests/*.sim.ts`: named that way so the old game's test run doesn't pick them up. Each field has its own file so they run at once.
 
+## Speed
+Moving the view must stay smooth at every zoom. The graphics card is the limit, not the rules or the panels.
+- Time it while **panning**, at zooms 60, 150, 420 and 900, with tall corn in every field, at 3440x1440. A still camera hides problems. Use the card's own timer (`EXT_disjoint_timer_query_webgl2`), and take turns with the version before.
+- Check what else is using the card first (`nvidia-smi pmon -c 1`): the game open in another browser is enough to ruin the numbers.
+- Never work out what can't be seen. In the ground's shader use `speck`, `cloudy` and `stones`, which cost nothing once finer than a pixel, and keep yard and road work inside their `if`s. `thin` in `scatter.ts` hides plants too small to see; `Country.thin` draws the woods with fewer, bigger leaves from high up.
+- The ground draws after everything solid, so nothing is spent on what trees and roofs hide.
+
 ## Commits
 - Each finished round of work gets one local commit on `master`, once the typecheck and all tests pass. The message says in plain words what changed for the player.
 - Commits stay on this computer. Pushing to GitHub happens only when Hudson asks.
