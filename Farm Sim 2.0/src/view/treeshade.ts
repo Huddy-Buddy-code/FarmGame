@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import { LAND } from "../game/land";
-import { shade } from "./looks";
+import { LEAF_CARD, shade } from "./looks";
 
 const X0 = LAND.x0, Z0 = LAND.z0, W = LAND.size, D = LAND.size;
 
@@ -38,7 +38,7 @@ export class TreeShade {
         blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
         vertexShader: /* glsl */ `uniform vec3 uSun; uniform float uLeaves, uLeafSize; ${isLeaf ? "attribute vec4 aCard;" : ""}
           void main(){ vec3 p = position;
-            ${isLeaf ? "float across = step(1.5, aCard.w), gone = step(uLeaves, aCard.w - across * 2.0); p = aCard.xyz + (p - aCard.xyz) * uLeafSize * mix(1.0, mix(1.7, 0.07, across), gone);" : ""}
+            ${isLeaf ? LEAF_CARD : ""}
             #ifdef USE_INSTANCING
             p = (instanceMatrix * vec4(p, 1.0)).xyz;
             #endif

@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { FIELDS, LAND, PIXEL, at, depthIn, depthInRoad, wooded } from "../game/land";
 import { Kit, seeded } from "./kit";
 import { shade } from "./looks";
-import { Grove, branches } from "./scenery";
+import { Grove, branches } from "./trees";
 
 const TILES = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile";
 const ZOOM = 16, ACROSS = 10;
@@ -25,7 +25,10 @@ uniform sampler2D tPhoto; uniform vec4 uPhotoRect; uniform float uPhotoOn, uGree
 float seen(float freq, vec2 w){ return 1.0 - smoothstep(0.2, 0.7, freq * length(fwidth(w))); }
 vec3 country(vec2 w){
   vec2 q = w + (vec2(vnoise(w * 0.9), vnoise(w * 0.9 + 40.0)) - 0.5) * 0.9;
-  vec3 p = texture2D(tPhoto, (q - uPhotoRect.xy) / uPhotoRect.zw).rgb;
+  vec2 at_ = (q - uPhotoRect.xy) / uPhotoRect.zw; vec3 p = texture2D(tPhoto, at_).rgb;
+  // Bring out the small shapes and flatten the big stains.
+  vec3 around = textureLod(tPhoto, at_, 4.0).rgb, region = textureLod(tPhoto, at_, 7.0).rgb;
+  p = max(mix(around, region, 0.45) + (p - around) * 1.35, 0.0);
   float lum = dot(p, vec3(0.3, 0.6, 0.1)), green = smoothstep(0.0, 0.035, p.g - max(p.r, p.b));
   float woods = green * (1.0 - smoothstep(0.03, 0.075, lum));
   vec3 fall = lum * vec3(1.25, 1.0, 0.62) + vec3(0.03, 0.023, 0.012);
@@ -37,8 +40,8 @@ vec3 country(vec2 w){
   // Tree shadows and wet spots in the photo read as holes from here, so lift them toward the land around.
   float bright = dot(p, vec3(0.33)); p *= max(1.0, mix(1.0, 0.075 / max(bright, 0.004), 0.8));
   p = mix(plain, p, uPhotoOn);
-  float d = mix(0.5, vnoise(w * 1.3), seen(1.3, w)) * 0.5 + mix(0.5, vnoise(w * 5.0), seen(5.0, w)) * 0.35 + mix(0.5, vnoise(w * 19.0), seen(19.0, w)) * 0.3;
-  return p * (0.48 + 0.9 * d);
+  float d = mix(0.5, vnoise(w * 1.3), seen(1.3, w)) * 0.35 + mix(0.5, vnoise(w * 5.0), seen(5.0, w)) * 0.35 + mix(0.5, vnoise(w * 19.0), seen(19.0, w)) * 0.3;
+  return p * (0.64 + 0.72 * d);
 }`;
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -113,7 +116,7 @@ export class Country {
   private plant(spots: [number, number][], into: THREE.Group): THREE.InstancedMesh[] {
     const made: THREE.InstancedMesh[] = [], KINDS = 3, BLOCK = 340;
     const parts = Array.from({ length: KINDS }, (_, v) => {
-      const k = new Kit(30 + v), r = seeded(60 + v), grove = new Grove(k, r, true);
+      const k = new Kit(30 + v), r = seeded(60 + v), grove = new Grove(k, r);
       branches(k, 0, 0, 1, r, 2, 4, 0.55);
       for (let b = 0; b < 6; b++) grove.blob((r() - 0.5) * 0.5, 0.55 + r() * 0.32, (r() - 0.5) * 0.5, 0.22, 0.9, ["#927c52", "#a07f4c", "#7f6c48"], 46, 0.04);
       return [grove.build(), k.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }))];

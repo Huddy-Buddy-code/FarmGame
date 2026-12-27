@@ -55,3 +55,8 @@ export const shade = {
   uWet: { value: 0 }, uLeaves: { value: 1 }, uLeafSize: { value: 1 },
   tPhoto: { value: new THREE.Texture() as THREE.Texture }, uPhotoRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uPhotoOn: { value: 0 },
 };
+
+/** GLSL that puts a leaf card's corner `p` in place. A fallen leaf is gone, though some leave a twig. The shade on the ground uses it too. */
+export const LEAF_CARD = /* glsl */ `float across = step(1.5, aCard.w), falls = aCard.w - across * 2.0, gone = step(uLeaves, falls) * step(0.0005, falls);
+  float twig = falls > 0.985 ? 1.0 : step(fract(falls * 91.7), 0.3);
+  p = aCard.xyz + (p - aCard.xyz) * (falls < 0.0005 ? 0.62 : uLeafSize) * mix(1.0, twig * mix(1.7, 0.07, across), gone);`;

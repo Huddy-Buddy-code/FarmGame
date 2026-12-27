@@ -20,11 +20,11 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 .speeds { display: flex; gap: 3px; } .speeds button { padding: 7px 9px; min-width: 34px; font-size: 14px; } .speeds button.on { background: var(--ink); color: #1b1c19; border-color: var(--ink); }
 .cash { font: 700 21px/1 var(--head); font-variant-numeric: tabular-nums; min-width: 62px; text-align: right; }
 
-.side { position: absolute; top: 14px; right: 14px; bottom: 258px; width: 270px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; } .side .panel { position: static; overflow: hidden auto; scrollbar-width: thin; }
+.side { position: absolute; top: 14px; right: 14px; bottom: 258px; width: 296px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; } .side .panel { position: static; overflow: hidden auto; scrollbar-width: thin; }
 .todo { padding: 12px 10px 10px; flex: 0 2 auto; min-height: 96px; } .todo h2 { padding: 0 4px 6px; }
-.todo ul { list-style: none; padding: 0; display: grid; gap: 4px; }
-.todo button { width: 100%; text-align: left; display: grid; gap: 3px; padding: 8px 10px; border-left: 4px solid var(--accent); }
-.todo span { font: 13px/1.25 Barlow, sans-serif; color: var(--soft); letter-spacing: 0; }
+.todo ul { list-style: none; padding: 0; display: grid; gap: 3px; }
+.todo button { width: 100%; text-align: left; display: flex; align-items: baseline; gap: 10px; padding: 5px 8px; border-left: 4px solid var(--accent); }
+.todo b { flex: none; } .todo span { flex: 1; min-width: 0; text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px/1.25 Barlow, sans-serif; color: var(--soft); letter-spacing: 0; }
 .todo .hot button { border-left-color: var(--red); } .todo .good button { border-left-color: var(--green); } .todo .none { padding: 4px; color: var(--soft); }
 
 .card { left: 14px; bottom: 14px; width: 306px; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-height: calc(100vh - 90px); overflow: hidden auto; } .card h1 { font-size: 26px; }
@@ -82,15 +82,17 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 
 /* Everyone's jobs, with the time left on the farm's clock and on yours. */
 .jobs { padding: 12px 10px 10px; flex: 0 1 auto; min-height: 120px; font-variant-numeric: tabular-nums; }
-.jobs :is(header, li, .sum) { display: grid; grid-template-columns: minmax(0, 1fr) 56px 56px; gap: 0 6px; align-items: baseline; } .jobs :is(header, li, .sum) > span { text-align: right; font-size: 13px; }
+.jobs :is(header, .now) { display: grid; grid-template-columns: minmax(0, 1fr) 54px 54px; gap: 0 4px; align-items: baseline; } .jobs :is(header, li) > span { text-align: right; font-size: 13px; }
 .jobs header { padding: 0 4px 4px; } .jobs header > span { font-size: 11.5px; color: var(--soft); white-space: nowrap; }
-.crew, .idle { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; padding: 8px 4px 5px; border-top: 1px solid var(--line); } .jobs em { font: 600 13px/1.2 var(--head); color: var(--soft); }
+.idle { display: flex; flex-wrap: wrap; } .crew { display: grid; grid-template-columns: 1fr auto; } .crew, .idle { align-items: center; gap: 4px 8px; padding: 8px 4px 5px; border-top: 1px solid var(--line); } .jobs em { font: 600 13px/1.2 var(--head); color: var(--soft); }
 #ui .who { justify-self: start; padding: 2px 6px 2px 2px; border-color: #0000; background: none; display: flex; align-items: center; gap: 7px; } #ui .who:hover { border-color: var(--line); } .who b { background: var(--ink); color: var(--enamel); border-radius: 2px; min-width: 18px; text-align: center; padding: 3px 0; }
-.jobs ol { list-style: none; padding: 0; display: grid; gap: 3px; } .jobs li { position: relative; padding: 6px 8px; background: #8881; border-left: 4px solid var(--line); border-radius: 2px; } .jobs li.now { border-left-color: var(--green); background: #8882; }
-.jobs li b, .sum b { font: 600 14.5px/1.2 var(--head); } .jobs small { grid-column: 1 / -1; font-size: 12px; line-height: 1.3; color: var(--soft); }
+.jobs ol { list-style: none; padding: 0; display: grid; gap: 1px; } .jobs li { position: relative; padding: 6px 8px; background: #8881; border-left: 4px solid var(--line); border-radius: 2px; } .jobs li.now { border-left-color: var(--green); background: #8882; }
+.jobs li:not(.now) { display: flex; align-items: baseline; gap: 8px; padding: 2px 8px 2px 12px; background: none; border: 0; } .jobs li:not(.now) b { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 500; color: var(--soft); } .jobs li:not(.now) > span { font-size: 12px; color: var(--soft); } .jobs li:not(.now):hover > span { visibility: hidden; }
+.jobs .now b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 600 14.5px/1.2 var(--head); } .jobs small { grid-column: 1 / -1; font-size: 12px; line-height: 1.3; color: var(--soft); }
 .jobs i { grid-column: 1 / -1; height: 4px; margin-top: 5px; background: #8884; } .jobs u { display: block; height: 100%; background: var(--green); }
 #ui .jobs li button { position: absolute; right: 0; top: 0; bottom: 0; width: 26px; padding: 0; font-size: 18px; opacity: 0; } #ui .jobs li:hover button, #ui .jobs li button:focus-visible { opacity: 1; }
-.sum { padding: 7px 8px 0 12px; } .jobs p { padding: 4px 8px 4px 12px; font-size: 12px; color: var(--soft); } .jobs .warn { color: var(--red); }
+.jobs p { padding: 4px 8px 4px 12px; font-size: 12px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .jobs .warn { white-space: normal; }
+.jobs .warn { color: var(--red); }
 
 .menu { width: max-content; min-width: 260px; max-width: calc(100vw - 16px); padding: 10px; display: grid; gap: 4px; z-index: 3; } .menu h3 { margin: 0; font-size: 18px; } .menu h3 span { font-size: 14px; } .menu p { font-size: 12.5px; color: var(--soft); padding-bottom: 3px; }
 .menu div { display: flex; gap: 4px; } .menu button { white-space: nowrap; } .menu [role] { flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; } .menu button span { font: 12.5px/1 Barlow, sans-serif; color: var(--soft); letter-spacing: 0; } .menu button:disabled { opacity: .5; cursor: default; }

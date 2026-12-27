@@ -32,13 +32,15 @@ Click the date (or press `J`): jump to any day or hour, season buttons, **Finish
 ## Controls
 - **Left click** picks; drag a box for several. **Right click** sends them: ground, station, shed or plow. On a field it opens a menu that follows the crop: plow, plant, harvest, haul. **Shift** adds to the list; Shift + right click on a field skips the menu and drops a waypoint.
 - Clicking a **To do** card gives the job to whoever would finish it first, and never drops what a busy machine is on. Refuel, wash and repair go to the front of the list, then the machine goes back to work.
-- The **Jobs** panel lists every tractor's orders with farm time and your time at the current speed. Hover a waiting job for the × to remove it.
+- The **Jobs** panel shows what each tractor is doing now in full, then its waiting jobs on one line each, with fuel and money for the whole list below. Hover a waiting job for the × to remove it. Keep both panels to one line a row; the full text goes in the tooltip.
 - **Right-drag, WASD** slide the view; **wheel** zooms; **1-9** pick a tractor (again to go to it).
 - **P** work a field, **U** unload grain, **R** refuel, **C** wash, **T** repair, **G** go home, **H** hitch or put away, **X** stop, **F** take the wheel.
 - **B** build; **R** / **Shift R** turn a building; **Esc** backs out. **Space** pauses, **M** opens the menu, **L** changes the light, **J** opens the calendar.
 
 ## The land
 `src/game/land.ts` holds the real fields and gravel roads around a farmstead in Story County, Iowa, traced from the public aerial photo in photo pixels. To add a field, trace its outline there; plowing, routes, clicks and drawing all follow. `woods.ts` marks where the photo shows trees, so the driver goes around them. Only the farmyard itself is made up.
+
+`ground.ts` draws the land around the fields. Its color is our own grass; the aerial photo only adds soft light and dark, so nothing in the photo shows a hard edge. The `roads` map says how far each spot is from the middle of a road, which places wheel tracks, loose stone, ditches and ragged verges. The yard's two-rut paths are painted into the plan there.
 
 Everything is true size, and 1x is real time (a 10-acre field is close to two hours of plowing), so speeds go up to 60x.
 
@@ -54,7 +56,7 @@ Everything is true size, and 1x is real time (a 10-acre field is close to two ho
 - All are set in a real place. `country.ts` loads public USDA/USGS aerial photos of Story County, Iowa while playing (needs internet; falls back to plain ground), shifts them from summer to late fall, and stands 3D trees where the photo shows woods. `finish.ts` adds contact shading, haze and film grain.
 - Machines and buildings are the modern set only. `shapes.ts` has the tractor and combine bodies. The old set and the "Model farm" look were removed; the code as it was then is in `attic/before-modern-only.zip`.
 
-Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`), and their leaves are cut-out sprigs, or needles on evergreens.
+Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`). `trees.ts` grows them: limbs that fork and taper, with leaf clusters at the ends, and drooping tiers for spruces. The breeze is measured in real meters and is meant to be barely there.
 
 ## Grass
 `src/view/grass.ts` photographs thousands of blades once, at load, onto a square that repeats across the ground. Real blades (`scenery.ts`) stand on it only near the camera, thinning out one by one with distance. Ground and blades take their color from the same `grassColor()`, so never tint one without the other, or the patch shows.

@@ -8,7 +8,8 @@ import { KINDS, depthInBox } from "../game/buildings";
 import { OBSTACLES, YARD } from "../game/config";
 import type { Pose } from "../game/config";
 import type { Farm } from "../game/farm";
-import { FIELDS, LAND, depthIn, depthInRoad, wooded } from "../game/land";
+import type { Pt } from "../game/land";
+import { FIELDS, LAND, ROADS, depthIn, wooded } from "../game/land";
 import { GRASS, GRASS_MAP, bakeGrass } from "./grass";
 import { NOISE, seeded } from "./kit";
 import { COUNTRY, PHOTO } from "./country";
@@ -20,9 +21,24 @@ import { soften } from "./treeshade";
 
 const MAP_N = 1024, half = (v: number): number => THREE.DataUtils.toHalfFloat(Math.max(-8, Math.min(8, v)));
 
-/** How deep inside a field, road, wood or building's ground each spot is, out to 8 m. */
-function landMap(): THREE.DataTexture {
-  const N = MAP_N, data = new Uint16Array(N * N * 4);
+/** Meters from the nearest road's middle (which side by its sign), that road's half width, and how near a crossing it is. */
+function road(p: Pt): { side: number; half: number; depth: number; cross: number } {
+  let best = { side: 0, half: 0, depth: -Infinity }, next = -Infinity;
+  for (const r of ROADS) {
+    let far = Infinity, side = 0;
+    for (let i = 1; i < r.line.length; i++) {
+      const a = r.line[i - 1]!, b = r.line[i]!, dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
+      const ox = p.x - a.x - dx * t, oz = p.z - a.z - dz * t, d = Math.hypot(ox, oz);
+      if (d < far) { far = d; side = dx * oz - dz * ox < 0 ? -d : d; }
+    }
+    if (r.half - far > best.depth) { next = best.depth; best = { side, half: r.half, depth: r.half - far }; } else next = Math.max(next, r.half - far);
+  }
+  return { ...best, cross: THREE.MathUtils.smoothstep(next, -7, -0.5) };
+}
+
+/** How deep inside a field, road, wood or building's ground each spot is, out to 8 m. With it, where each spot lies across the road. */
+function landMap(): { land: THREE.DataTexture; roads: THREE.DataTexture } {
+  const N = MAP_N, data = new Uint16Array(N * N * 4), lanes = new Uint16Array(N * N * 4);
   const boxes = FIELDS.map((f) => { const x = f.poly.map((p) => p.x), z = f.poly.map((p) => p.z); return [Math.min(...x) - 8, Math.max(...x) + 8, Math.min(...z) - 8, Math.max(...z) + 8] as const; });
   // Woods come in big squares; round their corners off.
   const shady = new Float32Array(257 * 257);
@@ -31,15 +47,18 @@ function landMap(): THREE.DataTexture {
     const p = { x: LAND.x0 + ((i + 0.5) / N) * LAND.size, z: LAND.z0 + ((j + 0.5) / N) * LAND.size }, o = (j * N + i) * 4;
     let inside = -8;
     FIELDS.forEach((f, k) => { const b = boxes[k]!; if (p.x > b[0] && p.x < b[1] && p.z > b[2] && p.z < b[3]) inside = Math.max(inside, depthIn(f, p)); });
-    data[o] = half(inside); data[o + 1] = half(depthInRoad(p)); data[o + 2] = half(shady[(j >> 2) * 257 + (i >> 2)]!); data[o + 3] = half(-8);
+    const r = road(p);
+    lanes[o] = half(r.side); lanes[o + 1] = half(r.half); lanes[o + 2] = half(r.cross);
+    data[o] = half(inside); data[o + 1] = half(r.depth); data[o + 2] = half(shady[(j >> 2) * 257 + (i >> 2)]!); data[o + 3] = half(-8);
   }
-  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.HalfFloatType);
-  t.minFilter = t.magFilter = THREE.LinearFilter;
-  t.needsUpdate = true;
-  return t;
+  const picture = (d: Uint16Array<ArrayBuffer>): THREE.DataTexture => { const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
+  return { land: picture(data), roads: picture(lanes) };
 }
 
-/** The farmyard, painted once at startup: r = bare dirt, g = under a building, a = lawn. */
+/** A few points turned into a smooth, winding line. */
+const winding = (pts: [number, number][]): [number, number][] => new THREE.CatmullRomCurve3(pts.map(([x, z]) => new THREE.Vector3(x, 0, z))).getPoints(pts.length * 7).map((p) => [p.x, p.z]);
+
+/** The farmyard, painted once at startup: r = bare dirt, g = under a building, b = wheel ruts, a = lawn. */
 function groundPlan(): THREE.DataTexture {
   const W = 368, H = 448, data = new Uint8Array(W * H * 4);
   const box = (x: number, z: number, cx: number, cz: number, hx: number, hz: number, r: number): number => {
@@ -55,16 +74,16 @@ function groundPlan(): THREE.DataTexture {
     }
     return best - w;
   };
+  // Drives and paths: two ruts with worn grass between them.
+  const PATHS = ([[[-49, -58], [-48.4, -48], [-48, -38], [-46, -30]], [[-34, -22], [-22, -13], [-8, -9.5], [9, -9.5]], [[-40, -14], [-49, -8], [-54, 0], [-51, 7], [-42, 9], [-31, 7], [-21, 2], [-13, -5], [-6, -9.5]]] as [number, number][][]).map(winding), walk = winding([[-54, 0], [-56, 6], [-58, 12]]);
   const soft = (d: number, edge: number): number => Math.max(0, Math.min(1, 0.5 - d / edge));
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const x = YARD.x0 + ((i + 0.5) / W) * (YARD.x1 - YARD.x0), z = YARD.z0 + ((j + 0.5) / H) * (YARD.z1 - YARD.z0);
     const yard = Math.min(
-      box(x, z, -42, -24, 20, 13, 7), box(x, z, -62, -32, 9, 5, 3), box(x, z, -38, -38, 9, 5, 2),
-      line(x, z, [[-49, -61], [-49, -30]], 2.6), line(x, z, [[-32, -22], [-20, -12], [-8, -9], [10, -9]], 2.4),
-      line(x, z, [[-40, -14], [-54, 0], [-51, 8], [-32, 8], [-21, 1]], 2.3), line(x, z, [[-54, 0], [-58, 12]], 1.6), line(x, z, [[-62, -14], [-46, -13]], 3.2),
-    );
-    const o = (j * W + i) * 4;
-    data[o] = 255 * soft(yard, 3);
+      box(x, z, -42, -24, 20, 13, 7), box(x, z, -62, -32, 9, 5, 3), box(x, z, -38, -38, 9, 5, 2), line(x, z, [[-62, -14], [-46, -13]], 3.2));
+    const o = (j * W + i) * 4, path = Math.min(...PATHS.map((p) => line(x, z, p, 0))), open = soft(yard, 5);
+    data[o] = 255 * Math.max(open, 0.42 * soft(path - 2.1, 1.6), 0.75 * soft(line(x, z, walk, 0.5), 1));
+    data[o + 2] = 255 * Math.exp(-(((path - 0.92) / 0.4) ** 2)) * (1 - 0.55 * open);
     data[o + 1] = OBSTACLES.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) ? 255 : 0;
     data[o + 3] = 255 * soft(box(x, z, -65, 23, 13, 12, 5), 4);
   }
@@ -83,11 +102,13 @@ export class Ground {
   private readonly field: THREE.Mesh;
   private readonly middle = { value: new THREE.Vector2() };
   private readonly curls: { curl: Curl; travelled: number; last: Pose | null; bite: number }[] = [];
-  private readonly land = landMap();
+  private readonly land: THREE.DataTexture;
+  private readonly roads: THREE.DataTexture;
   private built = -1;
   private readonly grass: THREE.Texture;
 
   constructor(renderer: THREE.WebGLRenderer, tractors: number) {
+    ({ land: this.land, roads: this.roads } = landMap());
     this.grass = bakeGrass(renderer, seeded(41));
     this.traces = new Traces(renderer);
     traced.tLand.value = this.land;
@@ -101,12 +122,13 @@ export class Ground {
   private buildTop(): void {
     const m = new THREE.MeshStandardMaterial({ roughness: 1 });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, traced, shade, { tPlan: { value: this.plan }, tGrass: { value: this.grass } });
+      Object.assign(s.uniforms, traced, shade, { tPlan: { value: this.plan }, tGrass: { value: this.grass }, tRoad: { value: this.roads } });
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vW;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xz;");
       s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-        varying vec2 vW; uniform sampler2D tPlan; uniform float uWet; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP}
+        varying vec2 vW; uniform sampler2D tPlan, tRoad; uniform float uWet; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP}
         const vec2 Y0 = vec2(${YARD.x0.toFixed(1)}, ${YARD.z0.toFixed(1)}), YS = vec2(${(YARD.x1 - YARD.x0).toFixed(1)}, ${(YARD.z1 - YARD.z0).toFixed(1)});
         vec2 slope; float gloss;
+        float bump(float x, float at, float w){ x = (x - at) / w; return exp(-x * x); }
         // Loose stones: x is how much stone is here, y its shade. Fades out from afar.
         vec2 stones(vec2 p, float cover){ vec2 c = floor(p), f = fract(p); vec2 best = vec2(0.0, 0.5);
           for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 g = vec2(float(i), float(j)); float h = hash21(c + g);
@@ -131,12 +153,27 @@ export class Ground {
 
         vec2 st = stones(vW * 7.0, 0.35 + 0.3 * n2), st2 = stones(vW * 15.0 + 4.0, 0.5);
 
-        float road = smoothstep(-0.3, 0.3, land.g + (n3 - 0.5) * 0.6);
-        vec3 gravel = ${lin("#a9a294")} * (0.86 + 0.16 * vnoise(vW * 14.0) + 0.2 * (stones(vW * 9.0, 0.8).y - 0.5)) * (0.9 + 0.12 * cos((land.g - 2.7) * 3.4)) * (1.0 - 0.12 * trk);
+        // Gravel: wheels pack pale tracks and throw the loose stone to the middle and the sides. A farm lane keeps grass down its middle.
+        vec4 lay = textureLod(tRoad, (vW - vec2(${LAND.x0.toFixed(2)}, ${LAND.z0.toFixed(2)})) / ${LAND.size.toFixed(2)}, 0.0);
+        float road = smoothstep(-0.25, 0.25, land.g + (n3 - 0.5) * 0.5 + (n2 - 0.5) * 1.1), wide = step(3.0, lay.g), lane = 1.0 - step(2.2, lay.g);
+        float across_ = abs(lay.r + (vnoise(vW * 0.05) - 0.5) * 0.5), track = max(bump(across_, mix(0.88, 1.72, wide), 0.62), wide * bump(across_, 0.0, 0.66));
+        track = mix(mix(track, 0.6, 0.5 * (1.0 - lane) * vnoise(vW * 0.09 + 5.0)), 0.6, lay.b) * (0.78 + 0.44 * vnoise(vW * 0.21 + 2.0));
+        float loose = (1.0 - track) * smoothstep(-0.2, 0.6, land.g), windrow = bump(land.g, 0.55, 0.32) * (1.0 - lay.b) * vnoise(vW * 0.3 + 8.0);
+        vec2 st3 = stones(vW * 9.0, 0.25 + 0.6 * loose);
+        vec3 gravel = mix(${lin("#978b74")}, ${lin("#b6ab94")}, clamp(track, 0.0, 1.0)) * (0.8 + 0.28 * n1 + 0.14 * vnoise(vW * 14.0));
+        gravel = mix(gravel, mix(${lin("#7d776b")}, ${lin("#cbc4b4")}, st3.y), st3.x * (0.25 + 0.45 * loose)); gravel *= (1.0 + 0.1 * windrow) * (1.0 - 0.1 * trk);
+        float mane = lane * (1.0 - lay.b) * (1.0 - smoothstep(0.22, 0.5, across_ + (n3 - 0.5) * 0.3)); road *= 1.0 - 0.8 * mane;
 
         // Gravel worn in around the buildings you put up.
         float pad = smoothstep(-0.9, 0.7, land.a + (n2 - 0.5) * 1.6 + (n3 - 0.5) * 0.5);
         slope *= 1.0 - road * 0.6;
+        // The road stands a little proud, with a ditch down each side.
+        float ditch = bump(land.g, -3.3, 1.25) * (1.0 - lane) * (1.0 - lay.b);
+        if (land.g > -7.5) {
+          vec2 out_ = vec2(landAt(vW + vec2(1.7, 0.0)).g - landAt(vW - vec2(1.7, 0.0)).g, landAt(vW + vec2(0.0, 1.7)).g - landAt(vW - vec2(0.0, 1.7)).g) / 3.4;
+          slope += out_ * (0.34 * ditch * (land.g + 3.3) / 1.25 + road * (0.06 - 0.12 * windrow * (land.g - 0.55) / 0.32)) * (1.0 - lay.b) * (1.0 - 0.6 * lane);
+        }
+        if (plan.b > 0.02) { vec2 r_ = vec2(0.25, 0.0) / YS; slope += 0.16 * vec2(texture2D(tPlan, (vW - Y0) / YS - r_).b - texture2D(tPlan, (vW - Y0) / YS + r_).b, texture2D(tPlan, (vW - Y0 - vec2(0.0, 0.25)) / YS).b - texture2D(tPlan, (vW - Y0 + vec2(0.0, 0.25)) / YS).b); }
 
         // A scuffed lip of bare dirt where grass meets the field.
         float lip = smoothstep(-1.3, 0.1, inside + (n2 - 0.5) * 1.6 + (n3 - 0.5) * 0.6);
@@ -148,28 +185,39 @@ export class Ground {
         vec3 yd = mix(${lin("#8d7a60")}, ${lin("#6b5a45")}, n2) * (0.72 + 0.3 * n3 + 0.2 * n4);
         yd = mix(yd, mix(${lin("#6a6154")}, ${lin("#a89c88")}, st.y), st.x * 0.7); yd = mix(yd, mix(${lin("#5c5345")}, ${lin("#9a8d78")}, st2.y), st2.x * 0.6);
         yd = mix(yd, ${lin("#4a3b2b")} * (0.8 + 0.4 * n4), uWet * (0.55 + 0.35 * n2)); yd *= 1.0 - trk * 0.32;
-        vec3 col = mix(dead, yd, smoothstep(0.25, 0.7, plan.r + (n2 - 0.5) * 0.7 + (n3 - 0.5) * 0.35));
+        // Grass gives way bit by bit: thin and trampled first, then tufts, then bare ground. Wheels keep their ruts clean.
+        float ragged = (n2 - 0.5) * 0.4 + (n3 - 0.5) * 0.4 + (n4 - 0.5) * 0.3, worn = smoothstep(0.12, 0.5, plan.r + (n2 - 0.5) * 0.35), bare = max(smoothstep(0.4, 0.62, plan.r + ragged), smoothstep(0.35, 0.65, plan.b + ragged * 0.6));
+        yd *= 1.0 - 0.16 * plan.b;
+        vec3 col = mix(mix(dead, mix(${lin("#7b6b4a")}, ${lin("#938058")}, n4) * (0.75 + 0.4 * n3), worn * 0.55), yd, bare);
         col = mix(col, yd, pad);
         col = mix(col, mix(${lin("#514130")}, ${lin("#7d6a50")}, n3) * (0.7 + 0.5 * n4) * (1.0 - 0.45 * uWet), lip * 0.85);
         // Standing water in the low spots and wheel ruts.
         float low = fbm(vW * 0.17 + 31.0) * 0.93 + 0.045 * n3 + trk * 0.1;
-        float pool = uWet * smoothstep(0.575, 0.592, low) * smoothstep(0.55, 0.9, plan.r) * (1.0 - pad) * (1.0 - lip);
+        float pool = uWet * smoothstep(0.575, 0.592, low) * max(smoothstep(0.55, 0.9, plan.r), plan.b) * (1.0 - pad) * (1.0 - lip);
         float damp = uWet * smoothstep(0.42, 0.575, low) * plan.r;
         col = mix(col * (1.0 - 0.5 * damp), mix(${lin("#2a231b")}, ${lin("#7d8486")}, 0.35 + 0.45 * n2), pool);
         slope += grit(5.0, 0.05) + grit(13.0, 0.025); slope *= 1.0 - pool;
         gloss = max(max(gloss, uWet * 0.32), pool * 0.93);
         // The yard runs out into the real land around it: the photo from a distance, grass and earth up close.
         float home = smoothstep(0.5, 11.0, rim + (n2 - 0.5) * 9.0);
-        vec3 wild = country(vW); float near_ = 1.0 - smoothstep(0.03, 0.16, length(fwidth(vW)));
+        vec3 wild = country(vW); float wide_ = length(fwidth(vW)), near_ = 1.0 - smoothstep(0.05, 0.4, wide_);
         // The photo gives the lay of the land; the grass gives it its nap.
-        wild *= mix(vec3(1.0), dead / max(plain_, vec3(0.004)), 0.8);
-        wild = mix(wild, dead * clamp(dot(wild, vec3(0.33)) / max(dot(dead, vec3(0.33)), 0.01), 0.8, 1.25), near_ * 0.8);
+        // Its light and dark carry over; its color mostly comes from our own grass, so yard, roadside and pasture are one land.
+        float lit = dot(wild, vec3(0.33)) / max(dot(plain_, vec3(0.33)), 0.01), from_ = lit - 1.05, shown = 1.05 + from_ / (1.0 + abs(from_) * (from_ > 0.0 ? 3.4 : 4.2)) * mix(0.7, 1.0, uGreen); wild *= shown / max(lit, 0.05);
+        vec3 sward = plain_ * mix(1.0, shown, mix(0.75, 0.3, near_));
+        // Tussocks and thin spots, to fill in between a blade of grass and a pixel of photo.
+        float tuss = vnoise(vW * vec2(0.55, 0.8)) * 0.5 + vnoise(vW * 1.7 + 3.0) * 0.3 + n3 * 0.2;
+        sward *= 0.86 + 0.28 * tuss;
+        wild = mix(wild, sward, mix(0.62, 0.92, near_)) * mix(vec3(1.0), dead / max(plain_, vec3(0.004)), 0.8);
         wild = mix(wild, mix(mix(${lin("#4a3a28")}, ${lin("#75603f")}, n4 * 0.6 + n3 * 0.4), ${lin("#4c5230")} * (0.75 + 0.5 * n4), 0.55 * uGreen), smoothstep(0.1, 1.0, land.b) * 0.65);
         wild = mix(wild, ${lin("#4d3e2b")} * (1.0 - 0.35 * uWet), trk * 0.6) * (1.0 - 0.22 * uWet);
         col = mix(wild, col, max(max(lip * 0.85, home), pad));
+        // Lush and dark down in the ditch, mown short and dusty by the gravel.
+        float verge = (1.0 - lane) * smoothstep(-8.0, -5.0, land.g) * (1.0 - road) * (1.0 - bare * home) * (1.0 - pad);
+        col *= 1.0 - verge * 0.2 * ditch; col = mix(col, ${lin("#8f8467")} * (0.75 + 0.4 * n4), smoothstep(-1.5, -0.1, land.g + (n2 - 0.5) * 1.4 + (n4 - 0.5) * 0.8) * 0.55 * (1.0 - road));
         col = mix(col, gravel * mix(vec3(0.72, 0.7, 0.66), vec3(0.42, 0.4, 0.37), uWet), road);
-        float turf = (1.0 - road) * (1.0 - pad) * (1.0 - smoothstep(0.25, 0.7, plan.r + (n2 - 0.5) * 0.7 + (n3 - 0.5) * 0.35)) * (1.0 - lip);
-        slope *= mix(near_, 1.0, max(home, pad)) * (1.0 - 0.85 * turf);
+        float turf = (1.0 - road) * (1.0 - pad) * (1.0 - bare) * (1.0 - lip);
+        slope *= mix(max(near_, 0.35), 1.0, max(max(home, pad), smoothstep(-7.0, -5.0, land.g))) * (1.0 - 0.85 * turf * (1.0 - ditch));
         diffuseColor.rgb = col;`)
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor = 1.0 - gloss;")
         .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(normalize(vec3(-slope.x, 1.0, -slope.y)), 0.0)).xyz);");

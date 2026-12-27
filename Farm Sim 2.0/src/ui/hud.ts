@@ -457,7 +457,7 @@ export class Hud {
   /** Work nobody has been given yet. Once it's ordered, it moves to the jobs list. */
   private todo(): string {
     const f = this.farm, out: string[] = [];
-    const row = (text: string, note: string, attr: string, tone = ""): void => { out.push(`<li class="${tone}"><button ${attr}><b>${text}</b><span>${note}</span></button></li>`); };
+    const row = (text: string, note: string, attr: string, tone = ""): void => { out.push(`<li class="${tone}"><button ${attr} title="${text}: ${note}"><b>${text}</b><span>${note}</span></button></li>`); };
     for (const t of f.tractors) if (t.fuel / t.spec.tankGal < 0.15 && !t.work && t.bound?.kind !== "fuel" && !t.has((o) => o.kind === "use" && f.buildings.some((b) => b.id === o.building && b.kind === "fuel"))) row(`Refuel ${esc(t.name)}`, `${t.fuel.toFixed(0)} gallons left`, `data-act="todoFuel" data-unit="${t.id}"`, "hot");
     // Ripe corn comes first.
     for (const s of [...f.soils].sort((a, b) => Number(f.jobFor(b) === "harvest") - Number(f.jobFor(a) === "harvest"))) {
@@ -481,7 +481,7 @@ export class Hud {
     return out.join("") || '<li class="none">Nothing pressing. Enjoy the view.</li>';
   }
 
-  /** Every tractor's jobs in order, with how long each has left on the farm's clock and on yours. */
+  /** What every tractor is doing, in full, then what comes after, a line each. */
   private jobs(): string {
     const f = this.farm, speed = this.ctl.speed, real = (s: number): string => speed ? span(s / speed) : "–";
     const clock = (s: number): string => { const m = f.minutes + s / 60, h = Math.floor(m / 60) % 24; return `${h % 12 || 12}:${String(Math.floor(m) % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}${m >= 1440 ? (m < 2880 ? " tomorrow" : `, ${dateText(f.day + Math.floor(m / 1440))}`) : ""}`; };
@@ -490,28 +490,30 @@ export class Hud {
       if (!t.order) { idle.push(t); continue; }
       const p = forecast(t), who = `<button class="who" data-pick="${f.tractors.indexOf(t)}" title="Pick ${esc(t.name)}"><b>${t.id}</b>${esc(t.name)}</button>`;
       out.push(`<div class="crew">${who}<em>${t.stalled ? "Out of fuel" : `done ${clock(p.seconds)}`}</em></div><ol>`);
+      const needs = [p.gallons >= 1 ? `${p.gallons.toFixed(0)} gallons of fuel` : "", p.cost >= 1 ? `${money(p.cost)} to spend` : ""].filter(Boolean);
       p.legs.forEach((l, i) => {
-        const o = l.order, soil = isFieldwork(o) ? f.soil(o.field) : null, tool = soil ? OPS[(o as { kind: "plow" }).kind].tool : null, notes: string[] = [];
-        if (!i && t.waiting) notes.push(t.waiting);
-        else if (!i && t.work) notes.push(t.work.label);
-        else if (!i && soil && t.bound?.kind === "fuel") notes.push("Going for fuel");
-        else if (!i && soil && !t.field && l.acres < 0.05) notes.push("Pulling off the field");
-        else if (!i && soil && !t.field) notes.push(t.tool?.kind === tool ? "On the way" : `Getting a ${TOOLS[tool!].name}`);
+        const o = l.order;
+        if (i) { out.push(`<li title="${describe(f, o)}, ${span(l.seconds)}"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><button data-forget="${i - 1}" data-unit="${t.id}" title="Take it off the list" aria-label="Take it off the list">×</button></li>`); return; }
+        const soil = isFieldwork(o) ? f.soil(o.field) : null, tool = soil ? OPS[(o as { kind: "plow" }).kind].tool : null, notes: string[] = [];
+        if (t.waiting) notes.push(t.waiting);
+        else if (t.work) notes.push(t.work.label);
+        else if (soil && t.bound?.kind === "fuel") notes.push("Going for fuel");
+        else if (soil && !t.field && l.acres < 0.05) notes.push("Pulling off the field");
+        else if (soil && !t.field) notes.push(t.tool?.kind === tool ? "On the way" : `Getting a ${TOOLS[tool!].name}`);
         if (soil && l.acres >= 0.05) notes.push(`${l.acres.toFixed(1)} acres left${f.tractors.some((q) => q !== t && q.order?.kind === o.kind && "field" in q.order && q.order.field === soil.field.id) ? " for its share" : ""}`);
         if (l.bushels >= 1) notes.push(`about ${num(l.bushels)} bushels`);
         if (l.stops) notes.push(`${l.stops} fuel stop${l.stops > 1 ? "s" : ""}`);
-        const done = i ? null : soil ? soil.progress((o as { kind: "plow" }).kind) : t.work ? t.work.done : t.path ? t.along / t.path[t.path.length - 1]!.s : 0;
-        out.push(`<li class="${i ? "" : "now"}"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><span>${real(l.seconds)}</span>${i ? `<button data-forget="${i - 1}" data-unit="${t.id}" title="Take it off the list" aria-label="Take it off the list">×</button>` : ""}${notes.length ? `<small>${notes.join(" · ")}</small>` : ""}${done === null ? "" : `<i><u style="width:${(done * 100).toFixed(1)}%"></u></i>`}</li>`);
+        if (p.legs.length === 1) notes.push(...needs);
+        const done = soil ? soil.progress((o as { kind: "plow" }).kind) : t.work ? t.work.done : t.path ? t.along / t.path[t.path.length - 1]!.s : 0;
+        out.push(`<li class="now"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><span>${real(l.seconds)}</span>${notes.length ? `<small>${notes.join(" · ")}</small>` : ""}<i><u style="width:${(done * 100).toFixed(1)}%"></u></i></li>`);
       });
       out.push("</ol>");
-      if (p.legs.length > 1) out.push(`<div class="sum"><b>All ${p.legs.length} jobs</b><span>${span(p.seconds)}</span><span>${real(p.seconds)}</span></div>`);
-      const use = [p.gallons >= 1 ? `Needs about ${p.gallons.toFixed(0)} gallons, has ${t.fuel.toFixed(0)}` : "", p.cost >= 1 ? `${money(p.cost)} to spend` : ""].filter(Boolean).join(" · ");
-      if (use) out.push(`<p>${use}</p>`);
+      if (p.legs.length > 1 && needs.length) out.push(`<p>All ${p.legs.length} jobs: ${needs.join(", ")}</p>`);
       const spent = PART_IDS.filter((q) => (t.condition(q) ?? 1) <= 0.03 && (q !== "shares" || t.field?.next === "plow") && !t.has((o) => o.kind === "fix" && o.parts.includes(q)));
       if (spent.length) out.push(`<p class="warn">Slow going. ${esc(t.name)} needs repairs: ${spent.map((q) => PART_INFO[q].name.toLowerCase()).join(", ")}.</p>`);
       else if (p.wearsOut) out.push(`<p class="warn">${PART_INFO[p.wearsOut].name} will wear out before this is done.</p>`);
     }
-    const rest = idle.length ? `<div class="idle">${idle.map((t) => `<button class="who" data-pick="${f.tractors.indexOf(t)}" title="Pick ${esc(t.name)}"><b>${t.id}</b>${esc(t.name)}</button><em>${t.driving ? "You're driving" : t.busy ? "Moving aside" : "Idle"}</em>`).join("")}</div>` : "";
+    const rest = idle.length ? `<div class="idle"><em>Idle</em>${idle.map((t) => `<button class="who" data-pick="${f.tractors.indexOf(t)}" title="Pick ${esc(t.name)}"><b>${t.id}</b>${esc(t.name)}</button>${t.driving ? "<em>You're driving</em>" : t.busy ? "<em>Moving aside</em>" : ""}`).join("")}</div>` : "";
     return `<header><h2>Jobs</h2>${out.length ? `<span>Farm time</span><span title="Your time at this speed">${speed ? `At ${speed}×` : "Paused"}</span>` : ""}</header>${out.join("")}${rest}`;
   }
 
