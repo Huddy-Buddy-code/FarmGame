@@ -12,6 +12,7 @@ import { season } from "../game/crop";
 import { AUGER, WAGON_REACH } from "../game/config";
 import { beside } from "../game/tractor";
 import type { Tool, Tractor, Unit } from "../game/tractor";
+import { Clutter } from "./clutter";
 import { CornField, YAW } from "./corn";
 import { Country } from "./country";
 import { Effects } from "./effects";
@@ -69,6 +70,7 @@ export class Stage {
   private readonly aimed = new THREE.Vector3();
   private wantZoom = 62;
   private readonly scenery: Scenery;
+  private readonly clutter = new Clutter();
   private readonly treeShade: TreeShade;
   private readonly sun = new THREE.DirectionalLight("#fff", 3);
   private readonly sky = new THREE.HemisphereLight("#cfe2f2", "#8a7350", 1);
@@ -105,7 +107,7 @@ export class Stage {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.05;
     this.sun.shadow.radius = 2.5;
-    this.scene.add(this.country.group, this.ground.group, this.scenery.group, this.structures.group, ...this.tractors.map((t) => t.root), ...this.tools.map((p) => p.root), this.corn.group, this.overlay.group, this.ghost.group, this.effects.group, this.sun, this.sun.target, this.sky);
+    this.scene.add(this.country.group, this.ground.group, this.scenery.group, this.clutter.group, this.structures.group, ...this.tractors.map((t) => t.root), ...this.tools.map((p) => p.root), this.corn.group, this.overlay.group, this.ghost.group, this.effects.group, this.sun, this.sun.target, this.sky);
     this.setLook(this.look);
     this.resize();
   }
@@ -258,6 +260,7 @@ export class Stage {
     // Loose clods are costly, and only show on turned ground that isn't under tall corn.
     this.scenery.clods.visible = farm.soils.some((s) => (s.share(1) > 0 || (s.corn(farm.day)?.height ?? 9) < 1.2) && depthIn(s.field, this.focus) > -70);
     this.structures.update(farm, this.picked, real);
+    this.clutter.update(farm);
     if (dt > 0) this.service(real);
     this.treeShade.update(this.renderer);
     this.effects.update(farm, this.tractors, this.focus, this.zoom > 260 ? 0 : this.zoom * 1.6 + 20, dt, dt > 0 ? real : 0, this.time);

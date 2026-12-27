@@ -16,15 +16,18 @@ import type { Weed } from "./yard";
 export const TIN: Finish = { metal: 0.6, rough: 0.42 };
 export const STEEL: Finish = { metal: 0.75, rough: 0.35 };
 export const WOOD: Finish = { rough: 0.9 };
+/** Just under wood's roughness, so it isn't taken for painted boards and doesn't flake. */
+export const HAY: Finish = { rough: 0.84 };
 
 /** A wall of upright boards between two points, with a peak if `gable` is set. */
-export function boards(k: Kit, x0: number, z0: number, x1: number, z1: number, h: number, hex: string, opts: { y?: number; gable?: (t: number) => number; skip?: (t: number, y: number) => boolean } = {}): void {
+export function boards(k: Kit, x0: number, z0: number, x1: number, z1: number, h: number, hex: string, opts: { y?: number; gable?: (t: number) => number; skip?: (t: number, y: number) => boolean; /** How many boards have been replaced over the years. */ patched?: number } = {}): void {
   const len = Math.hypot(x1 - x0, z1 - z0), n = Math.round(len / 0.42), ang = -Math.atan2(z1 - z0, x1 - x0), y0 = opts.y ?? 0;
   for (let i = 0; i < n; i++) {
     const t = (i + 0.5) / n, top = h + (opts.gable?.(t) ?? 0);
     const from = opts.skip?.(t, y0) ? opts.skip(t, 99) ? top : 4.2 : y0;
     if (top - from < 0.05) continue;
-    k.box(len / n - 0.025, top - from, 0.1, hex, { at: [x0 + (x1 - x0) * t, from + (top - from) / 2, z0 + (z1 - z0) * t], rot: [0, ang, 0] }, WOOD, 0.13);
+    const luck = Math.abs(Math.sin(i * 91.7 + x0 * 7.3 + z0 * 3.1)), board = opts.patched && luck < opts.patched ? (luck < opts.patched / 2 ? "#75695b" : "#7c4a3a") : hex;
+    k.box(len / n - 0.025, top - from, 0.1, board, { at: [x0 + (x1 - x0) * t, from + (top - from) / 2, z0 + (z1 - z0) * t], rot: [0, ang, 0] }, WOOD, 0.13);
   }
 }
 
@@ -32,7 +35,7 @@ export function boards(k: Kit, x0: number, z0: number, x1: number, z1: number, h
 export function roofPlane(k: Kit, cx: number, cz: number, alongX: number, a: [number, number], b: [number, number], hex: string, rust: number, rnd: () => number): void {
   const n = Math.round(alongX / 0.9), dz = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dz, dy), tilt = -Math.atan2(dy, dz);
   for (let i = 0; i < n; i++) {
-    const x = cx - alongX / 2 + ((i + 0.5) * alongX) / n, col = rnd() < rust ? (rnd() < 0.5 ? "#8a5236" : "#9c6a48") : hex;
+    const x = cx - alongX / 2 + ((i + 0.5) * alongX) / n, col = rnd() < rust ? (rnd() < 0.5 ? "#6e4a3a" : "#7b5744") : hex;
     k.box(alongX / n - 0.015, 0.06, len, col, { at: [x, (a[1] + b[1]) / 2, cz + (a[0] + b[0]) / 2], rot: [tilt, 0, 0] }, TIN, 0.07);
     k.box(0.05, 0.05, len, col, { at: [x - alongX / n / 2, (a[1] + b[1]) / 2 + 0.05, cz + (a[0] + b[0]) / 2], rot: [tilt, 0, 0] }, TIN);
   }
@@ -75,7 +78,7 @@ export function grainBin(k: Kit, x: number, z: number, r: number, h: number): vo
   for (let i = 0; i < h / 0.4; i++) k.bar([lx - Math.sin(a) * 0.22, 0.5 + i * 0.4, lz + Math.cos(a) * 0.22], [lx + Math.sin(a) * 0.22, 0.5 + i * 0.4, lz - Math.cos(a) * 0.22], 0.02, "#8a8f8f", STEEL, 5);
 }
 
-function farmhouse(k: Kit): void {
+function farmhouse(k: Kit, panes: Kit): void {
   const cx = -66.5, cz = 21.5, w = 10, d = 7, h = 5.4, white = "#ddd8c8", trim = "#f0ece0";
   k.box(w + 0.3, 0.7, d + 0.3, "#8d877a", { at: [cx, 0.3, cz] });
   for (let i = 0; i < 17; i++) { // clapboards
@@ -90,7 +93,7 @@ function farmhouse(k: Kit): void {
   }
   const window = (x: number, y: number, z: number, side: boolean): void => {
     const sz = (a: number, b: number, c: number): [number, number, number] => (side ? [c, b, a] : [a, b, c]);
-    k.box(...sz(1.1, 1.5, 0.12), trim, { at: [x, y, z] }); k.box(...sz(0.86, 1.24, 0.16), "#f2c777", { at: [x, y, z] }, { rough: 0.12 }); k.box(...sz(0.86, 0.06, 0.2), trim, { at: [x, y, z] });
+    k.box(...sz(1.1, 1.5, 0.12), trim, { at: [x, y, z] }); panes.box(...sz(0.86, 1.24, 0.16), "#ffffff", { at: [x, y, z] }); k.box(...sz(0.86, 0.06, 0.2), trim, { at: [x, y, z] }); k.box(...sz(0.05, 1.24, 0.19), trim, { at: [x, y, z] }); k.box(...sz(1.24, 0.09, 0.26), trim, { at: [x, y - 0.78, z] });
     for (const s of [1, -1]) k.box(...sz(0.34, 1.5, 0.1), "#3d5a4c", { at: side ? [x, y, z + s * 0.74] : [x + s * 0.74, y, z] });
   };
   for (const x of [-3, 0, 3]) window(cx + x, 4.1, cz + d / 2 + 0.03, false);
@@ -101,7 +104,17 @@ function farmhouse(k: Kit): void {
   k.box(w, 0.2, 2.2, "#8a7658", { at: [cx, 0.65, cz + d / 2 + 1.1] }, WOOD); k.box(w + 0.4, 0.12, 2.6, "#55606a", { at: [cx, 3.1, cz + d / 2 + 1.1], rot: [0.12, 0, 0] });
   for (let i = 0; i < 5; i++) k.box(0.14, 2.4, 0.14, trim, { at: [cx - w / 2 + 0.1 + (i * (w - 0.2)) / 4, 1.9, cz + d / 2 + 2.05] });
   for (let i = 0; i < 2; i++) k.box(1.8, 0.2, 0.4, "#8a7658", { at: [cx, 0.42 - i * 0.2, cz + d / 2 + 2.4 + i * 0.35] }, WOOD);
-  k.box(0.8, 2.2, 0.8, "#8f5443", { at: [cx - 2.6, h + 3.1, cz - 0.6] }); k.box(0.95, 0.18, 0.95, "#7a4537", { at: [cx - 2.6, h + 4.2, cz - 0.6] });
+  // Corner boards, gutters and downspouts, a porch rail, a screen door, and a vent up in the gable.
+  for (const x of [1, -1]) for (const z of [1, -1]) k.box(0.2, h - 0.6, 0.2, trim, { at: [cx + (x * w) / 2, h / 2 + 0.35, cz + (z * d) / 2] }, WOOD);
+  for (const s of [1, -1]) { k.box(w + 1.1, 0.13, 0.15, "#cfcabc", { at: [cx, h - 0.2, cz + s * (d / 2 + 0.52)] }, { rough: 0.5 }); k.bar([cx + w / 2 + 0.12, h - 0.2, cz + s * (d / 2 + 0.4)], [cx + w / 2 + 0.12, 0.3, cz + s * (d / 2 + 0.16)], 0.045, "#cfcabc", { rough: 0.5 }, 6); }
+  for (const s of [1, -1]) {
+    k.box(w / 2 - 1.1, 0.07, 0.07, trim, { at: [cx + s * (w / 4 + 0.5), 1.55, cz + d / 2 + 2.05] }, WOOD); k.box(w / 2 - 1.1, 0.06, 0.06, trim, { at: [cx + s * (w / 4 + 0.5), 0.92, cz + d / 2 + 2.05] }, WOOD);
+    for (let i = 0; i < 13; i++) k.box(0.045, 0.62, 0.045, trim, { at: [cx + s * (1.15 + i * 0.31), 1.24, cz + d / 2 + 2.05] }, WOOD, 0.05);
+    k.box(0.07, 0.7, 0.62, "#5b5a52", { at: [cx + s * (w / 2 + 0.03), h + 1.35, cz] }, WOOD); for (let i = 0; i < 5; i++) k.box(0.1, 0.05, 0.62, trim, { at: [cx + s * (w / 2 + 0.05), h + 1.08 + i * 0.135, cz] }, WOOD);
+  }
+  k.box(0.82, 1.7, 0.18, "#4a4f4c", { at: [cx, 1.9, cz + d / 2 + 0.06] }, { rough: 0.5 }); k.box(1.02, 0.08, 0.2, trim, { at: [cx, 1.55, cz + d / 2 + 0.07] }, WOOD);
+  for (const x of [-3.4, 2.6]) { k.box(0.6, 0.06, 0.55, "#6f7f6d", { at: [cx + x, 1.15, cz + d / 2 + 1] }, WOOD); k.box(0.6, 0.62, 0.06, "#6f7f6d", { at: [cx + x, 1.45, cz + d / 2 + 0.72], rot: [-0.2, 0, 0] }, WOOD); for (const a of [1, -1]) for (const b of [1, -1]) k.box(0.05, 0.4, 0.05, "#6f7f6d", { at: [cx + x + a * 0.26, 0.95, cz + d / 2 + 1 + b * 0.22] }, WOOD); }
+  k.box(0.8, 2.2, 0.8, "#8f5443", { at: [cx - 2.6, h + 3.1, cz - 0.6] }); for (let i = 0; i < 8; i++) k.box(0.82, 0.02, 0.82, "#6f4436", { at: [cx - 2.6, h + 2.4 + i * 0.23, cz - 0.6] }); k.box(0.95, 0.18, 0.95, "#7a4537", { at: [cx - 2.6, h + 4.2, cz - 0.6] });
 }
 
 function fence(k: Kit, pts: [number, number][], rnd: () => number): void {
@@ -124,22 +137,24 @@ export class Scenery {
   readonly trees: THREE.Mesh[];
   readonly shopLight: THREE.PointLight;
   readonly yardLight: THREE.PointLight;
+  /** Dark glass by day, lamplight after dusk. */
+  private readonly panes = new THREE.MeshStandardMaterial({ color: "#2c363b", roughness: 0.12, metalness: 0.2, emissive: "#ffb75e", emissiveIntensity: 0 });
 
   constructor(ground: Ground) {
-    const rnd = seeded(20), mat = propMaterial();
-    const y = new Kit(11), r0 = seeded(20);
-    workshop(y, r0); grainBin(y, -21.8, -44, 3.3, 6.4); grainBin(y, -15, -44.6, 2.4, 4.6); farmhouse(y);
-    this.group.add(y.build(mat));
+    const rnd = seeded(20), mat = propMaterial(0.9);
+    const y = new Kit(11), house = new Kit(16), glass = new Kit(15), r0 = seeded(20);
+    workshop(y, r0); grainBin(y, -21.8, -44, 3.3, 6.4); grainBin(y, -15, -44.6, 2.4, 4.6); farmhouse(house, glass);
+    this.group.add(y.build(mat), house.build(propMaterial(0.35)), glass.build(this.panes));
 
     const p = new Kit(12);
     fence(p, [[-82, -52], [-54, -52]], rnd); fence(p, [[-44, -52], [-6, -52]], rnd);
     fence(p, [[-79, 34], [-54, 34], [-54, 30]], rnd);
     // Round bales lined up across the lane from the bins.
     for (const [x, z, a] of [[10.6, -49.5, 0.1], [13, -49.7, 0.05], [15.4, -49.5, 0.12], [17.8, -49.8, 0.02], [14.2, -46.7, 1.4]] as const) {
-      p.tube(0.95, 0.95, 1.5, "#b99a57", { at: [x, 0.92, z], rot: [Math.PI / 2, 0, a] }, WOOD, 24);
+      p.tube(0.95, 0.95, 1.5, "#b99a57", { at: [x, 0.92, z], rot: [Math.PI / 2, 0, a] }, HAY, 24);
       for (const s of [0.35, 0.6, 0.82]) for (const e of [1, -1]) p.add(new THREE.TorusGeometry(s, 0.03, 5, 22), "#8f7440", { at: [x - Math.sin(a) * 0, 0.92, z + e * 0.755] });
     }
-    for (let i = 0; i < 9; i++) p.box(1.1, 0.5, 0.55, "#c6a660", { at: [-50.5 + (i % 3) * 1.15 - (i > 5 ? 0.5 : 0), 0.25 + Math.floor(i / 3) * 0.5, -40.5 + (i % 2) * 0.1], rot: [0, (rnd() - 0.5) * 0.15, 0] }, WOOD, 0.12);
+    for (let i = 0; i < 9; i++) p.box(1.1, 0.5, 0.55, "#c6a660", { at: [-50.5 + (i % 3) * 1.15 - (i > 5 ? 0.5 : 0), 0.25 + Math.floor(i / 3) * 0.5, -40.5 + (i % 2) * 0.1], rot: [0, (rnd() - 0.5) * 0.15, 0] }, HAY, 0.12);
     // Mailbox, poles and wire along the road.
     p.box(0.12, 1.1, 0.12, "#6d5a43", { at: [-45.6, 0.55, -53] }); p.round(0.3, 0.3, 0.6, 0.12, "#8b9191", { at: [-45.6, 1.2, -53] }, STEEL); p.box(0.03, 0.2, 0.12, "#b5412c", { at: [-45.42, 1.38, -52.9] });
     const poles = [-190, -152, -114, -76, -38, 0, 38, 76, 114, 152, 190];
@@ -180,7 +195,7 @@ export class Scenery {
     this.group.add(this.rotor);
 
     this.shopLight = new THREE.PointLight("#ffcf87", 0, 24, 1.6); this.shopLight.position.set(-38, 3.9, -43);
-    this.yardLight = new THREE.PointLight("#ffd9a0", 0, 48, 1.5); this.yardLight.position.set(-50, 9, -34);
+    this.yardLight = new THREE.PointLight("#ffd9a0", 0, 48, 1.5); this.yardLight.position.set(-50.5, 8, -35.2);
     this.group.add(this.shopLight, this.yardLight);
 
     this.group.add(this.weeds(poles));
@@ -264,5 +279,6 @@ export class Scenery {
     this.rotor.rotation.x += dt * (1.6 + Math.sin(time * 0.3) * 0.8);
     this.shopLight.intensity = 14 + night * 90;
     this.yardLight.intensity = night * 420;
+    this.panes.emissiveIntensity = night * 0.9;
   }
 }

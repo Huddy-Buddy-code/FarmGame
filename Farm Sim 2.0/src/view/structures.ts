@@ -6,7 +6,7 @@ import type { Pose } from "../game/config";
 import type { Farm } from "../game/farm";
 import type { Tractor } from "../game/tractor";
 import { Kit, propMaterial, seeded } from "./kit";
-import { STEEL, TIN, WOOD, boards, grainBin, roofPlane } from "./scenery";
+import { HAY, STEEL, TIN, WOOD, boards, grainBin, roofPlane } from "./scenery";
 import { weedMesh, weedsAround } from "./yard";
 
 /** An open-front pole shed. The roof is separate so it can be lifted off to look inside. */
@@ -42,10 +42,15 @@ function barn(k: Kit, roof: Kit): void {
   // Gambrel profile, from the eave at t = 0 to the ridge at t = 0.5.
   const profile = (t: number): number => { const u = 1 - Math.abs(t - 0.5) * 2; return u < 0.38 ? u * 6.6 : 2.5 + (u - 0.38) * 2.9; };
   k.box(w + 0.3, 0.1, d + 0.3, "#8d877a", { at: [0, 0.02, 0] }, { rough: 0.9 }).box(w - 0.5, 0.02, d - 0.5, "#7f7462", { at: [0, 0.085, 0] }, { rough: 0.95 });
-  boards(k, x0, z0, x1, z0, h, red);
+  boards(k, x0, z0, x1, z0, h, red, { patched: 0.05 });
+  // A fieldstone footing, and a big door on its track on the end wall.
+  for (let i = 0; i < 90; i++) { const t = rnd(), side = i % 3, x = side ? (side === 1 ? x0 - 0.06 : x1 + 0.06) : x0 + t * w, z = side ? z0 + t * d : z0 - 0.06; k.add(new THREE.DodecahedronGeometry(0.22 + rnd() * 0.12), ["#8b867a", "#77736a", "#9a9384"][i % 3]!, { at: [x, 0.16 + rnd() * 0.14, z], rot: [rnd() * 3, rnd() * 3, 0], scale: side ? [0.55, 0.8, 1.15] : [1.15, 0.8, 0.55] }, { rough: 0.95 }, 0.12); }
+  k.box(0.14, 0.14, 6.4, "#4f5355", { at: [x1 + 0.14, 4.05, -0.9] }, TIN); k.box(0.1, 3.6, 2.9, red, { at: [x1 + 0.13, 2.15, -2.4] }, WOOD);
+  for (const z of [-3.8, -1]) k.box(0.13, 3.6, 0.16, white, { at: [x1 + 0.16, 2.15, z] }, WOOD); for (const y of [0.42, 2.15, 3.88]) k.box(0.13, 0.16, 2.9, white, { at: [x1 + 0.16, y, -2.4] }, WOOD);
+  for (const s of [1, -1]) for (const y of [1.28, 3.02]) k.box(0.12, 0.12, 3.15, white, { at: [x1 + 0.15, y, -2.4], rot: [s * 0.52, 0, 0] }, WOOD);
   boards(k, x0, z1, x1, z1, h, red, { skip: (t) => doors.some((x) => Math.abs(x0 + t * w - x) < open) });
   // The tops of the gables come away with the roof, so you can see in.
-  for (const x of [x0, x1]) { boards(k, x, z0, x, z1, h, red); boards(roof, x, z0, x, z1, h, red, { y: h - 0.02, gable: profile }); }
+  for (const x of [x0, x1]) { boards(k, x, z0, x, z1, h, red, { patched: 0.06 }); boards(roof, x, z0, x, z1, h, red, { y: h - 0.02, gable: profile, patched: 0.06 }); }
   for (const x of doors) {
     for (const s of [1, -1]) k.box(0.2, 4.3, 0.2, white, { at: [x + s * open, 2.15, z1 + 0.06] }, WOOD);
     k.box(open * 2 + 0.2, 0.22, 0.2, white, { at: [x, 4.25, z1 + 0.06] }, WOOD);
@@ -53,12 +58,12 @@ function barn(k: Kit, roof: Kit): void {
   }
   // Posts between the bays, and hay along the back.
   for (let i = 1; i < bays; i++) for (const z of [z0 + 0.4, -1, 3.4]) k.box(0.22, h, 0.22, "#6b5138", { at: [(i - bays / 2) * BAY.w, h / 2, z] }, WOOD, 0.1);
-  for (const [i, x] of doors.entries()) for (let j = 0; j < 2 + (i % 2); j++) k.box(1.05, 0.46, 0.5, "#c6a660", { at: [x - 1.5 + j * 1.12, 0.32, z0 + 0.45] }, WOOD, 0.12);
+  for (const [i, x] of doors.entries()) for (let j = 0; j < 2 + (i % 2); j++) k.box(1.05, 0.46, 0.5, "#c6a660", { at: [x - 1.5 + j * 1.12, 0.32, z0 + 0.45] }, HAY, 0.12);
   for (const z of [z0, z1]) for (const x of [x0, x1]) k.box(0.2, h, 0.2, white, { at: [x, h / 2, z] }, WOOD);
   const e = 0.55, ridge = h + profile(0.5) + 0.1, knee = h + 2.55, kz = (d / 2) * 0.62;
   for (const s of [1, -1]) {
-    roofPlane(roof, 0, 0, w + 1.2, [s * (d / 2 + e), h - 0.45], [s * kz, knee], "#56616a", 0, rnd);
-    roofPlane(roof, 0, 0, w + 1.2, [s * kz, knee], [0, ridge], "#5c6770", 0, rnd);
+    roofPlane(roof, 0, 0, w + 1.2, [s * (d / 2 + e), h - 0.45], [s * kz, knee], "#56616a", 0.05, rnd);
+    roofPlane(roof, 0, 0, w + 1.2, [s * kz, knee], [0, ridge], "#5c6770", 0.05, rnd);
   }
   roof.box(w + 1.3, 0.12, 0.5, "#7d8281", { at: [0, ridge + 0.05, 0] }, TIN);
   // Loft door on the end facing the yard, and a cupola.
@@ -127,7 +132,8 @@ function elevator(k: Kit): void {
   k.box(4.6, 2.9, 3.4, "#d3cbb6", { at: [12, 1.5, 9.6] }, WOOD).box(1.5, 1, 0.08, "#26302f", { at: [11.2, 1.8, 11.33] }, { rough: 0.12 }).box(0.9, 2, 0.08, "#7c2f22", { at: [13.4, 1.2, 11.33] }); roofPlane(k, 12, 0, 5.2, [7.6, 3.0], [11.8, 3.4], "#8a5236", 0.2, rnd);
 }
 
-const mat = propMaterial();
+/** What came with the farm shows its years. What you buy is new. */
+const fresh = propMaterial(0.15), old = propMaterial(1);
 const kits = new Map<BuildKind, { body: THREE.Mesh; roof: THREE.Mesh | null }>();
 /** Each kind is modeled once and copied from there. */
 function model(kind: BuildKind): { body: THREE.Mesh; roof: THREE.Mesh | null } {
@@ -140,6 +146,7 @@ function model(kind: BuildKind): { body: THREE.Mesh; roof: THREE.Mesh | null } {
     if (kind === "bin") { grainBin(k, 0, 0, 3.2, 5.8); handling(k, "bin", 0, [0, 8, 0], [0, 5.9, 3]); }
     if (kind === "bins") handling(k, "bins", -KINDS.bins.spot!.s, [-3.4, 8.7, 0], [-3.2, 6.4, 3.1]);
     if (kind === "elevator") elevator(k);
+    const mat = kind === "barn" || kind === "bins" || kind === "elevator" ? old : fresh;
     kits.set(kind, m = { body: k.build(mat), roof: bays ? roof.build(mat) : null });
   }
   return { body: m.body.clone(), roof: m.roof?.clone() ?? null };

@@ -137,6 +137,7 @@ export const OBSTACLES: Rect[] = [
   { x0: -73, z0: 16, x1: -60, z1: 28 }, // farmhouse
   { x0: -78, z0: -16, x1: -72, z1: -10 }, // windmill
   { x0: -50, z0: 26, x1: -46, z1: 30 }, // oak
+  { x0: -65.4, z0: 6.8, x1: -59.8, z1: 9.6 }, // the truck
 ];
 
 /** Smaller things in the yard. You can brush past them, but not build on them. */

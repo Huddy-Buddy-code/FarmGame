@@ -81,14 +81,14 @@ export class Kit {
   }
 }
 
-/** Reads each shape's metal and roughness. Used for buildings and props. */
-export function propMaterial(): THREE.MeshStandardMaterial {
+/** Reads each shape's metal and roughness. Used for buildings and props. `age` runs from 0, just built, to 1: paint fades and flakes, tin rusts. */
+export function propMaterial(age = 0.25): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uWet: shade.uWet });
+    Object.assign(s.uniforms, { uWet: shade.uWet, uAge: { value: age } });
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aFinish; varying vec3 vFinish; varying vec3 vP;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinish = aFinish; vP = (modelMatrix * vec4(position, 1.0)).xyz;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vFinish; varying vec3 vP; uniform float uWet; ${NOISE}`)
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vFinish; varying vec3 vP; uniform float uWet, uAge; float rusted; ${NOISE}`)
       .replace("#include <color_fragment>", `#include <color_fragment>
         { // Kept up, but outdoors: faint runs of grime, and mud splashed up from below.
           float big = vnoise3(vP * vec3(0.55, 0.4, 0.55)), run = vnoise3(vP * vec3(5.0, 0.45, 5.0)), fine = vnoise3(vP * vec3(17.0, 4.0, 17.0));
@@ -96,11 +96,20 @@ export function propMaterial(): THREE.MeshStandardMaterial {
           run = mix(run, 0.5 + 0.35 * (big - 0.5), smoothstep(0.7, 0.95, abs(normalize(cross(dFdx(vP), dFdy(vP))).y))); // floors don't streak
           c = mix(c, vec3(g), 0.34) * (0.42 + 0.62 * run * (0.5 + big));
           c = mix(c, mix(vec3(0.17, 0.125, 0.08), vec3(0.075, 0.052, 0.034), uWet), smoothstep(1.3, 0.0, vP.y + run * 0.7) * 0.8);
-          c = mix(c, kept, 1.0 - 0.6 * smoothstep(0.7, 0.0, vP.y + run * 0.4));
+          c = mix(c, kept, (1.0 - 0.6 * smoothstep(0.7, 0.0, vP.y + run * 0.4)) * (1.0 - 0.3 * uAge));
+          vec3 facing = abs(normalize(cross(dFdx(vP), dFdy(vP)))); float roof_ = smoothstep(0.35, 0.6, facing.y), wood_ = step(0.86, vFinish.z) * step(vFinish.y, 0.1), tin_ = step(0.5, vFinish.y) * step(0.2, vFinish.z);
+          // Paint: sun-bleached in broad patches, flaking off in long strips down to grey wood, worst near the ground and the eaves.
+          float bleach = smoothstep(0.35, 0.75, vnoise3(vP * vec3(0.35, 0.22, 0.35) + 9.0)), flake = vnoise3(vP * vec3(8.0, 0.9, 8.0) + 4.0) * 0.55 + vnoise3(vP * vec3(23.0, 5.0, 23.0)) * 0.25 + vnoise3(vP * 0.8 + 30.0) * 0.32 + 0.1 * smoothstep(2.2, 0.2, vP.y);
+          c = mix(c, mix(c, vec3(dot(c, vec3(0.33))), 0.3) * 1.16 + 0.012, bleach * wood_ * uAge * 0.75);
+          c = mix(c, vec3(0.185, 0.165, 0.140) * (0.6 + 0.7 * fine), smoothstep(0.665, 0.72, flake) * wood_ * uAge * (1.0 - roof_) * 0.85);
+          // Tin: rust starts in spots and seams, and runs down from there.
+          vec3 down = roof_ > 0.5 ? vP * vec3(2.6, 0.5, 0.5) : vP * vec3(3.6, 0.35, 3.6);
+          float rust_ = vnoise3(down + 13.0) * 0.5 + vnoise3(vP * 0.55 + 70.0) * 0.42 + vnoise3(vP * 7.0) * 0.16;
+          rusted = smoothstep(0.62, 0.78, rust_) * tin_ * uAge; c = mix(c, mix(vec3(0.090, 0.046, 0.026), vec3(0.190, 0.098, 0.052), fine), rusted * 0.58);
           diffuseColor.rgb = c * (1.0 - 0.18 * uWet);
         }`)
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vFinish.z;")
-      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vFinish.y;");
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(vFinish.z, 0.9, rusted * 0.8);")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vFinish.y * (1.0 - rusted * 0.8);");
   };
   return m;
 }
