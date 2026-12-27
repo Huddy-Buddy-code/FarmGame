@@ -1,5 +1,6 @@
 /** The machines that plant and pick corn: planter, grain wagon and combine. */
 import * as THREE from "three";
+import { DUSK, Lamps } from "./lights";
 import { AUGER, WAGON } from "../game/config";
 import type { Tool, Tractor } from "../game/tractor";
 import { Kit, MachineSkin, NOISE } from "./kit";
@@ -148,7 +149,7 @@ export class CombineModel implements Machine {
   private readonly load = heap(2.1, 2.1, 0, 0);
   private readonly skin: MachineSkin;
   private readonly decal = new NameDecal();
-  private readonly lamps = new THREE.SpotLight("#ffe2ab", 0, 50, 0.7, 0.9, 1);
+  private readonly lamps: Lamps;
   private readonly lens = new THREE.MeshStandardMaterial({ color: "#fff3d0", emissive: "#ffdf9a", emissiveIntensity: 0, roughness: 0.2 });
   private out = 0;
   private shake = 0;
@@ -163,8 +164,11 @@ export class CombineModel implements Machine {
     this.driver.scale.setScalar(SCALE); this.driver.position.set(0.66, 2.3, 0);
     this.body.add(k.build(mat), this.decal.mesh, this.load, windows, this.driver);
     for (const s of [1, -1]) for (const z of [0.35, 0.62, 0.88]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.07), this.lens); m.position.set(2.265, 3.53, s * z); m.rotation.y = Math.PI / 2; this.body.add(m); }
-    this.lamps.position.set(1.9, 3.4, 0); this.lamps.target.position.set(12, 0, 0);
-    this.body.add(this.lamps, this.lamps.target);
+    for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.24), this.lens); m.position.set(-5.3, 2.98, s * 0.85); this.body.add(m); }
+    this.lamps = new Lamps(this.body, this.lens, {
+      ahead: [0.35, 0.88].flatMap((z) => [[2.32, 3.53, z], [2.32, 3.53, -z]] as [number, number, number][]), far: [[2.3, 3.53, 0], [18, 0, 0]], near: [[2.3, 3.5, 0], [7, 0, 0]],
+      back: [[-5.36, 2.98, 0.85], [-9.5, 0, 3]], tail: [-5.74, 2.15, 1.02], beacons: [[0.5, 4.12, 0.86], [0.5, 4.12, -0.86]],
+    }, true);
 
     // The unloading auger swings out to the left, and folds back along the side.
     const reach = AUGER.side - 1.05;
@@ -201,7 +205,7 @@ export class CombineModel implements Machine {
     }
   }
 
-  update(dt: number, _real: number, time: number, night: number): void {
+  update(dt: number, real: number, time: number, night: number): void {
     const t = this.unit, head = t.tool!, full = head.grain / head.room;
     this.root.position.set(t.pose.x, 0, t.pose.z); this.root.rotation.y = -t.pose.h;
     for (const w of this.big) w.rotation.z -= (t.speed * dt) / 1.0;
@@ -216,8 +220,7 @@ export class CombineModel implements Machine {
     this.load.visible = full > 0.01;
     this.load.position.y = lerp(3.24, 3.72, full); this.load.scale.y = lerp(0.3, 1, full);
     this.driver.visible = t.engineOn || t.driving || t.order !== null;
-    const lamp = t.engineOn ? night : 0;
-    this.lens.emissiveIntensity = lamp * 3; this.lamps.intensity = lamp * 190;
+    this.lamps.update(real, t.engineOn && night > DUSK, t.signaling);
     this.decal.set(t.name, t.fade); this.skin.update(t.paint, t.fade);
     this.exhaust.set(-3.5, 4.05, -0.5).applyMatrix4(this.root.matrixWorld);
   }

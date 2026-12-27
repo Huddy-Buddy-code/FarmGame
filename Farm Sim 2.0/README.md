@@ -58,6 +58,13 @@ Everything is true size, and 1x is real time (a 10-acre field is close to two ho
 
 Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`). `trees.ts` grows them: limbs that fork and taper, with leaf clusters at the ends, and drooping tiers for spruces. The woods use a lighter version (`far`) of the same trees. The breeze is measured in real meters and is meant to be barely there.
 
+## Machine lights
+`src/view/lights.ts` has them all. Drivers switch on at dusk whenever the engine is running: a far and a near beam ahead, two work lights angled back over the implement, and red tail lights. A tractor's amber beacon turns when it's on the move after dark, outside field work.
+
+The combine's two beacons mean one thing, day or night: it has called a wagon, or has one under the spout (`Tractor.signaling`). They turn on your clock, so they don't become a blur at 60x.
+
+Lights stay in the scene at zero when off, since adding or removing one rebuilds every material. The start of the file swaps in a spot-light loop that skips lights that are off or out of reach; without it the frame rate halves.
+
 ## Grass
 `src/view/grass.ts` photographs thousands of blades once, at load, onto a square that repeats across the ground. Real blades (`scenery.ts`) stand on it only near the camera, thinning out one by one with distance. Ground and blades take their color from the same `grassColor()`, so never tint one without the other, or the patch shows.
 

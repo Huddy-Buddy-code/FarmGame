@@ -4,6 +4,8 @@
  * read well from above.
  */
 import * as THREE from "three";
+import { DUSK, Lamps } from "./lights";
+import type { LampPlan } from "./lights";
 import type { Tool, Tractor } from "../game/tractor";
 import { Kit, MachineSkin, propMaterial } from "./kit";
 import type { Finish } from "./kit";
@@ -100,7 +102,7 @@ export interface TractorShape {
   wheels: { rear: THREE.Object3D; pivot: THREE.Group; front: THREE.Object3D }[];
   rearR: number; frontR: number;
   steering: THREE.Object3D;
-  lenses: THREE.BufferGeometry[]; lamp: V3; exhaust: V3;
+  lenses: THREE.BufferGeometry[]; lamps: LampPlan; exhaust: V3;
   /** How high the driver sits. */
   seat: number;
   /** Where the name goes on the hood: x, y, out to the side, and how the hood tapers. */
@@ -116,7 +118,7 @@ export class TractorModel implements Machine {
   private readonly arms = new THREE.Group();
   private readonly driver = farmer();
   private readonly decal = new NameDecal();
-  private readonly lamps = new THREE.SpotLight("#ffe2ab", 0, 40, 0.62, 0.9, 1.0);
+  private readonly lamps: Lamps;
   private readonly lens = new THREE.MeshStandardMaterial({ color: "#fff3d0", emissive: "#ffdf9a", emissiveIntensity: 0, roughness: 0.2 });
   private shake = 0;
   private lean = 0;
@@ -128,10 +130,9 @@ export class TractorModel implements Machine {
     this.root.scale.setScalar(SCALE);
     this.skin = new MachineSkin(this.root, unit.dirt);
     const mat = this.skin.material, q = this.shape = build(mat);
-    this.body.add(...q.body, this.decal.mesh, this.lamps, this.lamps.target);
+    this.body.add(...q.body, this.decal.mesh);
     for (const g of q.lenses) this.body.add(new THREE.Mesh(g, this.lens));
-    this.lamps.position.set(...q.lamp);
-    this.lamps.target.position.set(9, 0, 0);
+    this.lamps = new Lamps(this.body, this.lens, q.lamps);
     const { x, y, out, taper } = q.name;
     this.decal.mesh.children.forEach((m, i) => { const s = i ? -1 : 1; m.position.set(x, y, s * out); m.rotation.y = (i ? Math.PI : 0) + s * taper; });
     this.driver.position.set(0, q.seat, 0); this.body.add(this.driver);
@@ -168,9 +169,8 @@ export class TractorModel implements Machine {
     this.arms.rotation.z = t.tool && t.tool.kind !== "wagon" ? -THREE.MathUtils.lerp(-0.1, 0.42, t.tool.lift) : 0.1;
 
     this.driver.visible = t.engineOn || t.driving || t.order !== null;
-    const lamp = t.engineOn ? night : 0;
-    this.lens.emissiveIntensity = lamp * 3;
-    this.lamps.intensity = lamp * 130;
+    const lit = t.engineOn && night > DUSK;
+    this.lamps.update(real, lit, lit && !t.field && Math.abs(t.speed) > 2); // the beacon is for the road
     this.decal.set(t.name, t.fade);
     this.skin.update(t.paint, t.fade);
     this.exhaust.set(...q.exhaust).applyMatrix4(this.root.matrixWorld);

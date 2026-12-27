@@ -1,0 +1,98 @@
+/** Lights on machines: beams ahead, work lights angled back over the implement, tail lights, and turning beacons. */
+import * as THREE from "three";
+
+type V3 = [number, number, number];
+
+export interface LampPlan {
+  /** Lamps facing ahead: where they sit. The first pair throws far, the rest light the ground close in. */
+  ahead: V3[]; far: [V3, V3]; near: [V3, V3];
+  /** Work lights on the right: where one sits and what it points at. The left mirrors it. */
+  back: [V3, V3]; tail: V3; beacons: V3[];
+}
+
+// As built, every pixel on screen works out every spot light in full, lit or not, which halved the frame rate.
+// Pass over the ones that are off, and the ones that don't reach. (No spot light here casts a shadow, so that part is left out.)
+{
+  const all = THREE.ShaderChunk.lights_fragment_begin, from = all.indexOf("#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )"), to = all.indexOf("#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )");
+  if (from < 0 || to < from) throw new Error("three.js changed how it does spot lights: see lights.ts");
+  THREE.ShaderChunk.lights_fragment_begin = all.slice(0, from) + `#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )
+    for ( int s = 0; s < NUM_SPOT_LIGHTS; s ++ ) {
+      if ( spotLights[ s ].color == vec3( 0.0 ) ) continue;
+      getSpotLightInfo( spotLights[ s ], geometryPosition, directLight );
+      if ( directLight.visible ) RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+    }
+  #endif
+  ` + all.slice(to);
+}
+
+/** How dark it gets before drivers switch their lights on, from 0 to 1. */
+export const DUSK = 0.12;
+const WARM = "#ffd694", AMBER = "#ffb400", TURNS = 1.15;
+
+let glowArt: THREE.CanvasTexture | null = null;
+function glow(): THREE.CanvasTexture {
+  if (glowArt) return glowArt;
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const g = c.getContext("2d")!, r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [at, a] of [[0, 1], [0.12, 0.75], [0.3, 0.25], [0.6, 0.06], [1, 0]] as const) r.addColorStop(at, `rgba(255,255,255,${a})`);
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  return glowArt = new THREE.CanvasTexture(c);
+}
+
+export class Lamps {
+  private readonly beams: { light: THREE.SpotLight; power: number }[] = [];
+  private readonly white = Lamps.halo(WARM); private readonly red = Lamps.halo("#ff2a14");
+  private readonly tail = new THREE.MeshStandardMaterial({ color: "#a11d16", emissive: "#ff2410", emissiveIntensity: 0, roughness: 0.3 });
+  private readonly spins: { halo: THREE.SpriteMaterial; lens: THREE.MeshStandardMaterial }[] = [];
+  private sweep: THREE.SpotLight | null = null;
+  private on = 0; private call = 0; private turn = 0;
+
+  /** `calls`: this one's beacons also sweep the ground around it. */
+  constructor(private readonly body: THREE.Object3D, private readonly lens: THREE.MeshStandardMaterial, plan: LampPlan, calls = false) {
+    const flip = ([x, y, z]: V3): V3 => [x, y, -z];
+    this.beam(plan.far, 150, 60, 0.5); this.beam(plan.near, 45, 26, 0.95);
+    for (const side of [plan.back, plan.back.map(flip) as [V3, V3]]) { this.beam(side, 55, 24, 0.72); this.glowAt(this.white, side[0], 0.9); }
+    for (const p of plan.ahead) this.glowAt(this.white, p, 0.8);
+    for (const p of [plan.tail, flip(plan.tail)]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.2), this.tail); m.position.set(...p); body.add(m); this.glowAt(this.red, p, 0.55);
+    }
+    for (const p of plan.beacons) {
+      const halo = Lamps.halo("#ffa800"), lens = new THREE.MeshStandardMaterial({ color: "#e58a1c", emissive: "#ff9c00", emissiveIntensity: 0, roughness: 0.2 });
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.18, 12).scale(calls ? 1.5 : 1, calls ? 1.3 : 1, calls ? 1.5 : 1), lens); m.position.set(...p); body.add(m);
+      halo.color.multiplyScalar(calls ? 4 : 2); // far brighter than paint, so it shows by day
+      this.glowAt(halo, p, calls ? 4.2 : 1.6); this.spins.push({ halo, lens });
+    }
+    if (calls) {
+      const at = plan.beacons.reduce((a, b) => [a[0] + b[0] / plan.beacons.length, a[1] + b[1] / plan.beacons.length, a[2] + b[2] / plan.beacons.length] as V3, [0, 1.7, 0] as V3);
+      this.sweep = new THREE.SpotLight(AMBER, 0, 36, 0.5, 0.8, 0.8); this.sweep.position.set(...at); body.add(this.sweep, this.sweep.target);
+    }
+  }
+
+  private static halo(color: string): THREE.SpriteMaterial { return new THREE.SpriteMaterial({ map: glow(), color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }); }
+
+  private glowAt(m: THREE.SpriteMaterial, p: V3, size: number): void { const s = new THREE.Sprite(m); s.position.set(...p); s.scale.setScalar(size); this.body.add(s); }
+
+  private beam([from, to]: [V3, V3], power: number, reach: number, spread: number): void {
+    const light = new THREE.SpotLight(WARM, 0, reach, spread, 0.9, 1);
+    light.position.set(...from); light.target.position.set(...to);
+    this.body.add(light, light.target); this.beams.push({ light, power });
+  }
+
+  /** `lit`: the lights are switched on. `beacon`: the beacons are turning. Both ease in, on your clock and not the farm's. */
+  update(real: number, lit: boolean, beacon: boolean): void {
+    const step = Math.min(1, real * 7);
+    this.on += (Number(lit) - this.on) * step; this.call += (Number(beacon) - this.call) * step;
+    if (this.on < 0.002) this.on = 0; if (this.call < 0.002) this.call = 0;
+    // Always there, just dark: taking a light away would rebuild every material on the farm.
+    for (const b of this.beams) b.light.intensity = b.power * this.on;
+    this.lens.emissiveIntensity = this.on * 4; this.tail.emissiveIntensity = this.on * 2.5;
+    this.white.opacity = this.on * 0.8; this.red.opacity = this.on * 0.7;
+    this.turn = (this.turn + real * TURNS * 6.283) % 6.283;
+    this.spins.forEach((s, i) => {
+      // Brightest as the mirror comes round to face you; never quite out.
+      const flash = Math.max(0, Math.cos(this.turn + i * Math.PI)) ** 5 * this.call;
+      s.halo.opacity = Math.min(1, flash * 1.1 + 0.12 * this.call); s.lens.emissiveIntensity = flash * 5 + this.call * 0.8;
+    });
+    if (this.sweep) { this.sweep.intensity = 260 * this.call; const p = this.sweep.position; this.sweep.target.position.set(p.x + Math.cos(this.turn) * 11, 0, p.z - Math.sin(this.turn) * 11); }
+  }
+}

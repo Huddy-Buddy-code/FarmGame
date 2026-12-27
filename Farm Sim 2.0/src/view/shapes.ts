@@ -132,8 +132,11 @@ export function tractorShape(mat: THREE.Material): TractorShape {
   }
   const axle = new Kit().round(0.2, 0.2, 1.1, 0.05, CAST, { at: [BASE, FRONT, 0] }, IRON).tube(0.09, 0.09, 1.2, CAST, { at: [BASE, FRONT, 0], rot: [Math.PI / 2, 0, 0] }, IRON).build(mat);
   // Headlights set into the nose, and a bar of them along the roof.
-  const lenses = [1, -1].flatMap((s) => [new THREE.BoxGeometry(0.03, 0.05, 0.15).rotateY(s * 0.35).translate(2.835, 1.14, s * 0.16), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(1.2, 2.5, s * 0.3), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(1.2, 2.5, s * 0.52)]);
-  return { body: [k.build(mat), col, loft(rows)], still: [axle], wheels, rearR: REAR_R, frontR: FRONT, steering, lenses, lamp: [2.7, 2.1, 0], exhaust: [1.19, 2.8, 0.42], seat: 1.36, name: { x: 1.72, y: 1.36, out: 0.318, taper: 0.07 } };
+  const lenses = [1, -1].flatMap((s) => [new THREE.BoxGeometry(0.03, 0.05, 0.15).rotateY(s * 0.35).translate(2.835, 1.14, s * 0.16), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(1.2, 2.5, s * 0.3), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(1.2, 2.5, s * 0.52), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(-0.68, 2.5, s * 0.3), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(-0.68, 2.5, s * 0.52)]);
+  return { body: [k.build(mat), col, loft(rows)], still: [axle], wheels, rearR: REAR_R, frontR: FRONT, steering, lenses, 
+    lamps: { ahead: [[2.9, 1.14, 0.17], [2.9, 1.14, -0.17], [1.26, 2.5, 0.41], [1.26, 2.5, -0.41]], far: [[2.85, 1.3, 0], [15, 0, 0]], near: [[1.25, 2.5, 0], [6.5, 0, 0]],
+      back: [[-0.74, 2.5, 0.42], [-4.2, 0, 1.7]], tail: [-0.84, 1.33, 0.78], beacons: [[-0.45, 2.7, -0.5]] },
+    exhaust: [1.19, 2.8, 0.42], seat: 1.36, name: { x: 1.72, y: 1.36, out: 0.318, taper: 0.07 } };
 }
 
 /** The combine, from the axle up. World size. Returns its windows. */
@@ -163,7 +166,7 @@ export function combineShape(k: Kit): THREE.Mesh {
   k.round(2.3, 0.2, 2.06, 0.09, "#ffffff", { at: [1.08, 3.53, 0] }, PAINT).round(2.34, 0.07, 2.1, 0.03, DARK, { at: [1.08, 3.42, 0] }, PLASTIC).tube(0.17, 0.2, 0.1, "#e9e7df", { at: [1.7, 3.68, 0] }, { rough: 0.35 }, 22);
   k.round(0.55, 0.16, 0.6, 0.06, "#2a2d30", { at: [0.62, 2.22, 0] }, PLASTIC).round(0.13, 0.72, 0.56, 0.06, "#2a2d30", { at: [0.32, 2.58, 0], rot: [0, 0, 0.12] }, PLASTIC).bar([1.35, 1.9, 0], [1.2, 2.5, 0], 0.04, DARK, PLASTIC).box(0.03, 0.24, 0.32, "#5fa6c9", { at: [1.3, 2.62, 0.42], rot: [0, 0.5, 0] }, { rough: 0.1 });
   for (const s of [1, -1]) {
-    k.tube(0.06, 0.07, 0.14, "#e58a1c", { at: [0.15, 3.7, s * 0.85] }, { rough: 0.2 }).bar([1.95, 3.35, s * 0.9], [2.1, 3.25, s * 1.32], 0.02, DARK, PLASTIC).round(0.07, 0.4, 0.22, 0.03, DARK, { at: [2.12, 3.05, s * 1.36] }, PLASTIC);
+    k.tube(0.022, 0.03, 0.44, DARK, { at: [0.5, 3.83, s * 0.86] }, IRON).bar([1.95, 3.35, s * 0.9], [2.1, 3.25, s * 1.32], 0.02, DARK, PLASTIC).round(0.07, 0.4, 0.22, 0.03, DARK, { at: [2.12, 3.05, s * 1.36] }, PLASTIC);
     for (const z of [0.35, 0.62, 0.88]) k.box(0.06, 0.09, 0.2, LED, { at: [2.23, 3.53, s * z] }, { rough: 0.15 });
   }
   // Platform over the wheel, and the ladder down ahead of it.

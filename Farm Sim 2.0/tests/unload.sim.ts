@@ -10,13 +10,15 @@ it("unloads on the go, and the wagon keeps well clear of the row ends and the tu
   const { f, a } = farm(), g = f.tractors[2]!, s = f.soil("front");
   plantNow(f, "front", dayOf(5, 1)); f.day = dayOf(10, 20);
   g.give({ kind: "harvest", field: "front" }); a.give({ kind: "haul", field: "front", to: 4 });
-  let moving = 0, stopped = 0, rides = 0, was = false, touching = 0, full = 0, waited = 0;
+  let moving = 0, stopped = 0, rides = 0, was = false, touching = 0, full = 0, waited = 0, signals = 0;
   runUntil(f, () => {
     if (g.pouring && g.server) { if (g.speed > 0.3) moving++; else stopped++; }
     const riding = a.ready && g.pouring, m = g.meet;
     if (riding && !was) { rides++; expect(g.tool!.grain / g.tool!.room).toBeGreaterThan(0.6); }
     was = riding;
+    if (g.signaling) { signals++; expect(g.tool!.grain).toBeGreaterThan(0); }
     if (riding) {
+      expect(g.signaling).toBe(true);
       expect(gap(a.tool!.pose, { x: g.pose.x + Math.cos(g.pose.h) * AUGER.ahead + Math.sin(g.pose.h) * AUGER.side, z: g.pose.z + Math.sin(g.pose.h) * AUGER.ahead - Math.cos(g.pose.h) * AUGER.side })).toBeLessThan(1.7);
       // The nose never gets near the end of the corn.
       const end = m!.stop + ROLLING.end + 3.8, at = (a.pose.x - m!.start.x) * Math.cos(m!.start.h) + (a.pose.z - m!.start.z) * Math.sin(m!.start.h);
@@ -32,6 +34,7 @@ it("unloads on the go, and the wagon keeps well clear of the row ends and the tu
   }, 30000);
   console.log(`front: ${rides} rides, ${Math.round((moving / (moving + stopped)) * 100)}% on the go, waited ${(waited / 60).toFixed(1)} min`);
   expect(s.share(2)).toBe(0);
+  expect(signals).toBeGreaterThan(0); expect(g.signaling).toBe(false); // the beacons stop with the job
   expect(rides).toBeGreaterThan(8);
   expect(moving / (moving + stopped)).toBeGreaterThan(0.75);
   expect(touching).toBe(0);

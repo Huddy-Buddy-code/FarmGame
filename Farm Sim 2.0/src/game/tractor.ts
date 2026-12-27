@@ -220,6 +220,8 @@ export class Tractor {
   get onPlowed(): boolean { return this.farm.soils.some((s) => s.at(this.pose.x, this.pose.z) === PLOWED); }
   /** Tightest turn it takes on a route. A wagon needs more room. */
   get radius(): number { return this.tool?.kind === "wagon" ? 5 : this.spec.turnRadius; }
+  /** The combine wants a wagon, or has one under the spout: its beacons turn. */
+  get signaling(): boolean { return this.calling || this.pouring || this.meet !== null; }
   get busy(): boolean { return this.job !== null; }
   /** How good a part is, 0 to 1. Null if it isn't here: shares belong to the plow. */
   condition(p: PartId): number | null { return p === "shares" ? this.plow?.shares ?? null : this.parts[p]; }
