@@ -40,7 +40,7 @@ Click the date (or press `J`): jump to any day or hour, season buttons, **Finish
 ## The land
 `src/game/land.ts` holds the real fields and gravel roads around a farmstead in Story County, Iowa, traced from the public aerial photo in photo pixels. To add a field, trace its outline there; plowing, routes, clicks and drawing all follow. The third number on a corner is how wide to round it (in meters; under 8 stays sharp), and `wear` lets the sides drift a little. `woods.ts` marks where the photo shows trees, so the driver goes around them. Only the farmyard itself is made up.
 
-Work goes round the edge of a field in laps, and in straight rows across the middle. A lap that never bends tighter than a machine can follow is one closed loop, done in a single trip; a sharp corner splits it, and the machine lifts and turns there. `soil.ts` plans both, and `dubins.ts` (`guiding`) works out where the tractor must drive so the tool behind it stays on the line. In the laps (`BEND` in `trace.ts`), corn, stubble and row marks follow the edge too.
+Work goes round the edge of a field in laps, and in straight rows across the middle. A lap that never bends tighter than a machine can follow is one closed loop, done in a single trip; a sharp corner splits it, and the machine lifts and turns there. `soil.ts` plans both, and `dubins.ts` (`guiding`) works out where the tractor must drive so the tool behind it stays on the line. The laps (`HEADLAND_STRIPS`, three of them) are also where machines turn between rows: `turns.ts` finds a quick way round that stays off the grass, usually swinging out, backing up a little and pulling in. In the laps (`BEND` in `trace.ts`), corn, stubble and row marks follow the edge too.
 
 If a save loses what state a field was in, `Soil.retrace` works it out again from the furrows, seed rows and cut strips on the ground.
 
@@ -95,6 +95,7 @@ Lights stay in the scene at zero when off, since adding or removing one rebuilds
 ## Speed
 Moving the view must stay smooth at every zoom. The graphics card is the limit, not the rules or the panels.
 - Time it while **panning**, at zooms 60, 150, 420 and 900, with tall corn in every field, at 3440x1440. A still camera hides problems. Use the card's own timer (`EXT_disjoint_timer_query_webgl2`), and take turns with the version before.
+- Set the picture's size before every single measurement (a tab can quietly shrink it), check that corn is really standing (`soil.corn(day)`), and use a fresh browser tab for each version.
 - Check what else is using the card first (`nvidia-smi pmon -c 1`): the game open in another browser is enough to ruin the numbers.
 - Never work out what can't be seen. In the ground's shader use `speck`, `cloudy` and `stones`, which cost nothing once finer than a pixel, and keep yard and road work inside their `if`s. `thin` in `scatter.ts` hides plants too small to see; `Country.thin` draws the woods with fewer, bigger leaves from high up.
 - The ground draws after everything solid, so nothing is spent on what trees and roofs hide.

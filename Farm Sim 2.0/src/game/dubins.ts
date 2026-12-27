@@ -21,7 +21,7 @@ export function wrapTau(a: number): number { return ((a % TAU) + TAU) % TAU; }
 /** Signed smallest angle, (-pi, pi]. */
 export function wrapPi(a: number): number { const w = wrapTau(a); return w > Math.PI ? w - TAU : w; }
 
-type Turn = 1 | 0 | -1; // 1 = heading increases, -1 = decreases, 0 = straight
+export type Turn = 1 | 0 | -1; // 1 = heading increases, -1 = decreases, 0 = straight
 interface Word { turns: [Turn, Turn, Turn]; lens: [number, number, number]; total: number }
 
 function words(from: Pose, to: Pose, r: number): Word[] {
@@ -75,7 +75,8 @@ function words(from: Pose, to: Pose, r: number): Word[] {
   return out;
 }
 
-function advance(p: Pose, turn: Turn, ds: number, r: number): Pose {
+/** Keep to a circle, or a straight line, for `ds` meters. Backwards if it's negative. */
+export function advance(p: Pose, turn: Turn, ds: number, r: number): Pose {
   if (turn === 0) return { x: p.x + Math.cos(p.h) * ds, z: p.z + Math.sin(p.h) * ds, h: p.h };
   const h = p.h + (turn * ds) / r;
   return { x: p.x + (turn * r) * (Math.sin(h) - Math.sin(p.h)), z: p.z - (turn * r) * (Math.cos(h) - Math.cos(p.h)), h };
@@ -102,6 +103,14 @@ function sample(from: Pose, w: Word, r: number): PathPoint[] {
 /** Every drivable path between two poses, shortest first. */
 export function dubinsPaths(from: Pose, to: Pose, r: number): PathPoint[][] {
   return words(from, to, r).sort((a, b) => a.total - b.total).map((w) => sample(from, w, r));
+}
+
+/** The same ways, not drawn out yet: how long each is, and where it gets to after `s` meters. In no order. */
+export function dubinsWays(from: Pose, to: Pose, r: number): { total: number; at: (s: number) => Pose; path: () => PathPoint[] }[] {
+  return words(from, to, r).map((w) => ({
+    total: w.total, path: () => sample(from, w, r),
+    at: (s) => { let p = from; for (let i = 0; i < 3 && s > 0; s -= w.lens[i]!, i++) p = advance(p, w.turns[i]!, Math.min(s, w.lens[i]!), r); return p; },
+  }));
 }
 
 export function dubinsLength(from: Pose, to: Pose, r: number): number {

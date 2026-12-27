@@ -17,11 +17,11 @@ import { shade } from "./looks";
 import { groundMesh, level } from "./relief";
 import { Curl, MESH_JUMP, bakeSoil, buildField, lin } from "./soilart";
 import type { SoilMaps } from "./soilart";
-import { TRACE, Traces, traced } from "./trace";
+import { BEND, TRACE, Traces, traced } from "./trace";
 import { soften } from "./treeshade";
 import { YARD_GL, paintYard, yarded } from "./yard";
 
-const MAP_N = 1024, half = (v: number): number => THREE.DataUtils.toHalfFloat(Math.max(-8, Math.min(8, v)));
+const MAP_N = 1024, half = (v: number): number => THREE.DataUtils.toHalfFloat(Math.max(-8, Math.min(BEND + 3, v)));
 
 /** Meters from the nearest road's middle (which side by its sign), that road's half width, and how near a crossing it is. */
 function road(p: Pt): { side: number; half: number; depth: number; cross: number } {
@@ -38,7 +38,7 @@ function road(p: Pt): { side: number; half: number; depth: number; cross: number
   return { ...best, cross: THREE.MathUtils.smoothstep(next, -7, -0.5) };
 }
 
-/** How deep inside a field, road, wood or building's ground each spot is, out to 8 m. With it, where each spot lies across the road. */
+/** How deep inside a field, road, wood or building's ground each spot is, a little past the laps of a field. With it, where each spot lies across the road. */
 function landMap(): { land: THREE.DataTexture; roads: THREE.DataTexture } {
   const N = MAP_N, data = new Uint16Array(N * N * 4), lanes = new Uint16Array(N * N * 4);
   const boxes = FIELDS.map((f) => { const x = f.poly.map((p) => p.x), z = f.poly.map((p) => p.z); return [Math.min(...x) - 8, Math.max(...x) + 8, Math.min(...z) - 8, Math.max(...z) + 8] as const; });

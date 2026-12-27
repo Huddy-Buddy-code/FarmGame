@@ -22,7 +22,7 @@ export const CUT_WIDTH = 1.58;
 /** How far behind the axle bottom `i` turns the soil, and where its clean wall is. */
 export const bottomAt = (i: number): { back: number; wall: number } => ({ back: PLOW_BACK + 0.65 * i, wall: FURROW * (BOTTOMS / 2 - 1 - i) });
 /** Strips left along every edge for turning on, plowed last. */
-export const HEADLAND_STRIPS = 2;
+export const HEADLAND_STRIPS = 3;
 
 export const DAY_START_MIN = 7.5 * 60;
 
@@ -42,7 +42,7 @@ export const OPS: Record<Op, {
 }> = {
   plow: { tool: "plow", name: "Plow", doing: "Plowing", past: "plowed", speed: 2.7, fuel: 9, back: 3, trail: 0.65 * (BOTTOMS - 1), lead: 2.6, runout: 1.3 },
   plant: { tool: "planter", name: "Plant", doing: "Planting", past: "planted", speed: 2.6, fuel: 6, back: 3.3, trail: 0, lead: 2.6, runout: 1.3 },
-  harvest: { tool: "head", name: "Harvest", doing: "Harvesting", past: "harvested", speed: 2.1, fuel: 9, back: -3.9, trail: 0, lead: 3, runout: 5.9 },
+  harvest: { tool: "head", name: "Harvest", doing: "Harvesting", past: "harvested", speed: 2.1, fuel: 9, back: -3.9, trail: 0, lead: 1, runout: 5.9 },
 };
 /** Grain room in bushels, and how far a tool reaches behind the tractor's axle. */
 export const TOOLS: Record<ToolKind, { name: string; room: number; tail: number }> = {

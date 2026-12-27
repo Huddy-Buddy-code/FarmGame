@@ -189,7 +189,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         vec3 mat_ = mix(crust, stalk2 * 0.86, clamp(s2in * (0.12 + cover * 1.1), 0.0, 1.0));
         mat_ = mix(mat_, stalk1 * (0.95 + 0.3 * husks), clamp(s1in * (0.02 + cover * 1.15), 0.0, 1.0));
         // Each pass of the combine leaves its own band, and the ends of the field are run over crosswise.
-        float band = (step(0.5, fract(p.y / 12.8)) - 0.5) * smoothstep(0.02, 0.1, px) * (1.0 - smoothstep(0.8, 3.0, px)), ends = smoothstep(7.6, 6.4, inside);
+        float band = (step(0.5, fract(p.y / 12.8)) - 0.5) * smoothstep(0.02, 0.1, px) * (1.0 - smoothstep(0.8, 3.0, px)), ends = smoothstep(${(BEND + 1.2).toFixed(1)}, ${BEND.toFixed(1)}, inside);
         mat_ *= (0.8 + 0.35 * broad) * (1.0 + 0.07 * band * (1.0 - ends) - 0.05 * ends) * (1.0 - 0.22 * f.b) * (1.0 - 0.3 * uWet);
         float lip = 1.0 - smoothstep(0.3, 2.2, inside + (patchy - 0.5) * 2.0);
         mat_ = mix(mat_, crust, lip * 0.7);

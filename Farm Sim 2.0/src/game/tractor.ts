@@ -13,6 +13,7 @@ import { CORN, price } from "./crop";
 import { Dirt } from "./dirt";
 import { STEP, dubinsLength, dubinsPaths, guiding, joinPaths, straight, wrapPi } from "./dubins";
 import type { PathPoint } from "./dubins";
+import { turnRound } from "./turns";
 import type { Farm } from "./farm";
 import { depthIn } from "./land";
 import type { Pt } from "./land";
@@ -643,9 +644,8 @@ export class Tractor {
       this.pass = next.strip;
       next.strip.by = this.id;
       this.nextSide = op === "plow" ? this.throwSide(soil, next) : 0;
-      const away = !soil.has(this.pose.x, this.pose.z);
-      yield* this.travel(next.start, true, away ? this.spec.roadSpeed : this.spec.turnSpeed + 1);
-      yield* this.follow(next.path, how.speed, { down: { from: 0.9, to: next.length - how.runout } });
+      yield* this.lineUp(soil, next);
+      yield* this.follow(next.path, how.speed, { down: { from: op === "harvest" ? 0 : 0.9, to: next.length - how.runout } });
       next.strip.by = null;
       this.pass = null;
       if (this.full) { this.full = this.calling = false; this.waiting = null; }
@@ -659,6 +659,19 @@ export class Tractor {
       yield* this.unloadCorn(soil);
     } else if (soil.done(op)) { soil.finish(op); if (!farm.tractors.some((o) => o !== this && o.field === soil && o.op === op)) farm.notice(op === "plow" ? `${soil.field.name} done. ${acres} acres turned.` : `${soil.field.name} is planted. ${acres} acres of corn.`, "good"); }
     yield* this.clearField(soil);
+  }
+
+  /** Get to the start of a pass. From the one before, that's a turn on the ground that's worked last, off the grass if there's any way to. */
+  private *lineUp(soil: SoilGrid, next: Pass): Job {
+    const { roads } = this.farm, { wheelbase, turnSpeed, reverseSpeed } = this.spec, near = apart(this.pose, next.start) < 45 && depthIn(soil.field, this.pose) > -6;
+    const legs = near ? turnRound(this.pose, next.start, this.radius, (p) => {
+      if (roads.poseBlocked(p)) return Infinity;
+      // The combine steers with the wheels behind, and carries its head in front.
+      const deep = Math.min(depthIn(soil.field, p), depthIn(soil.field, ahead(p, this.combine ? -wheelbase : wheelbase))), nose = ahead(p, wheelbase), corn = this.op === "harvest" && soil.at(nose.x, nose.z) === PLANTED;
+      return (deep < 1 ? 2 + (1 - deep) * 3 : 0) + (corn ? 8 : 0);
+    }) : null;
+    if (!legs) { yield* this.travel(next.start, true, soil.has(this.pose.x, this.pose.z) ? turnSpeed + 1 : this.spec.roadSpeed); return; }
+    for (const { path, reverse } of legs) yield* this.follow(path, reverse ? reverseSpeed : turnSpeed + 1, { reverse, coast: path === legs[legs.length - 1]!.path });
   }
 
   /** Go for fuel if it's getting low. */
