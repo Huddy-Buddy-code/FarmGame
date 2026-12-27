@@ -68,6 +68,20 @@ describe("plowing", () => {
     expect(plowed(f, "corner")).toBeGreaterThan(0.985);
   });
 
+  it("a shared field isn't finished until the last tractor is, so its strip can't be left behind", () => {
+    const { f, a, b } = farm(), s = f.soil("front");
+    for (const t of [a, b]) t.give({ kind: "plow", field: "front" });
+    runUntil(f, () => s.share(1) > 0.9 && (a.field !== s || b.field !== s), 30000);
+    const last = a.field === s ? a : b;
+    expect(last.field).toBe(s);
+    last.stop();
+    expect(s.share(0)).toBeGreaterThan(0.005);
+    expect(f.whyNot("plow", s)).toBeNull();
+    last.give({ kind: "plow", field: "front" });
+    runUntil(f, idle(last), 9000);
+    expect(s.share(0)).toBe(0);
+  });
+
   it("with no money for fuel it runs dry, and a can gets it moving", () => {
     const { f, a } = farm();
     f.money = 0; a.fuel = 3;

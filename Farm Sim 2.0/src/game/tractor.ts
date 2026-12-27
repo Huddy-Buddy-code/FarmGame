@@ -659,7 +659,8 @@ export class Tractor {
       const picked = soil.picked;
       if (soil.done(op)) { soil.finish(op); farm.notice(`${soil.field.name} is in: ${Math.round(picked).toLocaleString("en-US")} bushels, ${Math.round(picked / soil.field.acres)} an acre.`, "good"); }
       yield* this.unloadCorn(soil);
-    } else if (soil.done(op)) { soil.finish(op); if (!farm.tractors.some((o) => o !== this && o.field === soil && o.op === op)) farm.notice(op === "plow" ? `${soil.field.name} done. ${acres} acres turned.` : `${soil.field.name} is planted. ${acres} acres of corn.`, "good"); }
+    // Whoever is last calls it finished. Someone may still have a strip to do.
+    } else if (soil.done(op) && !farm.tractors.some((o) => o !== this && o.field === soil && o.op === op)) { soil.finish(op); farm.notice(op === "plow" ? `${soil.field.name} done. ${acres} acres turned.` : `${soil.field.name} is planted. ${acres} acres of corn.`, "good"); }
     yield* this.clearField(soil);
   }
 
