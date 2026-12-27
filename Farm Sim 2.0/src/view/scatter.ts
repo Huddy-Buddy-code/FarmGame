@@ -25,7 +25,9 @@ interface Options {
   fragment?: string; head?: string; fragmentHead?: string; uniforms?: Record<string, THREE.IUniform>;
   /** Light it like the ground it stands on instead of by its own faces. */
   upright?: boolean;
-  /** GLSL that shrinks bits away as the camera climbs. By default they go once they're too small to see. */
+  /** Too fine for contact shading, which would only smudge it: drawn last, and left out of the depth picture. */
+  fine?: boolean;
+  /** GLSL that shrinks bits away with distance. By default they thin out one by one, and are gone before the patch's edge. */
   fade?: string;
   /** GLSL for the fragment that throws away what isn't there. Its shadow has the same holes. */
   cutout?: string; shadow?: boolean;
@@ -49,7 +51,7 @@ export function scatter(o: Options): THREE.Mesh {
       .replace("#include <begin_vertex>", /* glsl */ `
         vec2 root = aSpot.xy + ${o.across.toFixed(1)} * floor((uAt.xy - aSpot.xy) / ${o.across.toFixed(1)} + 0.5), off = abs(root - uAt.xy);
         float keep = 1.0 - smoothstep(${(o.across * 0.42).toFixed(2)}, ${(o.across * 0.495).toFixed(2)}, max(off.x, off.y) + hash21(aSpot.xy) * ${(o.across * 0.05).toFixed(2)}), tone = aMore.w, lift = 0.0;
-        ${o.fade ?? "keep *= 1.0 - smoothstep(50.0, 85.0, uAt.z);"} // from up high the patch would show its edges
+        ${o.fade ?? `keep *= smoothstep(0.0, 0.3, 1.0 - smoothstep(${(o.across * 0.36).toFixed(1)}, ${(o.across * 0.72).toFixed(1)}, length(cameraPosition - vec3(root.x, 0.0, root.y))) - 0.7 * hash21(aSpot.yx));`}
         vec3 p = position * vec3(aSpot.w, aSpot.w * aMore.x, aSpot.w); vec3 tint = vec3(1.0); vMore = vec4(0.0);
         p = vec3(cos(aSpot.z) * p.x + sin(aSpot.z) * p.z, p.y, cos(aSpot.z) * p.z - sin(aSpot.z) * p.x); p.xz += aMore.yz * p.y;
         aim(root);
@@ -68,6 +70,7 @@ export function scatter(o: Options): THREE.Mesh {
   // Without its own key, three.js would reuse one kind's shader for another.
   m.customProgramCacheKey = () => o.vertex + (o.fragment ?? "") + o.across;
   const mesh = new THREE.Mesh(g, m);
+  if (o.fine) { m.depthWrite = false; mesh.renderOrder = 1; }
   mesh.frustumCulled = false;
   mesh.receiveShadow = !o.shadow;
   if (o.shadow) {

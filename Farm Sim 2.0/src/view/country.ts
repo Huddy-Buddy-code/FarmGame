@@ -31,9 +31,11 @@ vec3 country(vec2 w){
   vec3 fall = lum * vec3(1.25, 1.0, 0.62) + vec3(0.03, 0.023, 0.012);
   p = mix(p, mix(fall, lum * vec3(1.35, 1.15, 0.85) + 0.018, woods), green * 0.88 * (1.0 - uGreen));
   vec3 plain = mix(vec3(0.11, 0.09, 0.045), vec3(0.17, 0.135, 0.075), fbm(w * 0.05)) * mix(vec3(1.0), vec3(0.62, 0.95, 0.6), uGreen);
-  p = mix(p, lum * vec3(1.3, 1.1, 0.8) + vec3(0.024, 0.018, 0.012), 1.0 - smoothstep(0.02, 0.07, lum)); // no blue shadows
+  p = mix(p, mix(lum * vec3(1.3, 1.1, 0.8) + vec3(0.024, 0.018, 0.012), lum * vec3(1.0, 1.25, 0.5) + vec3(0.026, 0.036, 0.010), uGreen), 1.0 - smoothstep(0.02, 0.07, lum)); // no blue shadows
   p.b = min(p.b, p.r * 0.72); p.g = min(p.g, p.r * (1.02 + 0.5 * uGreen));
   p *= mix(vec3(0.62, 0.575, 0.49), vec3(0.66, 0.68, 0.46), uGreen); p /= 1.0 + max(0.0, dot(p, vec3(0.33)) - 0.08) * 4.0;
+  // Tree shadows and wet spots in the photo read as holes from here, so lift them toward the land around.
+  float bright = dot(p, vec3(0.33)); p *= max(1.0, mix(1.0, 0.075 / max(bright, 0.004), 0.8));
   p = mix(plain, p, uPhotoOn);
   float d = mix(0.5, vnoise(w * 1.3), seen(1.3, w)) * 0.5 + mix(0.5, vnoise(w * 5.0), seen(5.0, w)) * 0.35 + mix(0.5, vnoise(w * 19.0), seen(19.0, w)) * 0.3;
   return p * (0.48 + 0.9 * d);
@@ -113,7 +115,7 @@ export class Country {
     const parts = Array.from({ length: KINDS }, (_, v) => {
       const k = new Kit(30 + v), r = seeded(60 + v), grove = new Grove(k, r, true);
       branches(k, 0, 0, 1, r, 2, 4, 0.55);
-      for (let b = 0; b < 6; b++) grove.blob((r() - 0.5) * 0.5, 0.55 + r() * 0.32, (r() - 0.5) * 0.5, 0.22, 0.9, ["#6d5f4a", "#7c6a4e", "#5d5344"], 46, 0.04);
+      for (let b = 0; b < 6; b++) grove.blob((r() - 0.5) * 0.5, 0.55 + r() * 0.32, (r() - 0.5) * 0.5, 0.22, 0.9, ["#927c52", "#a07f4c", "#7f6c48"], 46, 0.04);
       return [grove.build(), k.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }))];
     });
     const blocks = new Map<string, [number, number][]>();

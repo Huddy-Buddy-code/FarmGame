@@ -3,8 +3,9 @@ import { COMBINE, PRICES } from "../src/game/config";
 import { CORN, bushels, dateText, dayOf, growth, price, ripeDay, season, stand } from "../src/game/crop";
 import { forecast } from "../src/game/forecast";
 import type { Farm } from "../src/game/farm";
+import { FLATTENS, SOWN, STRIDE } from "../src/game/marks";
 import type { Tractor } from "../src/game/tractor";
-import { farm, gap, idle, plantNow, runReal, runUntil } from "./help";
+import { farm, gap, idle, plantNow, run, runReal, runUntil } from "./help";
 
 const combine = (f: Farm): Tractor => f.tractors.find((t) => t.combine)!;
 /** All the corn there is, wherever it's got to. */
@@ -12,6 +13,18 @@ const corn = (f: Farm): number => f.stored + f.sold + f.tractors.reduce((n, t) =
 const skipTo = (f: Farm, day: number): void => { expect(f.skip((day - f.day + 365) % 365)).toBe(true); runReal(f, 20); expect(f.day).toBe(day); };
 
 describe("the corn itself", () => {
+  it("is knocked down by tires once it stands, but not while it's seed", () => {
+    for (const [days, flat] of [[3, false], [70, true]] as const) {
+      const { f, a } = farm(), at = f.soil("corner").field.center;
+      plantNow(f, "corner", f.day - days);
+      a.pose = { x: at.x, z: at.z, h: 0 }; f.driver = a; a.input.throttle = 1;
+      run(f, 4);
+      const kinds = Array.from({ length: f.marks.count }, (_, i) => f.marks.data[i * STRIDE + 12]!).filter((k) => k < SOWN);
+      expect(kinds.length).toBeGreaterThan(0);
+      expect(kinds.every((k) => (k % 1 === FLATTENS) === flat)).toBe(true);
+    }
+  });
+
   it("planted around May 1st it ripens in early September, and dries after that", () => {
     const planted = dayOf(5, 1), ripe = ripeDay(planted)!;
     expect(ripe).toBeGreaterThan(dayOf(8, 25));

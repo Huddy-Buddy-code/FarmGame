@@ -9,7 +9,8 @@ import { OBSTACLES, YARD } from "../game/config";
 import type { Pose } from "../game/config";
 import type { Farm } from "../game/farm";
 import { FIELDS, LAND, depthIn, depthInRoad, wooded } from "../game/land";
-import { NOISE } from "./kit";
+import { GRASS, GRASS_MAP, bakeGrass } from "./grass";
+import { NOISE, seeded } from "./kit";
 import { COUNTRY, PHOTO } from "./country";
 import { shade } from "./looks";
 import { Curl, MESH_JUMP, bakeSoil, buildField, lin } from "./soilart";
@@ -84,8 +85,10 @@ export class Ground {
   private readonly curls: { curl: Curl; travelled: number; last: Pose | null; bite: number }[] = [];
   private readonly land = landMap();
   private built = -1;
+  private readonly grass: THREE.Texture;
 
   constructor(renderer: THREE.WebGLRenderer, tractors: number) {
+    this.grass = bakeGrass(renderer, seeded(41));
     this.traces = new Traces(renderer);
     traced.tLand.value = this.land;
     this.soilMaps = { soil: bakeSoil(renderer), now: this.now };
@@ -98,15 +101,12 @@ export class Ground {
   private buildTop(): void {
     const m = new THREE.MeshStandardMaterial({ roughness: 1 });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, traced, shade, { tPlan: { value: this.plan } });
+      Object.assign(s.uniforms, traced, shade, { tPlan: { value: this.plan }, tGrass: { value: this.grass } });
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vW;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xz;");
       s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-        varying vec2 vW; uniform sampler2D tPlan; uniform float uWet; ${NOISE} ${TRACE} ${COUNTRY}
+        varying vec2 vW; uniform sampler2D tPlan; uniform float uWet; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP}
         const vec2 Y0 = vec2(${YARD.x0.toFixed(1)}, ${YARD.z0.toFixed(1)}), YS = vec2(${(YARD.x1 - YARD.x0).toFixed(1)}, ${(YARD.z1 - YARD.z0).toFixed(1)});
         vec2 slope; float gloss;
-        // Straw lying every which way, thinning to its average color from afar.
-        float straw(vec2 p, float f){ float s = 0.0; p += (vec2(vnoise(p * 2.3), vnoise(p * 2.3 + 17.0)) - 0.5) * 0.22; for (int i = 0; i < 4; i++) { float a = float(i) * 0.83 + 0.25; vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * p; s = max(s, smoothstep(0.62, 0.8, vnoise(vec2(q.x * f * 0.14, q.y * f) + float(i) * 9.0))); }
-          return mix(0.3, s, 1.0 - smoothstep(0.25, 0.8, f * length(fwidth(p)))); }
         // Loose stones: x is how much stone is here, y its shade. Fades out from afar.
         vec2 stones(vec2 p, float cover){ vec2 c = floor(p), f = fract(p); vec2 best = vec2(0.0, 0.5);
           for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 g = vec2(float(i), float(j)); float h = hash21(c + g);
@@ -140,12 +140,10 @@ export class Ground {
 
         // A scuffed lip of bare dirt where grass meets the field.
         float lip = smoothstep(-1.3, 0.1, inside + (n2 - 0.5) * 1.6 + (n3 - 0.5) * 0.6);
-        // Grass over bare earth, dead or green by the season.
-        vec3 dead = mix(${lin("#5b5236")}, ${lin("#857450")}, smoothstep(0.3, 0.7, n1 * 0.6 + n2 * 0.5));
-        dead = mix(dead, ${lin("#565a35")}, plan.a * 0.55 + 0.2 * smoothstep(0.5, 0.7, n1));
-        dead = mix(dead, mix(${lin("#46562a")}, ${lin("#6f7a3c")}, smoothstep(0.3, 0.7, n1 * 0.6 + n2 * 0.5)), uGreen);
-        dead = mix(dead * 0.55, dead * 1.25, straw(vW, 24.0) * 0.6 + n4 * 0.4);
-        dead = mix(dead, ${lin("#4d3e2b")}, clamp(smoothstep(0.56, 0.72, n2) * 0.55 + trk * 0.8, 0.0, 1.0));
+        // Grass, dead or green by the season, with earth showing where it's thin or driven on.
+        vec2 lea = meadow(vW); vec3 blade = grassAt(vW), usual = grassMean(); blade = mix(blade, usual, 0.35 * plan.a);
+        vec3 plain_ = grassColor(usual.r, usual.g, lea), dead = grassColor(blade.r, blade.g, lea);
+        dead = mix(dead, ${lin("#5d4c36")} * (0.8 + 0.4 * n4), clamp(0.3 * smoothstep(0.55, 0.78, n2) * (1.0 - blade.r) + trk * 0.6, 0.0, 1.0));
         // Yard: packed, rutted, stony.
         vec3 yd = mix(${lin("#8d7a60")}, ${lin("#6b5a45")}, n2) * (0.72 + 0.3 * n3 + 0.2 * n4);
         yd = mix(yd, mix(${lin("#6a6154")}, ${lin("#a89c88")}, st.y), st.x * 0.7); yd = mix(yd, mix(${lin("#5c5345")}, ${lin("#9a8d78")}, st2.y), st2.x * 0.6);
@@ -163,12 +161,15 @@ export class Ground {
         // The yard runs out into the real land around it: the photo from a distance, grass and earth up close.
         float home = smoothstep(0.5, 11.0, rim + (n2 - 0.5) * 9.0);
         vec3 wild = country(vW); float near_ = 1.0 - smoothstep(0.03, 0.16, length(fwidth(vW)));
-        wild = mix(wild, dead * clamp(dot(wild, vec3(0.33)) / 0.1, 0.55, 1.5) * mix(vec3(1.0), wild / max(dot(wild, vec3(0.33)), 0.01), 0.6), near_ * 0.62);
-        wild = mix(wild, mix(${lin("#3d2f20")}, ${lin("#6e5638")}, n4 * 0.6 + n3 * 0.4), smoothstep(0.3, 0.9, land.b) * 0.7);
+        // The photo gives the lay of the land; the grass gives it its nap.
+        wild *= mix(vec3(1.0), dead / max(plain_, vec3(0.004)), 0.8);
+        wild = mix(wild, dead * clamp(dot(wild, vec3(0.33)) / max(dot(dead, vec3(0.33)), 0.01), 0.8, 1.25), near_ * 0.8);
+        wild = mix(wild, mix(mix(${lin("#4a3a28")}, ${lin("#75603f")}, n4 * 0.6 + n3 * 0.4), ${lin("#4c5230")} * (0.75 + 0.5 * n4), 0.55 * uGreen), smoothstep(0.1, 1.0, land.b) * 0.65);
         wild = mix(wild, ${lin("#4d3e2b")} * (1.0 - 0.35 * uWet), trk * 0.6) * (1.0 - 0.22 * uWet);
         col = mix(wild, col, max(max(lip * 0.85, home), pad));
         col = mix(col, gravel * mix(vec3(0.72, 0.7, 0.66), vec3(0.42, 0.4, 0.37), uWet), road);
-        slope *= mix(near_, 1.0, max(home, pad));
+        float turf = (1.0 - road) * (1.0 - pad) * (1.0 - smoothstep(0.25, 0.7, plan.r + (n2 - 0.5) * 0.7 + (n3 - 0.5) * 0.35)) * (1.0 - lip);
+        slope *= mix(near_, 1.0, max(home, pad)) * (1.0 - 0.85 * turf);
         diffuseColor.rgb = col;`)
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor = 1.0 - gloss;")
         .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(normalize(vec3(-slope.x, 1.0, -slope.y)), 0.0)).xyz);");

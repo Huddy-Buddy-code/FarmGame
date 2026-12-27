@@ -16,14 +16,15 @@ export class Finish {
   private readonly contact = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
   private readonly u = {
     tPic: { value: this.picture.texture }, tDepth: { value: this.picture.depthTexture }, tContact: { value: this.contact.texture },
-    uUnproj: { value: new THREE.Matrix4() }, uWorld: { value: new THREE.Matrix4() }, uHalf: { value: new THREE.Vector2() }, uPx: { value: 1 },
+    uUnproj: { value: new THREE.Matrix4() }, uWorld: { value: new THREE.Matrix4() }, uHalf: { value: new THREE.Vector2() }, uFull: { value: new THREE.Vector2() }, uPx: { value: 1 },
     uFocus: { value: new THREE.Vector4() }, uTime: { value: 0 }, uHaze: { value: new THREE.Color() }, uFar: { value: 1 }, uExposure: { value: 1 },
     uSat: { value: 1 }, uContrast: { value: 1 }, uTint: { value: new THREE.Color() }, uClouds: { value: 0 }, uFaded: { value: 0 }, uDay: { value: 1 },
   };
   private readonly shadeMat = new THREE.ShaderMaterial({
     uniforms: this.u, vertexShader: VERT, depthTest: false, depthWrite: false, toneMapped: false,
-    fragmentShader: /* glsl */ `varying vec2 vUv; uniform sampler2D tDepth; uniform mat4 uUnproj; uniform vec2 uHalf; uniform float uPx;
-      vec3 at(vec2 uv){ vec4 p = uUnproj * vec4(vec3(uv, texture2D(tDepth, uv).x) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+    fragmentShader: /* glsl */ `varying vec2 vUv; uniform sampler2D tDepth; uniform mat4 uUnproj; uniform vec2 uHalf, uFull; uniform float uPx;
+      // Work from the exact spot each depth was taken at. Anywhere between, sloping ground seems to shade itself, in stripes.
+      vec3 at(vec2 uv){ uv = (floor(uv * uFull) + 0.5) / uFull; vec4 p = uUnproj * vec4(vec3(uv, texture2D(tDepth, uv).x) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
       void main(){
         vec2 px = 1.0 / uHalf; vec3 p = at(vUv);
         vec3 r = at(vUv + vec2(px.x, 0.0)) - p, l = p - at(vUv - vec2(px.x, 0.0)), u = at(vUv + vec2(0.0, px.y)) - p, d = p - at(vUv - vec2(0.0, px.y));
@@ -56,7 +57,10 @@ export class Finish {
         float l = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         gl_FragColor.rgb = max(mix(vec3(l), gl_FragColor.rgb, uSat), 0.0);
         #include <colorspace_fragment>
-        vec3 s = gl_FragColor.rgb; s = clamp((s - 0.4 * uDay) * mix(1.12, uContrast, uDay) + 0.4 * uDay, 0.0, 1.0);
+        vec3 s = gl_FragColor.rgb; s = clamp(s, 0.0, 1.0);
+        // Contrast with a soft end at both sides, so shade keeps its detail instead of going black.
+        float mid = mix(0.25, 0.4, uDay), k = mix(1.05, uContrast, uDay);
+        s = mix(mid * pow(s / mid, vec3(k)), 1.0 - (1.0 - mid) * pow((1.0 - s) / (1.0 - mid), vec3(k)), step(mid, s));
         s = mix(s, vec3(0.78, 0.68, 0.52), uFaded);
         s += (hash21(gl_FragCoord.xy + fract(uTime * 7.0) * 91.0) - 0.5) * (0.035 + 0.25 * uFaded);
         gl_FragColor = vec4(s, 1.0);
@@ -73,7 +77,7 @@ export class Finish {
   render(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, focus: THREE.Vector3, zoom: number, time: number, day: number): void {
     const size = r.getDrawingBufferSize(new THREE.Vector2()), u = this.u;
     if (this.picture.width !== size.x || this.picture.height !== size.y) { this.picture.setSize(size.x, size.y); this.contact.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2)); }
-    u.uHalf.value.set(this.contact.width, this.contact.height);
+    u.uFull.value.copy(size); u.uHalf.value.set(this.contact.width, this.contact.height);
     u.uPx.value = this.contact.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
     u.uUnproj.value.copy(camera.projectionMatrixInverse);
     u.uWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);

@@ -44,7 +44,7 @@ export class TreeShade {
             #endif
             vec2 g = p.xz - uSun.xz / max(uSun.y, 0.12) * p.y;
             gl_Position = vec4((g - vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)})) / vec2(${W.toFixed(1)}, ${D.toFixed(1)}) * 2.0 - 1.0, 0.0, 1.0); }`,
-        fragmentShader: `void main(){ gl_FragColor = vec4(${isLeaf ? "0.3" : "1.0"}, 0.0, 0.0, 1.0); }`,
+        fragmentShader: `void main(){ gl_FragColor = vec4(${isLeaf ? "0.13" : "1.0"}, 0.0, 0.0, 1.0); }`,
       });
       const copy = mesh.clone();
       copy.material = m;

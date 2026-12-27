@@ -16,7 +16,7 @@ import type { PathPoint } from "./dubins";
 import type { Farm } from "./farm";
 import { depthIn } from "./land";
 import type { Pt } from "./land";
-import { CUT, REAPED, SOWN, TIRE_FRONT, TIRE_REAR, track } from "./marks";
+import { CUT, FLATTENS, REAPED, SOWN, TIRE_FRONT, TIRE_REAR, track } from "./marks";
 import type { Track } from "./marks";
 import { PLANTED, PLOWED } from "./soil";
 import type { SoilGrid, Strip } from "./soil";
@@ -870,10 +870,16 @@ export class Tractor {
   private leaveMarks(): void {
     const { marks, soils, clock: time } = this.farm, t = this.pose, p = this.tool, cos = Math.cos(t.h), sin = Math.sin(t.h);
     const x = (dx: number, dz: number): number => t.x + cos * dx - sin * dz, z = (dx: number, dz: number): number => t.z + sin * dx + cos * dz;
-    this.tires.forEach((w, i) => marks.lay(this.wheels[i]!, x(w.dx, w.dz - w.w / 2), z(w.dx, w.dz - w.w / 2), x(w.dx, w.dz + w.w / 2), z(w.dx, w.dz + w.w / 2), time));
+    const up = soils.filter((g) => g.next === "harvest" && this.farm.day > g.planted + 14);
+    const roll = (tr: Track, ax: number, az: number, bx: number, bz: number): void => {
+      const kind = Math.floor(tr.kind) + (up.some((g) => g.at((ax + bx) / 2, (az + bz) / 2) === PLANTED) ? FLATTENS : 0);
+      if (kind !== tr.kind) { tr.kind = kind; tr.open = -1; }
+      marks.lay(tr, ax, az, bx, bz, time);
+    };
+    this.tires.forEach((w, i) => roll(this.wheels[i]!, x(w.dx, w.dz - w.w / 2), z(w.dx, w.dz - w.w / 2), x(w.dx, w.dz + w.w / 2), z(w.dx, w.dz + w.w / 2)));
     if (p?.kind === "wagon") {
       const q = p.pose, c = Math.cos(q.h), n = Math.sin(q.h);
-      WAGON_TIRES.forEach((w, i) => { const a = w.dz - w.w / 2, b = w.dz + w.w / 2; marks.lay(p.wheels[i]!, q.x - n * a, q.z + c * a, q.x - n * b, q.z + c * b, time); });
+      WAGON_TIRES.forEach((w, i) => { const a = w.dz - w.w / 2, b = w.dz + w.w / 2; roll(p.wheels[i]!, q.x - n * a, q.z + c * a, q.x - n * b, q.z + c * b); });
     }
 
     const down = p !== null && p.lift < 0.35 && this.speed > 0.1, s = p?.side ? -1 : 1;

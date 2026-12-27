@@ -132,7 +132,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
       // Two layers of the same square, one turned and shrunk, so the repeat never shows.
       float clod(vec2 p, float lod){ return 0.62 * textureLod(tSoil, p / ${TILE.toFixed(1)}, lod).r + 0.38 * textureLod(tSoil, TURN * p / 2.1 + 0.37, lod + 0.6).r; }
       float relief(vec2 p){ return ground(p, 0.0) + amp * clod(p, lodS); }
-      vec2 slopeAll; float roughV; float sunlit; float nook;`)
+      vec2 slopeAll; float roughV; float sunlit; float nook; float roofed;`)
       .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
         vec2 w0 = vW.xz, dx = dFdx(w0), dy = dFdy(w0); float px = max(length(dx), length(dy)), inside = landAt(w0).r;
         if (inside < 0.42 * vnoise(w0 * 0.9) + 0.2 * vnoise(w0 * 5.0) + 0.08 * vnoise(w0 * 19.0)) discard;
@@ -166,7 +166,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         // Fresh behind the combine it's all husks and leaf. A winter rots most of that away.
         vec4 corn = cornAt(p); float husks = corn.w * (1.0 - 0.45 * smoothstep(0.2, 0.7, f.b));
         crust = mix(crust, mix(${lin("#8d744a")}, ${lin("#c9b07c")}, clamp(grain * 0.7 + (patchy - 0.35), 0.0, 1.0)) * (0.55 + 0.6 * lump), husks * (0.42 + 0.3 * row));
-        float cover = clamp(0.75 * husks + 0.36 + 0.5 * row - 0.2 + (patchy - 0.5) * 2.4 + (broad - 0.5) * 1.2 + (vnoise(p * 3.1) - 0.5) * 0.7, 0.04, 1.0) * (1.0 - 0.6 * smoothstep(0.2, 0.7, f.b));
+        float cover = clamp(0.75 * husks + 0.36 + 0.5 * row - 0.2 + ((patchy - 0.5) * 2.4 + (broad - 0.5) * 1.2) * (1.0 - 0.6 * smoothstep(0.03, 0.2, px)) + (vnoise(p * 3.1) - 0.5) * 0.7, 0.04, 1.0) * (1.0 - 0.6 * smoothstep(0.2, 0.7, f.b));
         vec2 off = -uSun.xz * 0.012; float under = max(smoothstep(0.12, 0.3, textureLod(tSoil, (p - off) / ${TILE.toFixed(1)}, lodS).b), smoothstep(0.12, 0.3, textureLod(tSoil, TURN * (p - off) / 2.1 + 0.37, lodS).b));
         crust *= 1.0 - 0.5 * under * cover * (1.0 - far);
         vec3 mat_ = mix(crust, stalk2 * 0.86, clamp(s2in * (0.12 + cover * 1.1), 0.0, 1.0));
@@ -175,11 +175,11 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         float lip = 1.0 - smoothstep(0.3, 2.2, inside + (patchy - 0.5) * 2.0);
         mat_ = mix(mat_, crust, lip * 0.7);
         // Under corn it's shaded; from high up, the corn is painted on.
-        float shut = smoothstep(0.3, 1.7, corn.x), line = 0.5 + 0.5 * cos((p.y - 0.4) * 7.854), thin = 1.0 - smoothstep(0.1, 0.35, px);
+        float shut = smoothstep(0.3, 1.7, corn.x); roofed = bed * max(smoothstep(0.3, 1.0, corn.x), smoothstep(0.05, 0.2, corn.x) * smoothstep(0.06, 0.2, px)); float line = 0.5 + 0.5 * cos((p.y - 0.4) * 7.854), thin = 1.0 - smoothstep(0.1, 0.35, px);
         line = mix(0.4, pow(line, 3.0), thin);
-        soil *= 1.0 - 0.6 * shut * bed;
-        vec3 leafy = cornColor(0.8, 0.0, corn.y, clamp(0.5 + (patchy - 0.5) * 1.2 + (broad - 0.5), 0.0, 1.0), 1.0 - smoothstep(0.1, 0.9, corn.x)) * (0.75 + 0.35 * vnoise(p * 1.4) * thin);
-        soil = mix(soil, leafy * mix(1.0, 0.62 + 0.5 * line, shut), bed * smoothstep(0.03, 0.2, corn.x) * mix(line * smoothstep(0.03, 0.12, px) * min(1.0, 0.35 + corn.x), smoothstep(0.12, 0.3, px), shut));
+        vec3 leafy = cornFar(corn, 0.25 + 0.5 * (vnoise(p * 0.09) * 0.6 + vnoise(p * 0.31) * 0.4));
+        soil = mix(soil, mix(soil * 0.45, leafy * 0.42, 0.65), shut * bed); // light comes down through the leaves in their color
+        soil = mix(soil, leafy * mix(1.0, 0.75 + 0.3 * line, shut), bed * smoothstep(0.03, 0.2, corn.x) * mix(line * smoothstep(0.03, 0.12, px) * min(1.0, 0.35 + corn.x), smoothstep(0.12, 0.3, px), shut));
         diffuseColor.rgb = mix(mat_, soil, plowed);
 
         // Lie of the ground, from its true height on every side.
@@ -197,9 +197,12 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
 
         // Rain lies in the bottoms of the furrows.
         float pool = uWet * plowed * smoothstep(-0.1, -0.135, big + lump * 0.05) * smoothstep(0.42, 0.55, patchy * 0.5 + broad * 0.5);
-        diffuseColor.rgb = mix(diffuseColor.rgb, ${lin("#4a4a44")}, pool * 0.8); slopeAll *= 1.0 - pool; roughV = mix(roughV, 0.08, pool); sunlit = mix(sunlit, 1.0, pool);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${lin("#4a4a44")}, pool * 0.8); slopeAll *= 1.0 - pool; roughV = mix(roughV, 0.08, pool); sunlit = mix(sunlit, 1.0, pool);
+        float painted = shut * bed * smoothstep(0.05, 0.18, px); sunlit = mix(sunlit, 1.0, painted); nook = mix(nook, 1.0, painted); slopeAll *= 1.0 - painted;`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = roughV;")
       .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(normalize(vec3(-slopeAll.x, 1.0, -slopeAll.y)), 0.0)).xyz);")
+      // Ground under corn is already painted in its shade. The corn's own shadow on top would turn every gap black.
+      .replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.replace("? getShadow( directional", "? roofed + (1.0 - roofed) * getShadow( directional"))
       .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
         reflectedLight.directDiffuse *= mix(1.0, sunlit, uDay); reflectedLight.directSpecular *= mix(1.0, sunlit, uDay);
         reflectedLight.indirectDiffuse *= nook; reflectedLight.indirectSpecular *= nook;`);

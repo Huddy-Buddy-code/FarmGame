@@ -9,7 +9,7 @@
  * land gets, and however many machines are on it.
  *
  * Channels: r = height in meters, g = plowed (above 1: how much trash shows; 3: planted),
- * b = packed by tires, a = when it was turned.
+ * b = packed by tires (above 1: rolled over standing corn), a = when it was turned.
  */
 import * as THREE from "three";
 import { CUT_WIDTH } from "../game/config";
@@ -93,6 +93,7 @@ const TIRE_FRAG = /* glsl */ `varying vec2 vUv, vP; varying float vKind; ${NOISE
     float side = abs(vUv.x - 0.5) * 2.0;
     float lug = vKind < 0.5 ? step(0.45, fract(vUv.y * 2.6 + side * 0.55 + step(0.5, vUv.x) * 0.5)) : step(0.4, fract(vUv.x * 3.0));
     float v = (1.0 - smoothstep(0.8, 1.0, side)) * (0.5 + 0.5 * lug) * (0.75 + 0.25 * vnoise(vP * 2.0));
+    v += step(0.1, fract(vKind)) * smoothstep(0.0, 0.3, v);
     gl_FragColor = vec4(-9.0, -9.0, v, -9.0); // keeps the larger value, so only "packed" changes
   }`;
 

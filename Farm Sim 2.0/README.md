@@ -40,22 +40,25 @@ Everything is true size, and 1x is real time (a 10-acre field is close to two ho
 - Add `?farm=test` to the address to play a separate farm. Use it for testing, so nobody's real farm gets touched.
 
 ## Looks
-**Menu** (or `L`) changes the light and weather (`src/view/looks.ts`). Pictures are in `looks/`.
+**Menu** (or `L`) changes the light and weather (`src/view/looks.ts`). Pictures are in `looks/`, including a before-and-after of the softer world.
 - **Dust & sun** is the main look. **Mud season**, **Clear day**, **Harvest evening** and **Old photograph** are meant to come and go with the weather and time of day later on.
 - All are set in a real place. `country.ts` loads public USDA/USGS aerial photos of Story County, Iowa while playing (needs internet; falls back to plain ground), shifts them from summer to late fall, and stands 3D trees where the photo shows woods. `finish.ts` adds contact shading, haze and film grain.
 - Machines and buildings are the modern set only. `shapes.ts` has the tractor and combine bodies. The old set and the "Model farm" look were removed; the code as it was then is in `attic/before-modern-only.zip`.
 
-Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`).
+Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`), and their leaves are cut-out sprigs, or needles on evergreens.
+
+## Grass
+`src/view/grass.ts` photographs thousands of blades once, at load, onto a square that repeats across the ground. Real blades (`scenery.ts`) stand on it only near the camera, thinning out one by one with distance. Ground and blades take their color from the same `grassColor()`, so never tint one without the other, or the patch shows.
 
 ## Soil
 - `src/game/marks.ts` is the lasting record: every furrow and tire track as a shape, with straight runs merged into one. A plow bottom only marks the ground while it's down and moving forward.
 - `src/view/trace.ts` draws that record into four maps: fine around the camera, coarser further out, coarsest for the whole land. The near three wrap around as the camera moves, so only newly seen strips get drawn. Cost doesn't grow with more land or more machines.
 - `src/view/soilart.ts` turns the maps into shaped ground: one mesh that follows the camera, finest in the middle. `Curl` is the slice of earth rolling off each blade.
-- `src/view/scatter.ts` does the same for stalks, grass and clods: one patch that wraps around the camera.
+- `src/view/scatter.ts` does the same for stalks, grass and clods: one patch that wraps around the camera. Things fade by distance from the camera, before the patch ends, so its square edge never shows.
 - Turned soil starts dark and dries paler over the day. The plow throws soil toward ground that's already turned.
 
 ## Corn
-`src/view/corn.ts` draws it three ways: whole plants near the camera, cut-out pictures of rows further off, and painted ground from way up. The pictures are taken at load from the game's own camera angle, so the switch barely shows. All of them read the soil maps, so corn disappears exactly where the combine has cut. `season()` in `crop.ts` sets how green the grass and trees are.
+`src/view/corn.ts` draws it three ways: whole plants near the camera, cut-out pictures of rows further off, and painted ground from way up. The pictures are taken at load from the game's own camera angle. The levels swap plant by plant with distance and share one set of colors and shading (`cornColor`, `cornDeep`, `cornFar`), so the switch doesn't show. Ground under tall corn is painted shaded and ignores the corn's shadow. Tires only knock corn down once it's standing (`FLATTENS` in `marks.ts`). All of them read the soil maps, so corn disappears exactly where the combine has cut. `season()` in `crop.ts` sets how green the grass and trees are.
 
 ## Where things are
 - `src/game/`: the rules. No graphics, fully tested. Start with `config.ts` (all the numbers) and `farm.ts`. `tractor.ts` carries out orders, `route.ts` finds the way, `forecast.ts` estimates how long orders take (tests hold it to within 10% on every field), `buildings.ts` is what can be built.
