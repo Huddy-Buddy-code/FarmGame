@@ -95,19 +95,23 @@ function field(id: string, name: string, rows: number, outline: [number, number,
 
 /**
  * Square corners are about as tight as they can be and still have every lap
- * driven in one go: the inside one bends 9 m tighter than the edge does, which
+ * driven in one go: the inside one bends 13 m tighter than the edge does, which
  * leaves it just wider than the combine can turn.
  */
 export const FIELDS: Field[] = [
-  field("front", "Front field", 0, [[1123, 784, 16], [1334, 783, 15], [1335, 878, 17], [1123, 878, 15]]),
-  field("corner", "Corner field", 0, [[1124, 898, 15], [1332, 898, 16.5], [1332, 966, 15.5], [1280, 966, 80], [1215, 975, 80], [1131, 973, 16]]),
-  field("middle", "Middle field", 0, [[1220, 668, 16], [1338, 666, 17], [1338, 776, 15], [1196, 777, 4], [1220, 748, 30]]),
-  field("back", "Back field", 0, [[1142, 504, 17], [1336, 502, 15], [1337, 657, 16], [1145, 658, 15.5]]),
+  field("front", "Front field", 0, [[1123, 784, 18.5], [1334, 783, 18], [1335, 878, 19.5], [1123, 878, 18]]),
+  field("corner", "Corner field", 0, [[1124, 898, 18], [1332, 898, 19], [1332, 966, 18], [1280, 966, 80], [1215, 975, 80], [1131, 973, 18.5]]),
+  field("middle", "Middle field", 0, [[1220, 668, 18.5], [1338, 666, 19.5], [1338, 776, 18], [1196, 777, 4], [1220, 748, 30]]),
+  field("back", "Back field", 0, [[1142, 504, 19.5], [1336, 502, 18], [1337, 657, 18.5], [1145, 658, 18]]),
 ];
 
-/** How wide the corners were in farms saved with the first rounded fields. */
-const WIDER: Record<string, number[]> = { front: [30, 24, 34, 22], corner: [22, 32, 24, 150, 150, 27], middle: [26, 34, 23, 4, 45], back: [36, 25, 32, 24] };
-export const widerOutline = (f: Field): Pt[] => wear(f.corners, WIDER[f.id]!, f.corners[0]!.x + f.corners[0]!.z).poly;
+/** How wide the corners were in farms saved with earlier outlines, by the number each was saved under. */
+const EARLIER: Record<number, Record<string, number[]>> = {
+  2: { front: [30, 24, 34, 22], corner: [22, 32, 24, 150, 150, 27], middle: [26, 34, 23, 4, 45], back: [36, 25, 32, 24] },
+  3: { front: [16, 15, 17, 15], corner: [15, 16.5, 15.5, 80, 80, 16], middle: [16, 17, 15, 4, 30], back: [17, 15, 16, 15.5] },
+};
+/** The outline a farm was saved with. The first ones had square corners. */
+export const earlierOutline = (f: Field, shape = 1): Pt[] => { const r = EARLIER[shape]?.[f.id]; return r ? wear(f.corners, r, f.corners[0]!.x + f.corners[0]!.z).poly : f.corners; };
 
 /**
  * Ways into the fields. The two along the road have a gravel entrance across the

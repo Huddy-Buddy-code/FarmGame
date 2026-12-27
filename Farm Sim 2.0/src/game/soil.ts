@@ -4,14 +4,14 @@ import type { Op, Pose } from "./config";
 import { bushels, growth, ripeDay, stand } from "./crop";
 import type { Stand } from "./crop";
 import { wrapPi } from "./dubins";
-import { depthIn, widerOutline } from "./land";
+import { depthIn, earlierOutline } from "./land";
 import type { Edge, Field, Pt } from "./land";
 import { CUT, SOWN, STRIDE } from "./marks";
 import type { Marks } from "./marks";
 
 const CELL = 0.4;
 /** Goes up when the fields are drawn differently. */
-const SHAPE = 3;
+const SHAPE = 4;
 /** An open lap is followed this far past its ends, to reach into the corner. */
 const PAST = 12;
 export const STUBBLE = 0, PLOWED = 1, PLANTED = 2;
@@ -160,7 +160,7 @@ export class SoilGrid {
   /** Everything worth saving about it. */
   pack() { const { op, planted, sown, picked } = this; return { op, planted, sown, picked, state: this.state.slice(), shape: SHAPE }; }
   unpack(s: ReturnType<SoilGrid["pack"]>): void {
-    const { op, planted, sown, picked } = s, state = s.shape === SHAPE ? s.state : this.reshaped(s.state, s.shape === 2 ? widerOutline(this.field) : this.field.corners);
+    const { op, planted, sown, picked } = s, state = s.shape === SHAPE ? s.state : this.reshaped(s.state, earlierOutline(this.field, s.shape));
     if (state.length !== this.state.length) return;
     Object.assign(this, { op, planted, sown, picked });
     this.state.set(state);

@@ -59,9 +59,9 @@ export const IN_ROW = /* glsl */ `vec2 inRow(vec2 w){ float d = landAt(w).r; if 
 
 const VERT = /* glsl */ `attribute vec4 a, b, c; attribute vec2 k; uniform vec4 uRect; uniform float uNow, uFirst; varying vec2 vUv, vP; varying float vT, vSeed, vKind;
   void main(){
-    // The combine clears a touch wider than its rows, so no sliver is left between two passes round a bend.
-    float side = k.x > ${SOWN}.5 ? mix(-0.06, 1.06, position.x) : position.x;
-    vP = mix(mix(a.xy, a.zw, side), mix(b.xy, b.zw, side), position.y); vUv = vec2(position.x, mix(c.x, c.y, position.y)); vT = mix(c.z, c.w, position.y); vSeed = k.y; vKind = k.x;
+    // The planter and the combine work a touch wider than their rows, so no sliver of what was there shows between two passes.
+    float side = k.x > ${CUT}.5 ? mix(-0.06, 1.06, position.x) : position.x;
+    vP = mix(mix(a.xy, a.zw, side), mix(b.xy, b.zw, side), position.y); vUv = vec2(side, mix(c.x, c.y, position.y)); vT = mix(c.z, c.w, position.y); vSeed = k.y; vKind = k.x;
     // Depth is time: whatever happened last ends up on top, whatever order it's drawn in.
     gl_Position = vec4((vP - uRect.xy) / uRect.zw * 2.0 - 1.0, 0.98 - 1.96 * (vT - uFirst) / (uNow - uFirst + 1.0), 1.0); }`;
 
@@ -77,7 +77,6 @@ const CUT_FRAG = /* glsl */ `varying vec2 vUv, vP; varying float vT, vSeed, vKin
     }
     if (vKind > ${CUT}.5) { // Planted: worked down fine, with a pressed groove along each of the four rows.
       float r = abs(fract(vUv.x * 4.0) - 0.5) * 0.8, crumbs = vnoise(vP * 9.0) * 0.6 + vnoise(vP * 23.0) * 0.4;
-      if (min(vUv.x, 1.0 - vUv.x) * 3.2 < 0.1 * vnoise(vP * 5.0)) discard;
       float ridge = 0.045 * smoothstep(0.03, 0.08, r) * (1.0 - smoothstep(0.1, 0.27, r)), slot = -0.035 * (1.0 - smoothstep(0.015, 0.05, r)) * (0.7 + 0.3 * step(0.3, fract(vUv.y * 5.0)));
       gl_FragColor = vec4(-0.015 + ridge + slot + (crumbs - 0.5) * 0.045 + (vnoise(vP * 1.7) - 0.5) * 0.03, 3.0, 0.0, vT); return;
     }

@@ -175,7 +175,9 @@ export class Farm {
       const q = ahead(o.pose, 8), next = ahead(o.pose, 16), crossing = Math.abs(Math.sin(o.pose.h - h)) > 0.5, me = ahead(t.pose, 5), dx = x - o.pose.x, dz = z - o.pose.z, on = dx * Math.cos(o.pose.h) + dz * Math.sin(o.pose.h), side = Math.abs(dz * Math.cos(o.pose.h) - dx * Math.sin(o.pose.h));
       if (on > 2 && on < 16 && side < 3.2) return false;
       const by = (p: Pt, near_: number): boolean => far(p, me) < near_ && far(p, me) < far(p, t.pose);
-      return by(q, 7) || (crossing && by(next, 17)) || (!o.cutting && by(o.pose, 15));
+      // Stop short of where it will turn. Already in there, keep going and get out.
+      const turn = ahead(o.path[o.path.length - 1]!, 6), turning = o.pass && far(turn, o.pose) < 51 && far(turn, t.pose) > 14;
+      return by(q, 7) || (crossing && (by(next, 17) || (turning && by(turn, 14)))) || (!o.cutting && by(o.pose, 15));
     });
     if (c) return c;
     return this.tractors.find((o) => {

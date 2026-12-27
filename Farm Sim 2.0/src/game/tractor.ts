@@ -43,6 +43,8 @@ export type Order =
   /** Put the tool away, then go to its own spot. */
   | { kind: "home" };
 export type FieldOrder = Extract<Order, { kind: Op }>;
+/** How far onto the grass a machine may swing to turn round in one go, in meters. */
+const ROUND_OUT = 7;
 export const isFieldwork = (o: Order | null): o is FieldOrder => o !== null && o.kind in OPS;
 
 export interface LogEntry { year: number; day: number; hours: number; text: string }
@@ -661,9 +663,18 @@ export class Tractor {
     yield* this.clearField(soil);
   }
 
-  /** Get to the start of a pass. From the one before, that's a turn on the ground that's worked last, off the grass if there's any way to. */
+  /**
+   * Get to the start of a pass. From the one before, that's one round turn at
+   * the end of the field, a little way onto the grass if need be. Where there's
+   * no room for it, or the machine's too big, it backs up to make the turn.
+   */
   private *lineUp(soil: SoilGrid, next: Pass): Job {
     const { roads } = this.farm, { wheelbase, turnSpeed, reverseSpeed } = this.spec, near = apart(this.pose, next.start) < 45 && depthIn(soil.field, this.pose) > -6;
+    const round = near && dubinsPaths(this.pose, next.start, this.radius).find((path) => path.every((p) => {
+      const nose = ahead(p, wheelbase);
+      return !roads.poseBlocked(p) && depthIn(soil.field, p) > -ROUND_OUT && !(this.op === "harvest" && soil.at(nose.x, nose.z) === PLANTED);
+    }));
+    if (round) { yield* this.follow(round, turnSpeed + 1, { coast: true }); return; }
     const legs = near ? turnRound(this.pose, next.start, this.radius, (p) => {
       if (roads.poseBlocked(p)) return Infinity;
       // The combine steers with the wheels behind, and carries its head in front.

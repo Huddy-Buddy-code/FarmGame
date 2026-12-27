@@ -12,7 +12,7 @@ it("plows each lap round a rounded field in one trip, without lifting at the cor
   soil.unpack({ ...s, op: "plow" });
   expect(soil.share(1)).toBeCloseTo(1 - soil.edge, 1);
   const laps = soil.strips.filter((q) => q.lap);
-  expect(laps.map((q) => q.lap!.closed)).toEqual([true, true, true]);
+  expect(laps.map((q) => q.lap!.closed)).toEqual([true, true, true, true]);
   let down = 0, was = false, skips = 0, cut: boolean[] = [];
   const blades = (a as unknown as { bottoms: Track[] }).bottoms;
   a.give({ kind: "plow", field: "corner" });
@@ -24,6 +24,6 @@ it("plows each lap round a rounded field in one trip, without lifting at the cor
     return idle(a)();
   }, 9000);
   expect(soil.share(1)).toBe(1);
-  expect(down).toBe(3);
+  expect(down).toBe(4);
   expect(skips).toBe(0);
 });

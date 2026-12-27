@@ -21,8 +21,8 @@ export const PLOW_WIDTH = BOTTOMS * FURROW;
 export const CUT_WIDTH = 1.58;
 /** How far behind the axle bottom `i` turns the soil, and where its clean wall is. */
 export const bottomAt = (i: number): { back: number; wall: number } => ({ back: PLOW_BACK + 0.65 * i, wall: FURROW * (BOTTOMS / 2 - 1 - i) });
-/** Strips left along every edge for turning on, plowed last. */
-export const HEADLAND_STRIPS = 3;
+/** Strips left along every edge for turning on, plowed last. Four is room for a tractor to swing right round in one go. */
+export const HEADLAND_STRIPS = 4;
 
 export const DAY_START_MIN = 7.5 * 60;
 

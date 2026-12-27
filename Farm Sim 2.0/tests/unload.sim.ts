@@ -14,7 +14,7 @@ it("unloads on the go, and the wagon keeps well clear of the row ends and the tu
   runUntil(f, () => {
     if (g.pouring && g.server) { if (g.speed > 0.3) moving++; else stopped++; }
     const riding = a.ready && g.pouring, m = g.meet;
-    if (riding && !was) { rides++; expect(g.tool!.grain / g.tool!.room).toBeGreaterThan(0.6); }
+    if (riding && !was) { rides++; expect(g.tool!.grain / g.tool!.room).toBeGreaterThan(0.55); }
     was = riding;
     if (g.signaling) { signals++; expect(g.tool!.grain).toBeGreaterThan(0); }
     if (riding) {

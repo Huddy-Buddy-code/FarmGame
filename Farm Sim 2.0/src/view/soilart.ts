@@ -17,6 +17,8 @@ import { soften } from "./treeshade";
 /** Size of the seamless square, in meters. */
 const TILE = 3.2;
 export const TIME_UNIT = 1000;
+/** How much drier planted ground looks than its age, in those units. */
+const SEEDBED = "0.34";
 export const lin = (hex: string): string => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 
 /** r = clod height, g = shade of each clod, b = straw (0 none, brighter is paler), a = fine grain. */
@@ -169,7 +171,8 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
 
         // Turned earth: dark where it's fresh or low, pale where sun and wind reach it.
         float moist; float high = clamp(smoothstep(-0.14, 0.17, big) * 0.65 + lump * 0.75 + (broad - 0.5) * 0.7, 0.0, 1.0);
-        vec3 soil = earth(f.a, high, clamp(tone * 0.7 + broad * 0.5, 0.0, 1.0), grain, moist);
+        // A seedbed is worked so fine it dries almost at once, so one pass hardly differs from the next.
+        vec3 soil = earth(f.a - ${SEEDBED} * bed, high, clamp(tone * 0.7 + broad * 0.5, 0.0, 1.0), grain, moist);
         soil = mix(soil, soil * vec3(0.66, 0.64, 0.63), press);
         float s1in = smoothstep(0.12, 0.3, s1.b), s2in = smoothstep(0.12, 0.3, s2.b), far = smoothstep(0.012, 0.05, px);
         s1in = mix(s1in, s1.b * 1.35, far); s2in = mix(s2in, s2.b * 1.35, far);
@@ -310,7 +313,7 @@ export function looseClods(maps: SoilMaps, rnd: () => number): THREE.Group {
       vertex: /* glsl */ `vec4 f = trace(root, 0.0); f.b = min(f.b, 1.0);
         keep *= smoothstep(0.5, 0.8, f.g) * (1.0 - 0.75 * smoothstep(2.2, 2.8, f.g)) * (1.0 - 0.9 * smoothstep(0.2, 0.6, f.b));
         lift = 0.03 + settle(f) + aSpot.w * 0.25;
-        vMore = vec4(f.a, smoothstep(-0.14, 0.17, lift), tone, clamp(position.y * 0.5 + 0.6, 0.0, 1.0));`,
+        vMore = vec4(f.a - ${SEEDBED} * smoothstep(2.2, 2.8, f.g), smoothstep(-0.14, 0.17, lift), tone, clamp(position.y * 0.5 + 0.6, 0.0, 1.0));`,
       fragment: "float moist; diffuseColor.rgb = earth(vMore.x, clamp(vMore.y * 0.5 + vMore.w * 0.6, 0.0, 1.0), vMore.z, 0.35 + 0.4 * vMore.z, moist) * (0.45 + 0.6 * vMore.w);",
     }));
   }
