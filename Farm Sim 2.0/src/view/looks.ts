@@ -51,7 +51,7 @@ export const shade = {
   /** Toward the sun (or moon), and how much daylight there is. */
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uDay: { value: 1 }, tTrees: { value: new THREE.Texture() as THREE.Texture },
   /** The season: how green the grass is, and how far the leaves have turned. */
-  uGreen: { value: 0 }, uTurn: { value: 0 },
+  uGreen: { value: 0 }, uTurn: { value: 0 }, /** Leaves lying about: thick in fall, gone by summer. */ uFallen: { value: 0 },
   uWet: { value: 0 }, uLeaves: { value: 1 }, uLeafSize: { value: 1 },
   tPhoto: { value: new THREE.Texture() as THREE.Texture }, uPhotoRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uPhotoOn: { value: 0 },
 };

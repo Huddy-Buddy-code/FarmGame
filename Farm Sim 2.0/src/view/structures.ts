@@ -7,6 +7,7 @@ import type { Farm } from "../game/farm";
 import type { Tractor } from "../game/tractor";
 import { Kit, propMaterial, seeded } from "./kit";
 import { STEEL, TIN, WOOD, boards, grainBin, roofPlane } from "./scenery";
+import { weedMesh, weedsAround } from "./yard";
 
 /** An open-front pole shed. The roof is separate so it can be lifted off to look inside. */
 function shed(k: Kit, roof: Kit, kind: BuildKind): void {
@@ -169,6 +170,8 @@ class Structure {
     }
     turned.rotation.y = Math.PI / 2;
     this.root.add(turned);
+    const weeds = weedsAround(b);
+    if (weeds.length) this.root.add(weedMesh(weeds, seeded(b.id)));
     this.place();
   }
 

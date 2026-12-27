@@ -295,7 +295,7 @@ export class Stage {
     const dir = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
     shade.uSun.value.copy(dir); shade.uDay.value = day;
     const s = season(this.farm.moment);
-    shade.uGreen.value = s.green; shade.uTurn.value = s.turned;
+    shade.uGreen.value = s.green; shade.uTurn.value = s.turned; shade.uFallen.value = (1 - s.leaves) * (1 - s.green);
     // In steps, since each change redraws the shade under every tree.
     shade.uLeaves.value = Math.round(s.leaves * 40) / 40; shade.uLeafSize.value = Math.round((l.leafSize + (Math.max(0.68, l.leafSize) - l.leafSize) * s.green) * 20) / 20;
     const span = Math.min(330, Math.max(14, this.zoom * 0.95)), cam = this.sun.shadow.camera;

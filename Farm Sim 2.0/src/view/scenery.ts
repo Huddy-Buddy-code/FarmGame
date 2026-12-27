@@ -10,6 +10,8 @@ import { Grove } from "./trees";
 import { scatter, scatterAt, wind } from "./scatter";
 import type { Bit } from "./scatter";
 import { looseClods } from "./soilart";
+import { YARD_GL, roughGrass, weedLine, weedMesh, weedRing, yarded } from "./yard";
+import type { Weed } from "./yard";
 
 export const TIN: Finish = { metal: 0.6, rough: 0.42 };
 export const STEEL: Finish = { metal: 0.75, rough: 0.35 };
@@ -181,7 +183,25 @@ export class Scenery {
     this.yardLight = new THREE.PointLight("#ffd9a0", 0, 48, 1.5); this.yardLight.position.set(-50, 9, -34);
     this.group.add(this.shopLight, this.yardLight);
 
+    this.group.add(this.weeds(poles));
     this.plants(ground, rnd);
+  }
+
+  /** Weeds round everything that came with the farm. The buildings you put up bring their own. */
+  private weeds(poles: number[]): THREE.Mesh {
+    const w: Weed[] = [], r = seeded(88);
+    weedLine(w, -45.4, -48.4, -30.6, -48.4, 0, -1, r); weedLine(w, -45.4, -48.4, -45.4, -40.6, -1, 0, r); weedLine(w, -30.6, -48.4, -30.6, -40.6, 1, 0, r); // workshop
+    weedRing(w, -21.8, -44, 3.65, r, 1, true); weedRing(w, -15, -44.6, 2.75, r, 1, true);
+    weedLine(w, -71.7, 17.9, -61.3, 17.9, 0, -1, r, 0.6); weedLine(w, -61.3, 18, -61.3, 25, 1, 0, r, 0.5); weedLine(w, -71.7, 18, -71.7, 25, -1, 0, r, 0.8); // house
+    for (const [x0, z0, x1, z1] of [[-82, -52, -54, -52], [-44, -52, -6, -52], [-79, 34, -54, 34]] as const) { weedLine(w, x0, z0, x1, z1, 0, 1, r, 1.1); weedLine(w, x0, z0, x1, z1, 0, -1, r, 1.1); }
+    weedLine(w, -54, 34, -54, 30, 1, 0, r);
+    for (const x of poles) weedRing(w, x, -52.8, 0.16, r, 3);
+    for (const sx of [1, -1]) for (const sz of [1, -1]) weedRing(w, -75 + sx * 1.3, -13 + sz * 1.3, 0.12, r, 4);
+    weedRing(w, -76, -8.4, 1.42, r, 0.9); weedRing(w, -45.6, -53, 0.1, r, 4);
+    weedLine(w, -60.4, 17.2, -57.4, 17.2, 0, 1, r, 0.6); weedLine(w, -60.4, 16, -57.4, 16, 0, -1, r);
+    weedLine(w, 9.6, -48.6, 18.8, -48.6, 0, 1, r, 0.7); weedLine(w, 9.6, -50.6, 18.8, -50.6, 0, -1, r);
+    for (const [x, z, h] of YARD_TREES) weedRing(w, x, z, h * 0.045, r, 1.4);
+    return weedMesh(w, r);
   }
 
   /** Loose clods on turned ground. Hidden when there's none in sight. */
@@ -206,11 +226,12 @@ export class Scenery {
     const grass = /* glsl */ `vec4 land = landAt(root); vec2 inYard = min(root - ${vec(YARD.x0, YARD.z0)}, ${vec(YARD.x1, YARD.z1)} - root);
       vec4 plan = texture2D(tPlan, (root - ${vec(YARD.x0, YARD.z0)}) / ${vec(YARD.x1 - YARD.x0, YARD.z1 - YARD.z0)}) * step(0.0, min(inYard.x, inYard.y));
       keep *= step(land.r, -0.2) * step(land.g, -0.25) * step(land.a, 0.1) * step(max(plan.r, plan.b), 0.3) * step(plan.g, 0.5);
-      p *= 1.0 - plan.a * 0.42;
+      vec3 wear = wearAt(root), grown = growthAt(root); keep *= step(wear.r, 0.4 + 0.3 * tone) * step(max(grown.r, grown.g * 0.75), 0.35 + 0.6 * tone); p.y *= 1.0 - 0.5 * grown.r;
+      p *= 1.0 - growthAt(root).b * 0.45;
       float trod = min(1.0, trace(root, 0.0).b), gust = sin(uWind * 1.6 + root.x * 0.16 + root.y * 0.11) * 0.6 + sin(uWind * 3.7 + root.x * 0.7) * 0.25;
       p.x += gust * 0.16 * p.y * (1.0 - trod);
       p.y *= 1.0 - 0.8 * smoothstep(0.2, 0.6, trod);`;
-    const uniforms = { tPlan: { value: ground.plan }, uGreen: shade.uGreen }, head = `uniform sampler2D tPlan; uniform float uGreen; ${GRASS}`;
+    const uniforms = { tPlan: { value: ground.plan }, uGreen: shade.uGreen, ...yarded }, head = `uniform sampler2D tPlan; uniform float uGreen; ${GRASS} ${YARD_GL}`;
     // Tufts of bent blades. Colored just like the ground they stand on, so they melt into it.
     const tuft = (blades: number, spread: number, wide: number): THREE.BufferGeometry => {
       const thin: number[] = [], idx: number[] = [];
@@ -228,7 +249,9 @@ export class Scenery {
       p.y *= 0.75 + 0.5 * lea.y;
       tint = grassColor(high / 0.34, fract(tone + position.x * 3.0), lea);`;
     // A thin scattering out to where blades get too small to see, and a thick one close in.
+    const home = `(texture2D(tPlan, (root - ${vec(YARD.x0, YARD.z0)}) / ${vec(YARD.x1 - YARD.x0, YARD.z1 - YARD.z0)}) * step(0.0, min(min(root.x - ${YARD.x0.toFixed(1)}, ${YARD.x1.toFixed(1)} - root.x), min(root.y - ${YARD.z0.toFixed(1)}, ${YARD.z1.toFixed(1)} - root.y))))`;
     this.group.add(
+      roughGrass({ value: ground.plan }, home),
       scatter({ across: 96, count: 62000, shape: tuft(8, 0.34, 0.008), upright: true, fine: true, uniforms, head, place: () => bit(96, 0.85 + rnd() * 0.45, 1, 0.1), vertex }),
       scatter({ across: 40, count: 46000, shape: tuft(9, 0.22, 0.0055), upright: true, fine: true, uniforms, head, place: () => bit(40, 0.75 + rnd() * 0.4, 1, 0.1), vertex }),
     );
