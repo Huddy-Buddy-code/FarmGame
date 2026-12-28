@@ -1,5 +1,6 @@
 /** Everything on the land that isn't a machine: buildings, trees, fences, grass. */
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { YARD, YARD_TREES } from "../game/config";
 import { Kit, propMaterial, seeded } from "./kit";
 import type { Finish } from "./kit";
@@ -21,7 +22,13 @@ export const SHEET: Finish = { metal: 0.2, rough: 0.42 };
 export const STEEL: Finish = { metal: 0.75, rough: 0.35 };
 export const WOOD: Finish = { rough: 0.9 };
 /** Just under wood's roughness, so it isn't taken for painted boards and doesn't flake. */
+// The exact roughness is what tells the surface code in kit.ts which photo to use.
 export const HAY: Finish = { rough: 0.84 };
+/** Galvanized sheet, ribbed where it stands upright. */
+export const GALV: Finish = { metal: 0.6, rough: 0.36 };
+/** Poured concrete, and a concrete floor with joints sawn in it. */
+export const CONCRETE: Finish = { rough: 0.82 };
+export const FLOOR: Finish = { rough: 0.83 };
 
 /** A wall of upright boards between two points, with a peak if `gable` is set. */
 export function boards(k: Kit, x0: number, z0: number, x1: number, z1: number, h: number, hex: string, opts: { y?: number; gable?: (t: number) => number; skip?: (t: number, y: number) => boolean; /** How many boards have been replaced over the years. */ patched?: number; /** Sheet metal instead of wood. */ tin?: boolean } = {}): void {
@@ -47,8 +54,8 @@ export function roofPlane(k: Kit, cx: number, cz: number, alongX: number, a: [nu
 
 function workshop(k: Kit, rnd: () => number): void {
   const cx = -38, z1 = -39.6, z0 = -48.4, x0 = -45.4, x1 = -30.6, h = 4.6, tin = "#dcdeda", post = "#4a5054", cz = (z0 + z1) / 2;
-  k.box(15.6, 0.14, 13.4, "#a5a096", { at: [cx, 0.03, cz + 1.8] });
-  k.box(9, 0.02, 4.4, "#77726a", { at: [cx, 0.11, z1 + 1] });
+  k.box(15.6, 0.14, 13.4, "#a5a096", { at: [cx, 0.03, cz + 1.8] }, FLOOR);
+  k.box(9, 0.02, 4.4, "#77726a", { at: [cx, 0.11, z1 + 1] }, CONCRETE);
   boards(k, x0, z0, x1, z0, h + 1, tin, { tin: true }); boards(k, x0, z0, x0, z1, h, tin, { tin: true, gable: (t) => 1 - t }); boards(k, x1, z0, x1, z1, h, tin, { tin: true, gable: (t) => 1 - t });
   roofPlane(k, cx, 0, 15.8, [z0 - 0.4, h + 1.15], [z1 + 0.9, h - 0.05], "#4b565d", 0, rnd);
   k.box(x1 - x0 + 0.06, 1, 0.16, "#3d454a", { at: [cx, 0.5, z0] }, { rough: 0.6 }); for (const x of [x0, x1]) k.box(0.16, 1, z1 - z0, "#3d454a", { at: [x, 0.5, cz] }, { rough: 0.6 });
@@ -68,13 +75,30 @@ function workshop(k: Kit, rnd: () => number): void {
   k.box(15, 0.25, 0.18, "#c9a02c", { at: [cx, 4.1, -44] }, STEEL); k.box(0.4, 0.45, 0.35, "#c9a02c", { at: [-36.5, 3.8, -44] }, STEEL); k.tube(0.025, 0.025, 1.6, "#3a3d3f", { at: [-36.5, 2.9, -44] }, STEEL);
 }
 
+/** A small square bale: soft corners, and two strings round it the long way. */
+export function squareBale(k: Kit, x: number, y: number, z: number, turn = 0): void {
+  k.add(new RoundedBoxGeometry(1.1, 0.5, 0.55, 3, 0.06), "#c2a25e", { at: [x, y, z], rot: [0, turn, 0] }, HAY, 0.12);
+  for (const s of [0.13, -0.13]) k.box(1.112, 0.512, 0.016, "#7d5a2c", { at: [x + Math.sin(turn) * s, y, z + Math.cos(turn) * s], rot: [0, turn, 0] }, { rough: 0.7 });
+}
+/** A round bale on its side, wound from the middle out, with net wrap round it. */
+function roundBale(k: Kit, x: number, z: number, turn: number): void {
+  const R = 0.95, y = 0.9;
+  k.add(new THREE.LatheGeometry([[0, -0.72], [0.5, -0.75], [0.86, -0.74], [0.93, -0.69], [R, -0.6], [R + 0.012, 0], [R, 0.6], [0.93, 0.69], [0.86, 0.74], [0.5, 0.75], [0, 0.72]].map(([a, b]) => new THREE.Vector2(a, b)), 28), "#b0925a", { at: [x, y, z], rot: [Math.PI / 2, 0, turn] }, HAY, 0.08);
+  for (const e of [1, -1]) for (let r = 0.16; r < 0.86; r += 0.115) k.add(new THREE.TorusGeometry(r, 0.02, 4, 26), "#8a7044", { at: [x - Math.sin(turn) * e * 0.735, y, z + Math.cos(turn) * e * 0.735], rot: [0, -turn, 0] }, HAY, 0.2);
+}
+
 export function grainBin(k: Kit, x: number, z: number, r: number, h: number): void {
-  k.tube(r + 0.3, r + 0.3, 0.3, "#9b968b", { at: [x, 0.1, z] }, {}, 32);
+  k.tube(r + 0.3, r + 0.3, 0.3, "#9b968b", { at: [x, 0.1, z] }, CONCRETE, 40);
   for (let i = 0; i < Math.round(h / 0.45); i++) {
     const y = 0.25 + i * 0.45;
-    k.tube(r, r, 0.4, "#b9bfbf", { at: [x, y + 0.2, z] }, STEEL, 40); k.tube(r + 0.035, r + 0.035, 0.1, "#a9afaf", { at: [x, y, z] }, STEEL, 40);
+    k.tube(r, r, 0.46, "#b9bfbf", { at: [x, y + 0.2, z] }, GALV, 48);
+    if (i % 2) continue;
+    // Each ring is made of sheets, lapped and bolted, the joints staggered from ring to ring.
+    k.tube(r + 0.018, r + 0.018, 0.05, "#a2a8a8", { at: [x, y, z] }, STEEL, 48);
+    const sheets = Math.round(r * 2.2);
+    for (let j = 0; j < sheets; j++) { const a = ((j + (i % 4 ? 0.5 : 0)) / sheets) * Math.PI * 2; k.box(0.02, 0.86, 0.07, "#a4aaaa", { at: [x + Math.cos(a) * r, Math.min(y + 0.45, h - 0.2), z + Math.sin(a) * r], rot: [0, -a, 0] }, STEEL); }
   }
-  k.add(new THREE.ConeGeometry(r + 0.25, r * 0.55, 28), "#aab0b0", { at: [x, 0.25 + h + r * 0.27, z] }, { ...STEEL, rough: 0.45 });
+  k.add(new THREE.ConeGeometry(r + 0.25, r * 0.55, 28), "#aab0b0", { at: [x, 0.25 + h + r * 0.27, z] }, GALV);
   for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; k.bar([x + Math.cos(a) * (r + 0.25), 0.27 + h, z + Math.sin(a) * (r + 0.25)], [x + Math.cos(a) * 0.4, 0.2 + h + r * 0.53, z + Math.sin(a) * 0.4], 0.04, "#9aa0a0", STEEL, 5); }
   k.tube(0.45, 0.45, 0.35, "#8b9191", { at: [x, 0.4 + h + r * 0.55, z] }, STEEL);
   const a = 0.95, lx = x + Math.cos(a) * (r + 0.12), lz = z + Math.sin(a) * (r + 0.12);
@@ -84,7 +108,7 @@ export function grainBin(k: Kit, x: number, z: number, r: number, h: number): vo
 
 function farmhouse(k: Kit, panes: Kit): void {
   const cx = -66.5, cz = 21.5, w = 10, d = 7, h = 5.4, white = "#ddd8c8", trim = "#f0ece0";
-  k.box(w + 0.3, 0.7, d + 0.3, "#8d877a", { at: [cx, 0.3, cz] });
+  k.box(w + 0.3, 0.7, d + 0.3, "#8d877a", { at: [cx, 0.3, cz] }, CONCRETE);
   for (let i = 0; i < 17; i++) { // clapboards
     const y = 0.8 + i * 0.29;
     k.box(w + 0.02, 0.27, d + 0.02, white, { at: [cx, y, cz], rot: [0, 0, 0] }, WOOD, 0.025); k.box(w + 0.1, 0.05, d + 0.1, "#cbc5b3", { at: [cx, y - 0.13, cz] }, WOOD);
@@ -154,11 +178,8 @@ export class Scenery {
     fence(p, [[-82, -52], [-54, -52]], rnd); fence(p, [[-44, -52], [-6, -52]], rnd);
     fence(p, [[-79, 34], [-54, 34], [-54, 30]], rnd);
     // Round bales lined up across the lane from the bins.
-    for (const [x, z, a] of [[10.6, -49.5, 0.1], [13, -49.7, 0.05], [15.4, -49.5, 0.12], [17.8, -49.8, 0.02], [14.2, -46.7, 1.4]] as const) {
-      p.tube(0.95, 0.95, 1.5, "#b99a57", { at: [x, 0.92, z], rot: [Math.PI / 2, 0, a] }, HAY, 24);
-      for (const s of [0.35, 0.6, 0.82]) for (const e of [1, -1]) p.add(new THREE.TorusGeometry(s, 0.03, 5, 22), "#8f7440", { at: [x - Math.sin(a) * 0, 0.92, z + e * 0.755] });
-    }
-    for (let i = 0; i < 9; i++) p.box(1.1, 0.5, 0.55, "#c6a660", { at: [-50.5 + (i % 3) * 1.15 - (i > 5 ? 0.5 : 0), 0.25 + Math.floor(i / 3) * 0.5, -40.5 + (i % 2) * 0.1], rot: [0, (rnd() - 0.5) * 0.15, 0] }, HAY, 0.12);
+    for (const [x, z, a] of [[10.6, -49.5, 0.1], [13, -49.7, 0.05], [15.4, -49.5, 0.12], [17.8, -49.8, 0.02], [14.2, -46.7, 1.4]] as const) roundBale(p, x, z, a);
+    for (let i = 0; i < 9; i++) squareBale(p, -50.5 + (i % 3) * 1.15 - (i > 5 ? 0.5 : 0), 0.25 + Math.floor(i / 3) * 0.5, -40.5 + (i % 2) * 0.1, (rnd() - 0.5) * 0.15);
     // Mailbox, poles and wire along the road.
     p.box(0.12, 1.1, 0.12, "#6d5a43", { at: [-45.6, 0.55, -53] }); p.round(0.3, 0.3, 0.6, 0.12, "#8b9191", { at: [-45.6, 1.2, -53] }, STEEL); p.box(0.03, 0.2, 0.12, "#b5412c", { at: [-45.42, 1.38, -52.9] });
     const poles = [-190, -152, -114, -76, -38, 0, 38, 76, 114, 152, 190];

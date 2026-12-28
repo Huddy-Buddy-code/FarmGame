@@ -1,6 +1,6 @@
 /**
- * Photographs of real gravel, stony dirt, peeling paint and rusty tin, from
- * Poly Haven (CC0; see photos/README.md). They share one stack of pictures,
+ * Photographs of real gravel, stony dirt, peeling paint, rusty tin, galvanized
+ * iron, straw and concrete, from Poly Haven (CC0; see photos/README.md). They share one stack of pictures,
  * because the ground is already at the graphics card's limit of sixteen.
  *
  * Each photo is two pictures: its color, and its bumps with one extra channel.
@@ -11,12 +11,15 @@
 import * as THREE from "three";
 
 const SIZE = 1024;
-/** In the order they're stacked. The extra channel is height, height, how long the paint holds on, and rust. `mean` is the picture's average color. */
+/** In the order they're stacked. The extra channel is height, height, how long the paint holds on, rust, height, height, and cracks. `mean` is the picture's average color. */
 const SHOTS = [
   { mean: [0.6694, 0.6535, 0.6105], urls: [new URL("./photos/gravel.webp", import.meta.url).href, new URL("./photos/gravel.bump.webp", import.meta.url).href] },
   { mean: [0.5845, 0.529, 0.4297], urls: [new URL("./photos/stony.webp", import.meta.url).href, new URL("./photos/stony.bump.webp", import.meta.url).href] },
   { mean: [0.2794, 0.2618, 0.2277], urls: [new URL("./photos/paint.webp", import.meta.url).href, new URL("./photos/paint.bump.webp", import.meta.url).href] },
   { mean: [0.472, 0.4653, 0.4563], urls: [new URL("./photos/tin.webp", import.meta.url).href, new URL("./photos/tin.bump.webp", import.meta.url).href] },
+  { mean: [0.6669, 0.702, 0.6857], urls: [new URL("./photos/galvanized.webp", import.meta.url).href, new URL("./photos/galvanized.bump.webp", import.meta.url).href] },
+  { mean: [0.3322, 0.3144, 0.2879], urls: [new URL("./photos/straw.webp", import.meta.url).href, new URL("./photos/straw.bump.webp", import.meta.url).href] },
+  { mean: [0.4893, 0.4301, 0.3412], urls: [new URL("./photos/concrete.webp", import.meta.url).href, new URL("./photos/concrete.bump.webp", import.meta.url).href] },
 ];
 
 function stack(data: Uint8Array, size: number): THREE.DataArrayTexture {
@@ -43,7 +46,7 @@ export const SHOT_GL = /* glsl */ `uniform highp sampler2DArray tShots;
   // c: color against the photo's average. tilt: which way the surface leans, along u and v. x: the extra channel.
   struct Shot { vec3 c; vec2 tilt; float x; };
   Shot shot(int i, vec2 uv, vec2 dx, vec2 dy){
-    vec3 mean = i == 0 ? ${lin(SHOTS[0]!.mean)} : i == 1 ? ${lin(SHOTS[1]!.mean)} : i == 2 ? ${lin(SHOTS[2]!.mean)} : ${lin(SHOTS[3]!.mean)};
+    vec3 mean = ${SHOTS.map((s, i) => (i < SHOTS.length - 1 ? `i == ${i} ? ` : "") + lin(s.mean)).join(" : ")};
     vec3 c = textureGrad(tShots, vec3(uv, float(i * 2)), dx, dy).rgb, b = textureGrad(tShots, vec3(uv, float(i * 2 + 1)), dx, dy).rgb;
     return Shot(pow(c, vec3(2.2)) / mean, vec2(b.r * 2.0 - 1.0, 1.0 - b.g * 2.0), b.b); }
   // Laid twice, turned and shifted, swapping from one to the other stone by stone, so it never repeats in rows.

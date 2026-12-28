@@ -7,7 +7,7 @@ import type { Pose } from "../game/config";
 import type { Farm } from "../game/farm";
 import type { Tractor } from "../game/tractor";
 import { Kit, propMaterial, seeded } from "./kit";
-import { HAY, STEEL, TIN, WOOD, boards, grainBin, roofPlane } from "./scenery";
+import { CONCRETE, FLOOR, STEEL, TIN, WOOD, boards, grainBin, roofPlane, squareBale } from "./scenery";
 import { bank, bankMesh, banks } from "./banks";
 import { weedMesh, weedsAround } from "./yard";
 
@@ -31,7 +31,7 @@ function shed(k: Kit, roof: Kit, kind: BuildKind): void {
     else for (let j = 0; j < 2; j++) k.add(new THREE.TorusGeometry(0.42, 0.15, 8, 18).rotateX(Math.PI / 2), "#232324", { at: [x - 2.15, 0.16 + j * 0.3, z0 + 0.65] });
   }
   // A dark skirt round the bottom, a poured floor, and lights under the eave.
-  k.box(w + 0.06, 1, 0.14, "#3d454a", { at: [0, 0.5, z0] }, { rough: 0.6 }).box(w - 0.3, 0.1, d - 0.2, "#aeaca5", { at: [0, 0.02, 0] }, { rough: 0.8 });
+  k.box(w + 0.06, 1, 0.14, "#3d454a", { at: [0, 0.5, z0] }, { rough: 0.6 }).box(w - 0.3, 0.1, d - 0.2, "#aeaca5", { at: [0, 0.02, 0] }, FLOOR);
   for (const x of [x0, x1]) k.box(0.14, 1, d - 0.1, "#3d454a", { at: [x, 0.5, 0] }, { rough: 0.6 });
   for (let i = 0; i < bays; i++) k.box(0.7, 0.08, 0.16, "#f4f8ff", { at: [(i - (bays - 1) / 2) * BAY.w, front - 0.42, z1 + 0.1] }, { rough: 0.2 });
   roofPlane(roof, 0, 0, w + 0.7, [z0 - 0.5, back - 0.02], [z1 + 0.9, front + 0.16], "#4b565d", 0, rnd);
@@ -43,7 +43,7 @@ function barn(k: Kit, roof: Kit): void {
   const doors = Array.from({ length: bays }, (_, i) => (i - (bays - 1) / 2) * BAY.w);
   // Gambrel profile, from the eave at t = 0 to the ridge at t = 0.5.
   const profile = (t: number): number => { const u = 1 - Math.abs(t - 0.5) * 2; return u < 0.38 ? u * 6.6 : 2.5 + (u - 0.38) * 2.9; };
-  k.box(w + 0.3, 0.1, d + 0.3, "#8d877a", { at: [0, 0.02, 0] }, { rough: 0.9 }).box(w - 0.5, 0.02, d - 0.5, "#7f7462", { at: [0, 0.085, 0] }, { rough: 0.95 });
+  k.box(w + 0.3, 0.1, d + 0.3, "#8d877a", { at: [0, 0.02, 0] }, CONCRETE).box(w - 0.5, 0.02, d - 0.5, "#7f7462", { at: [0, 0.085, 0] }, CONCRETE);
   boards(k, x0, z0, x1, z0, h, red, { patched: 0.05 });
   // A fieldstone footing, and a big door on its track on the end wall.
   for (let i = 0; i < 90; i++) { const t = rnd(), side = i % 3, x = side ? (side === 1 ? x0 - 0.06 : x1 + 0.06) : x0 + t * w, z = side ? z0 + t * d : z0 - 0.06; k.add(new THREE.DodecahedronGeometry(0.22 + rnd() * 0.12), ["#8b867a", "#77736a", "#9a9384"][i % 3]!, { at: [x, 0.16 + rnd() * 0.14, z], rot: [rnd() * 3, rnd() * 3, 0], scale: side ? [0.55, 0.8, 1.15] : [1.15, 0.8, 0.55] }, { rough: 0.95 }, 0.12); }
@@ -60,7 +60,7 @@ function barn(k: Kit, roof: Kit): void {
   }
   // Posts between the bays, and hay along the back.
   for (let i = 1; i < bays; i++) for (const z of [z0 + 0.4, -1, 3.4]) k.box(0.22, h, 0.22, "#6b5138", { at: [(i - bays / 2) * BAY.w, h / 2, z] }, WOOD, 0.1);
-  for (const [i, x] of doors.entries()) for (let j = 0; j < 2 + (i % 2); j++) k.box(1.05, 0.46, 0.5, "#c6a660", { at: [x - 1.5 + j * 1.12, 0.32, z0 + 0.45] }, HAY, 0.12);
+  for (const [i, x] of doors.entries()) for (let j = 0; j < 2 + (i % 2); j++) squareBale(k, x - 1.5 + j * 1.12, 0.34, z0 + 0.45);
   for (const z of [z0, z1]) for (const x of [x0, x1]) k.box(0.2, h, 0.2, white, { at: [x, h / 2, z] }, WOOD);
   const e = 0.55, ridge = h + profile(0.5) + 0.1, knee = h + 2.55, kz = (d / 2) * 0.62;
   for (const s of [1, -1]) {
@@ -88,7 +88,7 @@ function fuelTank(k: Kit): void {
 }
 
 function washPad(k: Kit): void {
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) k.box(2.96, 0.06, 3.16, j === i % 2 ? "#8f8b80" : "#87837a", { at: [-4.5 + i * 3, 0, 4 + j * 3.2] }, { rough: 0.8 }, 0.04);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) k.box(2.96, 0.06, 3.16, j === i % 2 ? "#8f8b80" : "#87837a", { at: [-4.5 + i * 3, 0, 4 + j * 3.2] }, CONCRETE, 0.04);
   k.box(3.6, 2.1, 1.4, "#7d8f8a", { at: [-0.5, 1.05, 0] }, TIN); k.box(4, 0.1, 1.9, "#8f9490", { at: [-0.5, 2.2, 0.05], rot: [0.1, 0, 0] }, TIN);
   k.box(1, 1.8, 0.08, "#4d5a56", { at: [-1.5, 0.95, 0.74] }); k.round(0.8, 0.7, 0.5, 0.06, "#e0a92c", { at: [0.5, 0.45, 1] }, { rough: 0.35 });
   k.add(new THREE.TorusGeometry(0.36, 0.07, 8, 24), "#26302f", { at: [0.3, 1.45, 0.78] });
@@ -112,13 +112,13 @@ function handling(k: Kit, kind: "bin" | "bins", x: number, top: [number, number,
 /** The co-op by the road: concrete silos, a headhouse up top, and a roofed drive to dump under. */
 function elevator(k: Kit): void {
   const grey = "#b9b3a5", { f, s } = KINDS.elevator.spot!, rnd = seeded(77);
-  k.box(33, 0.24, 13, "#a19b8e", { at: [0, 0.02, 0] });
+  k.box(33, 0.24, 13, "#a19b8e", { at: [0, 0.02, 0] }, FLOOR);
   for (const x of [-12.4, -5.2, 2]) {
-    k.tube(3.6, 3.6, 23, grey, { at: [x, 11.5, -1] }, { rough: 0.8 }, 40);
+    k.tube(3.6, 3.6, 23, grey, { at: [x, 11.5, -1] }, CONCRETE, 40);
     for (let i = 1; i < 8; i++) k.tube(3.63, 3.63, 0.07, "#a49e90", { at: [x, i * 2.9, -1] }, { rough: 0.8 }, 40);
   }
-  for (const x of [-8.8, -1.6]) k.box(1.2, 23, 3.4, "#aea899", { at: [x, 11.5, -1] }, { rough: 0.8 });
-  k.box(22.4, 0.4, 8, "#a8a294", { at: [-5.2, 23.1, -1] }, { rough: 0.8 }).box(18, 2.6, 3.4, grey, { at: [-5.2, 24.5, -1] }, { rough: 0.8 }).box(5, 7, 5, grey, { at: [2, 26.4, -1] }, { rough: 0.8 }).box(5.4, 0.3, 5.4, "#8f9490", { at: [2, 30, -1] }, TIN);
+  for (const x of [-8.8, -1.6]) k.box(1.2, 23, 3.4, "#aea899", { at: [x, 11.5, -1] }, CONCRETE);
+  k.box(22.4, 0.4, 8, "#a8a294", { at: [-5.2, 23.1, -1] }, CONCRETE).box(18, 2.6, 3.4, grey, { at: [-5.2, 24.5, -1] }, CONCRETE).box(5, 7, 5, grey, { at: [2, 26.4, -1] }, CONCRETE).box(5.4, 0.3, 5.4, "#8f9490", { at: [2, 30, -1] }, TIN);
   for (let i = 0; i < 6; i++) k.box(1.1, 0.9, 0.08, "#26302f", { at: [-12.5 + i * 2.6, 24.7, 0.72] }, { rough: 0.15 });
   for (const y of [24.6, 27.4]) k.box(0.9, 1.1, 0.08, "#26302f", { at: [2, y, 1.52] }, { rough: 0.15 });
   k.box(12, 2.2, 0.06, "#7c2f22", { at: [-5.2, 18.6, 2.66] }, { rough: 0.7 }).box(11.6, 0.16, 0.05, "#e4ddca", { at: [-5.2, 19.4, 2.72] }).box(11.6, 0.16, 0.05, "#e4ddca", { at: [-5.2, 17.8, 2.72] });
@@ -129,7 +129,7 @@ function elevator(k: Kit): void {
   for (let i = 0; i < 4; i++) { const px = x - 6 + i * 4; k.box(0.3, 5.4, 0.3, "#5f6664", { at: [px, 2.7, z0] }, STEEL).bar([px, 3.4, z0], [px, 5.2, z0 + 3.4], 0.1, "#5f6664", STEEL, 6); }
   roofPlane(k, x, 0, 14.5, [z0 - 0.6, 5.3], [12, 6.1], "#8f9490", 0.18, rnd); boards(k, x - 6.6, z0 - 0.3, x + 6.6, z0 - 0.3, 5.2, "#8c9a94", { tin: true });
   for (let i = 0; i < 9; i++) k.box(0.07, 0.06, 1.8, "#4a4d4e", { at: [x - 1.2 + i * 0.3, 0.17, f] }, STEEL);
-  k.box(3.2, 0.03, 2, "#26241f", { at: [x, 0.145, f] }).box(17, 0.06, 5.4, "#999386", { at: [x, 0.09, f + 1.7] }, {}, 0.02);
+  k.box(3.2, 0.03, 2, "#26241f", { at: [x, 0.145, f] }).box(17, 0.06, 5.4, "#999386", { at: [x, 0.09, f + 1.7] }, CONCRETE, 0.02);
   // Scale house.
   k.box(4.6, 2.9, 3.4, "#d3cbb6", { at: [12, 1.5, 9.6] }, WOOD).box(1.5, 1, 0.08, "#26302f", { at: [11.2, 1.8, 11.33] }, { rough: 0.12 }).box(0.9, 2, 0.08, "#7c2f22", { at: [13.4, 1.2, 11.33] }); roofPlane(k, 12, 0, 5.2, [7.6, 3.0], [11.8, 3.4], "#8a5236", 0.2, rnd);
 }

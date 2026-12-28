@@ -93,11 +93,11 @@ Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to `most` of e
 - Each tractor adds four lights to the scene, which every surface pays for. That's the reason for the limits; time panning before raising it.
 
 ## Photo textures
-Gravel, stony dirt, peeling paint and corrugated tin come from photographs (`src/view/photos.ts`; sources and license in `src/view/photos/README.md`). Everything else is still drawn by the game.
+Gravel, stony dirt, peeling paint, corrugated tin, galvanized iron, straw and concrete come from photographs (`src/view/photos.ts`; sources and license in `src/view/photos/README.md`). Everything else is still drawn by the game.
 
 - Colors are used relative to each photo's average, so the code still sets the color, and a photo fades to plain color from afar.
 - All of them share one stack of pictures, because the ground shader is at its limit of 16. That's also why the yard's two maps are now one (`tYard`).
-- `propMaterial` puts peeling paint on anything as rough as `WOOD`, by age, and ribs on anything with a roughness of exactly 0.42 (`TIN`, `SHEET`).
+- `propMaterial` puts peeling paint on anything as rough as `WOOD`, by age, and ribs on anything with a roughness of exactly 0.42 (`TIN`, `SHEET`). The same trick picks the photo for `GALV` (grain bins), `HAY`, `CONCRETE` and `FLOOR` (concrete with sawn joints), so use those by name and keep their numbers to themselves.
 
 ## Machine lights
 `src/view/lights.ts` has them all. Drivers switch on at dusk whenever the engine is running: a far and a near beam ahead, two work lights angled back over the implement, and red tail lights. A tractor's amber beacon turns when it's on the move after dark, outside field work.

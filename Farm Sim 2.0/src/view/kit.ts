@@ -87,9 +87,9 @@ export function propMaterial(age = 0.25): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { uWet: shade.uWet, uSnow: shade.uSnow, uAge: { value: age } }, shots);
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aFinish; varying vec3 vFinish; varying vec3 vP;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinish = aFinish; vP = (modelMatrix * vec4(position, 1.0)).xyz;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vFinish; varying vec3 vP; uniform float uWet, uSnow, uAge; float rusted, snowed; vec3 leaning = vec3(0.0); ${NOISE} ${SHOT_GL}`)
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aFinish; varying vec3 vFinish; varying vec3 vP, vL;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinish = aFinish; vL = position; vP = (modelMatrix * vec4(position, 1.0)).xyz;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vFinish; varying vec3 vP, vL; uniform float uWet, uSnow, uAge; float rusted, snowed; vec3 leaning = vec3(0.0); ${NOISE} ${SHOT_GL}`)
       .replace("#include <color_fragment>", `#include <color_fragment>
         { // Kept up, but outdoors: faint runs of grime, and mud splashed up from below.
           float big = vnoise3(vP * vec3(0.55, 0.4, 0.55)), run = vnoise3(vP * vec3(5.0, 0.45, 5.0)), fine = vnoise3(vP * vec3(17.0, 4.0, 17.0));
@@ -122,8 +122,28 @@ export function propMaterial(age = 0.25): THREE.MeshStandardMaterial {
             c *= mix(1.0, clamp(light_, 0.4, 1.5), 0.35 + 0.4 * uAge); rust_ += (iron.x - 0.06) * 0.2 + (1.0 - light_) * 0.14;
             leaning = (across * iron.tilt.x + along * iron.tilt.y) * 0.6;
           }
-          rusted = smoothstep(0.62, 0.78, rust_) * tin_ * uAge; c = mix(c, mix(vec3(0.090, 0.046, 0.026), vec3(0.190, 0.098, 0.052), fine), rusted * 0.58);
-          snowed = smoothstep(0.55, 0.85, facing.y) * smoothstep(0.0, 0.25, uSnow * 1.25 - 0.55 * vnoise3(vP * vec3(0.5, 0.5, 0.5) + 3.0) - 0.15 * fine);
+          float galv_ = 1.0 - step(0.004, abs(vFinish.z - 0.36)), hay_ = 1.0 - step(0.004, abs(vFinish.z - 0.84)), floor_ = 1.0 - step(0.004, abs(vFinish.z - 0.83)), poured = max(floor_, 1.0 - step(0.004, abs(vFinish.z - 0.82)));
+          if (galv_ + hay_ + poured > 0.5) { // round things, mapped from whichever side they face most
+            vec3 ax = abs(out_), Px = dFdx(vP), Py = dFdy(vP), U, V; vec2 on, ox, oy;
+            if (ax.y > max(ax.x, ax.z)) { U = vec3(1.0, 0.0, 0.0); V = vec3(0.0, 0.0, 1.0); on = vP.xz; ox = Px.xz; oy = Py.xz; }
+            else { bool side = ax.x > ax.z; U = side ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0); V = vec3(0.0, -1.0, 0.0); on = vec2(side ? vP.z : vP.x, -vP.y); ox = vec2(side ? Px.z : Px.x, -Px.y); oy = vec2(side ? Py.z : Py.x, -Py.y); }
+            Shot it; float deep = 0.0;
+            if (galv_ > 0.5) { // ribs run round a bin; its roof is flat sheet. Rust weeps down from the seams.
+              it = shot(4, on / 1.1, ox / 1.1, oy / 1.1); deep = (1.0 - smoothstep(0.35, 0.5, ax.y)) * (1.0 - smoothstep(0.012, 0.03, px)); // gone before they'd shimmer
+              c *= mix(1.0, dot(it.c, vec3(0.33)), 0.8) * (0.86 + 0.28 * vnoise3(vP * vec3(0.9, 0.3, 0.9) + 40.0)) * mix(1.0, 0.82 + 0.3 * it.x, deep); deep *= 0.75;
+              rust_ = vnoise3(vP * vec3(7.0, 0.55, 7.0) + 13.0) * 0.46 + vnoise3(vP * vec3(0.7, 0.45, 0.7) + 70.0) * 0.46 + fine * 0.1;
+            } else if (hay_ > 0.5) {
+              float own = dot(vColor.rgb, vec3(31.0, 17.0, 11.0)), k = 1.15; it = spreadShot(5, on / k + own, ox / k, oy / k, vnoise3(vP * 2.3 + own)); deep = 0.8;
+              c *= clamp(dot(it.c, vec3(0.33)), 0.25, 2.2) * mix(vec3(1.0), mix(vec3(0.84, 0.86, 0.72), vec3(1.12, 1.03, 0.92), big), 0.7);
+            } else {
+              float k = 3.4; it = spreadShot(6, on / k, ox / k, oy / k, vnoise3(vP * 0.4 + 5.0)); deep = 0.8;
+              c *= mix(vec3(1.0), it.c, 0.85) * (0.88 + 0.24 * vnoise3(vP * 0.5 + 60.0)) * (1.0 - 0.55 * it.x);
+              if (floor_ > 0.5 && ax.y > 0.9) { vec2 j_ = abs(fract(vL.xz / 3.2 + 0.5) - 0.5) * 3.2; float w_ = max(0.018, px * 0.6); c *= 1.0 - 0.42 * min(1.0, 0.03 / w_) * (1.0 - smoothstep(w_ * 0.5, w_, min(j_.x, j_.y))); } // saw cuts
+            }
+            leaning = (U * it.tilt.x + V * it.tilt.y) * deep;
+          }
+          rusted = mix(smoothstep(0.62, 0.78, rust_), smoothstep(0.6, 0.74, rust_) * 0.9, galv_) * tin_ * uAge; c = mix(c, mix(vec3(0.090, 0.046, 0.026), vec3(0.190, 0.098, 0.052), fine), rusted * mix(0.58, 0.72, galv_));
+          snowed = smoothstep(0.55, 0.85, abs(out_.y)) * smoothstep(0.0, 0.25, uSnow * 1.25 - 0.55 * vnoise3(vP * vec3(0.5, 0.5, 0.5) + 3.0) - 0.15 * fine);
           diffuseColor.rgb = mix(c * (1.0 - 0.18 * uWet), ${SNOW} * (0.84 + 0.2 * big + 0.05 * fine), snowed);
         }`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(mix(vFinish.z, 0.9, rusted * 0.8) * (1.0 - 0.35 * uWet), 0.95, snowed);")

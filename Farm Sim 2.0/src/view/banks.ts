@@ -38,11 +38,11 @@ export function bankMesh(b: Banks): THREE.Mesh {
     white = new THREE.MeshStandardMaterial({ roughness: 0.92 });
     white.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, traced, lying);
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uDeep; varying vec2 vOn;")
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uDeep; varying vec2 vOn; varying float vThin;")
         .replace("#include <beginnormal_vertex>", "float rise_ = min(1.0, uDeep * 6.0); vec3 objectNormal = normalize(vec3(normal.x * rise_, normal.y, normal.z * rise_));")
-        .replace("#include <begin_vertex>", "vOn = (modelMatrix * vec4(position, 1.0)).xz; vec3 transformed = vec3(position.x, position.y * rise_ + 0.012 - 0.4 * step(uDeep, 0.02), position.z);");
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec2 vOn; ${NOISE} ${TRACE} ${SNOW_GL}`)
-        .replace("#include <color_fragment>", "#include <color_fragment>\nfloat px_ = length(fwidth(vOn)), swept_ = drifted(vOn, px_); diffuseColor.rgb = snowColor(swept_, 0.0) * (0.95 + 0.1 * vnoise(vOn * 9.0)) + glint(vOn, px_) * 0.9;")
+        .replace("#include <begin_vertex>", "vOn = (modelMatrix * vec4(position, 1.0)).xz; vThin = position.y - 0.45 * (1.0 - min(1.0, uDeep * 12.0)); vec3 transformed = vec3(position.x, position.y * rise_ + 0.012 - 0.4 * step(uDeep, 0.02), position.z);");
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec2 vOn; varying float vThin; ${NOISE} ${TRACE} ${SNOW_GL}`)
+        .replace("#include <color_fragment>", "#include <color_fragment>\nif (vThin < 0.35 * vnoise(vOn * 3.0) - 0.35) discard; // thin snow melts back from the edge in patches\nfloat px_ = length(fwidth(vOn)), swept_ = drifted(vOn, px_); diffuseColor.rgb = snowColor(swept_, 0.0) * (0.95 + 0.1 * vnoise(vOn * 9.0)) + glint(vOn, px_) * 0.9;")
         .replace("#include <normal_fragment_maps>", "vec2 tip_ = 0.9 * driftTip(vOn, px_, swept_); normal = normalize(normal + (viewMatrix * vec4(-tip_.x, 0.0, -tip_.y, 0.0)).xyz);");
       soften(s);
     };
