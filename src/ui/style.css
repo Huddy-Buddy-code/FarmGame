@@ -50,6 +50,8 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 .toasts { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; } .toast { background: #1b1c19; color: #e6e2d6; padding: 9px 14px; border-radius: 5px; border-left: 4px solid var(--soft); transition: opacity .4s; } .toast.warn { border-color: #e5684f; } .toast.good { border-color: #8dbb6f; } .toast.out { opacity: 0; }
 
 @media (max-width: 1180px) { .brand { display: none; } }
+/* Too narrow for the bar and the side panels in one row: the panels go below it. */
+@media (max-width: 1180px) { .side { top: 74px; } }
 @media (max-width: 900px) { .bar { gap: 10px; } .side { width: 232px; top: 70px; } .build { top: 70px; } .card { width: 280px; } }
 @media (max-width: 620px) { .bar { gap: 6px; padding: 8px; } .bar button { padding-inline: 8px; } .bar .speeds { gap: 2px; } .bar .speeds button { min-width: 28px; padding-inline: 5px; } #ui .bar .when { font-size: 14px; padding-inline: 7px; gap: 6px; } .bar .when b { min-width: 58px; } .bar .cash { font-size: 18px; } }
 @media (max-height: 640px) { .parts { display: none; } }

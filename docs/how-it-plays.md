@@ -84,4 +84,4 @@ Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to `most` of e
 
 ## Testing tools
 
-Click the date (or press `J`): jump to any day or hour, season buttons, **Finish every job now**, **Add $100,000**, and buttons that bring on any weather. Jumping changes only the date (`Farm.jump`): no wear, and corn looks as it would that day.
+Only when the game runs on your own computer (`npm run dev` or `start-game.bat`), never on the website. Click the date (or press `J`): jump to any day or hour, season buttons, **Finish every job now**, **Add $100,000**, and buttons that bring on any weather. Jumping changes only the date (`Farm.jump`): no wear, and corn looks as it would that day.
