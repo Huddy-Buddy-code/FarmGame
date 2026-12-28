@@ -8,7 +8,7 @@ Everything in `src/game/` is rules: no graphics, fully tested. Everything in `sr
 
 | Folder | What's in it |
 |---|---|
-| `src/game/` | `farm.ts` ties it all together. `config.ts` has nearly all the numbers. `buildings.ts` is what can be built. |
+| `src/game/` | `farm.ts` ties it all together. `config.ts` has nearly all the numbers. `buildings.ts` is what can be built, `crew.ts` who drives. |
 | `src/game/land/` | The real fields and roads (`land.ts`), woods, what state the soil is in, and every furrow and track (`marks.ts`). |
 | `src/game/crops/` | Corn and wheat, and the weather. |
 | `src/game/machines/` | `tractor.ts` carries out orders, for the combines and pickup too. `forecast.ts` estimates how long orders take (tests hold it to within 10% on every field). `dirt.ts` is mud on machines. |

@@ -294,7 +294,7 @@ export class CombineModel implements Machine {
     this.auger.rotation.y = (1 - this.out) * (Math.PI / 2 - 0.03);
     this.load.visible = full > 0.01; this.load.material = LOOSE[tank.crop];
     this.load.position.y = lerp(load[3], load[4], full); this.load.scale.y = lerp(0.3, 1, full);
-    this.driver.visible = t.engineOn || t.driving || t.order !== null;
+    this.driver.visible = t.engineOn || t.driving || (t.order !== null && t.manned && !t.resting);
     this.lamps.update(real, t.engineOn && night > DUSK, t.signaling);
     this.decal.set(t.name, t.fade); this.skin.update(t.paint, t.fade);
     this.exhaust.set(...exhaust).applyMatrix4(this.root.matrixWorld);

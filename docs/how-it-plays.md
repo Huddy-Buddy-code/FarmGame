@@ -6,7 +6,7 @@ The rules of the farm, and where each one lives in the code. How it's built is i
 
 - The game starts April 18. Plant April 15 to June 5; April 20 to May 10 yields best.
 - **Skip ahead** (click the date) lets days go by in a few seconds. Working machines hold still, then carry on; a field job stops if its season has passed.
-- **Next day** (in the bar, or `N`) plays on to 7:30 the next morning as fast as the computer can, and everyone works through it (`Controls.nextDay`, `rush`). With nobody busy it just skips the day. Press it again, or `Esc`, to stop.
+- **Next day** (in the bar, or `N`) plays on to 7:30 the next morning as fast as the computer can, and everyone works until dark, then starts again at first light (`Controls.nextDay`, `rush`). With nobody busy it just skips the day. Press it again, or `Esc`, to stop.
 - Corn ripens in about 125 days. It starts wet and dries in the field to 15%; wet corn weighs in lighter. From November the stalks go down and it loses more every day.
 - Goldie the combine holds 240 bushels, a wagon 480, the old bins 4,500. With no wagon around, the combine takes its own load in.
 - **Unloading on the go:** at about 75% full the combine calls a wagon, which drives beside it on the side that's already cut. The wagon stops about 30 m before the end of the row and waits there until the combine has turned and is well into the next one. It can only ride along on every other row, and not on the field edges, where the combine still stops to unload. The numbers are `ROLLING` in `config.ts`.
@@ -23,6 +23,19 @@ The rules of the farm, and where each one lives in the code. How it's built is i
 - Grain never mixes: `Tool.crop` and `Building.crop` say what's aboard or in store, and `roomIn(b, crop)` is 0 for the wrong one.
 - Saves from before wheat have none of these, which means corn.
 - `corn.ts` draws both crops. Wheat has its own pictures on the same cards, an extra card between each two rows, and stems of its own close up, which are also its stubble. In shaders, `cornAt` sets `wheaty`.
+
+## Hired hands
+
+`src/game/crew.ts` has the rules. Every machine with a job needs someone in the seat (`Tractor.hand`). You and Dale come with the farm, and up to six more can be hired from **Buy > Crew** (`K`).
+
+- **Skills**, from 1 to 5: field work and harvest set how fast they go (6% a point), a poor harvester spills up to 3% of the grain, and care sets how fast parts wear. At 3 everything goes at its ordinary pace. Skills grow slowly with practice.
+- **Habits**, one each (`HABITS`): early bird, night owl, lead foot, easy on the throttle, long lunch, tidy.
+- **Pay** is by the hour, only while they're at work: not at night, in the rain, or with nothing to do. Hiring costs 20 hours of pay, once. With no money left, only you will start a job. New people are looking each month, worked out from the date alone.
+- **Who drives what:** the best free person for the job (`Crew.pick`), unless the job names someone (`by` in `Order`) or they've been told to drive one machine first (`Hand.rides`). Someone stuck waiting for a minute and a half gets out and drives a machine that needs them. A wagon doesn't take a driver until its combine has one, or two people could wait on each other forever.
+- **Dark:** field work, hauling, selling and cattle stop from 7 PM to 6:30 AM (`WORKDAY`), at the end of the row, right where they are. Fuel, repairs, parking and moving still go on. The times in Jobs count the night.
+- Losing its driver, a machine starts its list again from where it stands (`Tractor.startAgain`), just as it does when a farm is opened.
+- Driving a machine yourself takes you off whatever you were on.
+- Most tests use farms with `crew.free`, where machines need nobody. `hands.test.ts` tests the crew.
 
 ## The weather
 
@@ -87,9 +100,9 @@ Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `mo
 ## The panels
 
 - **The bar:** date (skip ahead), weather, speed, **Next day**, money, **Buy**, **Menu**. One panel opens at a time, under the bar, and `Esc` closes it.
-- **Buy** has a tab each for buildings, machines, tools and cattle. **Menu** has saving, the list of keys (`HELP` in `hud.ts`: keep it true) and how the farm looks.
+- **Buy** has a tab each for buildings, machines, tools, cattle and the crew. **Menu** has saving, the list of keys (`HELP` in `hud.ts`: keep it true) and how the farm looks.
 - **The card** (bottom left) is whatever's picked. It should always offer what you'd want to do next: a tank, wash pad or shop lists who needs it, and a field has its jobs.
-- **A field's card** says how the crop, nitrogen, weeds and ground are doing, then lists its jobs with the best next one marked. Clicking a job opens the choice of tractor and tool (combine and wagons for a harvest), with the best free pair already picked (`Controls.setUp`, `Plan`). To do rows open the same thing; Shift+click on one skips the choosing. An order that names a tool (`tool` in `Order`) waits for that one.
+- **A field's card** says how the crop, nitrogen, weeds and ground are doing, then lists its jobs with the best next one marked. Clicking a job opens the choice of tractor, driver and tool (combine and wagons for a harvest), with the best free pair already picked (`Controls.setUp`, `Plan`). To do rows open the same thing; Shift+click on one skips the choosing. An order that names a tool (`tool` in `Order`) waits for that one.
 - **History**, under it, has what's been done this season (`soil.when`) and up to 12 past seasons (`soil.past`), with yield, profit, and what held it back.
 - Say only what's true today: a crop that isn't ripe is "on course for" its bushels.
 - The bar is close to its limit. After adding to it, check it against To Do at every width in the `@media` rules.

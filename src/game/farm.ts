@@ -11,6 +11,7 @@ import { CORN, CROPS, WHEAT, YEAR, dateText, dayAt, dayOf, dryDay, fitDay, luck,
 import type { Crop } from "./crops/crop";
 import { straight } from "./driving/dubins";
 import type { PathPoint } from "./driving/dubins";
+import { Crew } from "./crew";
 import { Herd, inRect, openPasture } from "./cattle/herd";
 import { FIELDS, LANDINGS, LINE_UP, REACH, depthIn, depthInRoad, fieldAt, wooded } from "./land/land";
 import type { Pt } from "./land/land";
@@ -100,6 +101,8 @@ export class Farm {
   herd: Herd | null = null;
   /** Goes up when a building is put up, moved or taken down. */
   built = 0;
+  /** You, and whoever works for you. */
+  readonly crew = new Crew(this);
   /** The tractor you're driving yourself, if any. */
   driver: Tractor | null = null;
   private lastId = 100;
@@ -156,7 +159,7 @@ export class Farm {
       money: this.money + this.tractors.reduce((n, t) => n + t.owed, 0),
       soils: this.soils.map((s) => ({ id: s.field.id, ...s.pack() })),
       tools: this.tools.filter((p) => !p.by).map((p) => p.pack()), tractors: this.tractors.map((t) => t.pack()),
-      marks: marks.data.slice(0, marks.count * STRIDE), first: marks.first, herd: this.herd?.pack(),
+      marks: marks.data.slice(0, marks.count * STRIDE), first: marks.first, herd: this.herd?.pack(), crew: this.crew.pack(),
     });
   }
 
@@ -182,6 +185,7 @@ export class Farm {
       const sowed = s.tractors.flatMap((t) => t.log).filter((e) => e.year === year && e.text.startsWith("Planted") && e.text.includes(soil.field.name.toLowerCase())).map((e) => e.day);
       soil.retrace(this.marks, sowed.length ? Math.max(...sowed) : Math.min(day, dayOf(5, 1)));
     }
+    this.crew.unpack(s.crew as typeof s.crew | undefined);
     // Machines bought since the farm began.
     for (const q of s.tractors) if (!this.tractors.some((x) => x.id === q.id)) this.tractors.push(this.newTractor(q.id, q.make as Exclude<Make, "row">, q.name, q.pose));
     for (const q of [...s.tools, ...s.tractors.flatMap((t) => t.tool ?? [])]) if (q.id && !this.tools.some((x) => x.id === q.id)) this.tools.push(new Tool(q.id, (q.kind as ToolKind | undefined) ?? "plow", q.name, q.pose, q.shares, q.bottoms));
@@ -245,7 +249,7 @@ export class Farm {
 
   /** Everything parked or standing that isn't `t` or on it, and `also` if someone's in the way. */
   others(t: Tractor, also: Tractor | null = null): Solid[] {
-    const parked = this.tractors.filter((o) => o !== t && (o === also || (!o.driving && (!o.busy || (!o.path && (o.at !== null || o.rained || o.calling || (o.combine && o.waiting !== null) || (o.order?.kind === "haul" && o.waiting !== null)))))));
+    const parked = this.tractors.filter((o) => o !== t && (o === also || (!o.driving && (!o.busy || (!o.path && (o.at !== null || o.rained || o.resting || o.parked || o.calling || (o.combine && o.waiting !== null) || (o.order?.kind === "haul" && o.waiting !== null)))))));
     // Someone about to pull up to a station, or onto a landing to wait, is as good as there.
     const there = (o: Tractor, at: Pose): Solid[] => { const { nose, tail, half } = o.spec; return [solid(at.x, at.z, at.h, [-(o.tool?.trails ? o.tool.tail : tail), -half, nose, half], o.name)]; };
     const soon = this.tractors.flatMap((o) => {
@@ -305,7 +309,7 @@ export class Farm {
       const dx = o.pose.x - x, dz = o.pose.z - z;
       if (o === t || dx * dx + dz * dz > (near + o.around) ** 2) return false;
       // The way was planned to clear anything parked, however closely.
-      const close = o.busy || o.driving ? (mine ??= t.coming(reverse)) : (tight ??= t.coming(reverse, 0));
+      const close = (o.busy && !o.unmanned && !o.resting) || o.driving ? (mine ??= t.coming(reverse)) : (tight ??= t.coming(reverse, 0));
       me ??= outline(t);
       const it = outline(o), deepest = (a: Solid[], b: Solid[]): number => a.reduce((m, s) => b.reduce((n, q) => Math.max(n, overlapOf(s, q)), m), 0), meets = (a: Solid[], b: Solid[]): boolean => a.some((s) => b.some((q) => hits(s, q)));
       if (meets(close, it)) {
@@ -341,10 +345,10 @@ export class Farm {
   }
 
   /** A pickup with nothing to do that could take a machine some fuel. */
-  fuelTruck(t: Tractor): Tractor | null { return this.tractors.find((q) => q.truck && q !== t && !q.busy && !q.driving && !q.stalled && (q.bed > 20 || (this.money > 50 && this.nearest(q, "fuel") !== null))) ?? null; }
+  fuelTruck(t: Tractor): Tractor | null { return this.tractors.find((q) => q.truck && (this.crew.spare || t.stalled) && q !== t && !q.busy && !q.driving && !q.stalled && (q.bed > 20 || (this.money > 50 && this.nearest(q, "fuel") !== null))) ?? null; }
 
   /** Tractors carting grain off a field right now. */
-  haulers(field: string): Tractor[] { return this.tractors.filter((t) => t.order?.kind === "haul" && t.order.field === field && !t.stalled); }
+  haulers(field: string): Tractor[] { return this.tractors.filter((t) => t.order?.kind === "haul" && t.order.field === field && !t.stalled && t.manned); }
   /** The combine on a field, or with `soon`, one that has it on its list. */
   combineOn(field: string, soon = false): Tractor | null { return this.combinesOn(field, soon)[0] ?? null; }
   combinesOn(field: string, soon = false): Tractor[] {
@@ -403,7 +407,7 @@ export class Farm {
 
   /** Is anything else standing on a spot? */
   private taken(p: Pt, m: Unit, by: Tractor): boolean {
-    return this.tools.some((q) => q !== m && !q.by && far(q.pose, p) < 3) || this.tractors.some((t) => t !== m && t !== by && !t.busy && (far(t.pose, p) < 5 || (t.tool?.trails && far(t.tool.pose, p) < 4)));
+    return this.tools.some((q) => q !== m && !q.by && far(q.pose, p) < 3) || this.tractors.some((t) => t !== m && t !== by && (!t.busy || t.unmanned || t.resting) && (far(t.pose, p) < 5 || (t.tool?.trails && far(t.tool.pose, p) < 4)));
   }
   /** Where to put a machine away: its home, or the nearest clear ground if something's in the way. Null if there's none. */
   spotFor(m: Unit, by: Tractor): Pose | null {
@@ -745,7 +749,8 @@ export class Farm {
     if (seconds <= 0) return;
     if (this.passing) return;
     // With nobody moving there's no need to go carefully.
-    const still = this.tractors.every((t) => !t.driving && (!t.busy || t.rainedOff)), steps = Math.max(1, Math.ceil(still ? seconds / 2 : seconds * 30)), dt = seconds / steps;
+    const calm = (): boolean => this.tractors.every((t) => !t.driving && (!t.busy || t.rainedOff));
+    let still = calm(), steps = Math.max(1, Math.ceil(still ? seconds / 2 : seconds * 30)), dt = seconds / steps;
     this.look();
     for (let i = 0; i < steps; i++) {
       for (const t of this.tractors) t.step(dt);
@@ -753,6 +758,8 @@ export class Farm {
       this.minutes += dt / 60;
       this.clock += dt / 60000;
       if (this.minutes >= 1440) { this.minutes -= 1440; this.newDay(); }
+      // Someone's back at work, so take the rest of it carefully.
+      if (still && i < steps - 1 && !calm()) { const left = dt * (steps - 1 - i); still = false; steps = Math.ceil(left * 30); dt = left / steps; i = -1; }
     }
     // Rain is harder on paint than sun.
     this.fadePaint(((WEATHERING * seconds) / 3600) * (this.sky.rain > 0.01 || this.sky.flakes > 0.05 ? 3 : 0.85));
