@@ -5,7 +5,7 @@
 import { KINDS, depthInBox } from "./buildings";
 import type { Box, Building } from "./buildings";
 import { OBSTACLES, TRACTOR, YARD } from "./config";
-import type { Pose } from "./config";
+import type { Pose, Rect } from "./config";
 import { dubinsFirst, dubinsPaths, joinPaths, wrapPi } from "./dubins";
 import type { PathPoint } from "./dubins";
 import { FIELDS, REACH, depthIn, fieldAt, inDitch, onVerge, onWay, wooded } from "./land";
@@ -82,10 +82,11 @@ export class Roads {
   /** The first look at which squares are in which field takes a moment. Better while the farm loads than when the first job is given. */
   constructor() { FIELDS.forEach(cellsOf); }
 
-  /** Call when buildings go up, move or come down. */
-  setBuildings(all: Building[]): void {
-    this.solid = solids(all, "solid");
-    this.walls = solids(all, "walls");
+  /** Call when buildings go up, move or come down. `fenced` is ground nobody drives on. */
+  setBuildings(all: Building[], fenced: Rect | null = null): void {
+    const f = fenced, x = f ? (f.x1 - f.x0) / 2 : 0, z = f ? (f.z1 - f.z0) / 2 : 0, pen: Solid[] = f ? [{ at: { x: f.x0 + x, z: f.z0 + z, h: 0 }, box: [-x, -z, x, z], cos: 1, sin: 0 }] : [];
+    this.solid = [...solids(all, "solid"), ...pen];
+    this.walls = [...solids(all, "walls"), ...pen];
     this.close.clear();
     for (const s of this.solid) {
       const { at, box } = s, r = Math.max(...box.map(Math.abs)) * 1.5 + CLOSE + CELL * 2;

@@ -9,7 +9,7 @@ import { OBSTACLES, YARD } from "../game/config";
 import type { Pose } from "../game/config";
 import type { Farm } from "../game/farm";
 import type { Pt } from "../game/land";
-import { FIELDS, LAND, ROADS, depthIn, wooded } from "../game/land";
+import { FIELDS, LAND, ROADS, depthIn, wooded, lineDistance } from "../game/land";
 import { GRASS, GRASS_MAP, bakeGrass } from "./grass";
 import { NOISE, seeded } from "./kit";
 import { COUNTRY, PHOTO } from "./country";
@@ -116,6 +116,8 @@ export class Ground {
   private readonly curls: { curl: Curl; travelled: number; last: Pose | null; bite: number }[] = [];
   private readonly land: THREE.DataArrayTexture;
   private built = -1;
+  /** The pasture, a little over: west, north, east and south sides. */
+  private readonly pen = { value: new THREE.Vector4(1, 1, 0, 0) };
   private readonly grass: THREE.Texture;
   private readonly top = groundMesh(PHOTO.x0, PHOTO.z0, PHOTO.size);
 
@@ -133,10 +135,10 @@ export class Ground {
   private buildTop(): Pieces {
     const m = new THREE.MeshStandardMaterial({ roughness: 1 });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, traced, shade, yarded, shots, lying, { tPlan: { value: this.plan }, tSoil: { value: this.soilMaps.soil }, uFallen: shade.uFallen, tGrass: { value: this.grass } });
+      Object.assign(s.uniforms, traced, shade, yarded, shots, lying, { tPlan: { value: this.plan }, tSoil: { value: this.soilMaps.soil }, uFallen: shade.uFallen, tGrass: { value: this.grass }, uPen: this.pen });
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vW, vTip;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position.xz; vTip = aLie.yz;");
       s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-        varying vec2 vW, vTip; uniform sampler2D tPlan, tSoil; uniform float uWet, uFallen, uSnow, uRain, uTick; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP} ${YARD_GL} ${SNOW_GL} ${SHOT_GL}
+        varying vec2 vW, vTip; uniform sampler2D tPlan, tSoil; uniform float uWet, uFallen, uSnow, uRain, uTick; uniform vec4 uPen; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP} ${YARD_GL} ${SNOW_GL} ${SHOT_GL}
         const vec2 Y0 = vec2(${YARD.x0.toFixed(1)}, ${YARD.z0.toFixed(1)}), YS = vec2(${(YARD.x1 - YARD.x0).toFixed(1)}, ${(YARD.z1 - YARD.z0).toFixed(1)});
         vec2 slope; float gloss;
         // Meters of ground under each pixel. Whatever is finer than that can't be seen, so it isn't worked out, and doesn't shimmer as the view slides.
@@ -250,6 +252,10 @@ export class Ground {
         // Shaded ground under a tree: dark earth, twigs, and whatever leaves have come down.
         vec2 lv = stones(11.0, 7.0, 0.25 + 0.6 * uFallen); vec3 shady = mix(${lin("#40352a")}, ${lin("#6b5a42")}, 0.55 * n3 + 0.45 * n4) * 0.92;
         shady = mix(shady, mix(${lin("#6e4a26")}, ${lin("#b98a45")}, lv.y), lv.x * (0.35 + 0.55 * uFallen)); col = mix(col, mix(col, shady, 0.88), litter);
+        // In the pasture it's trodden mud, pocked with hoofprints, and not stone.
+        float pen = step(uPen.x, vW.x) * step(vW.x, uPen.z) * step(uPen.y, vW.y) * step(vW.y, uPen.w);
+        if (pen * pad > 0.0) { vec2 hoofs = stones(3.6, 11.0, 0.8); vec3 mire = mix(${lin("#54422f")}, ${lin("#836d51")}, clamp(crumb * 0.8 + (n2 - 0.4) * 1.1, 0.0, 1.0)) * (0.66 + 0.45 * grain + 0.2 * n3) * (1.0 - 0.45 * uWet) * (1.0 - 0.34 * hoofs.x * hoofs.y);
+          yd = mix(mire, mire * vec3(1.05, 1.0, 0.78), smoothstep(0.5, 0.7, n1)); lean = grit(3.6, 0.09); }
         col = mix(col, yd, pad);
         vec3 crust = mix(${lin("#4a3d2c")}, ${lin("#75664b")}, clamp(so1.g * 0.5 + crumb * 0.7 + (n2 - 0.5) * 0.6, 0.0, 1.0)) * (0.7 + 0.5 * grain);
         crust = mix(crust, mix(${lin("#645333")}, ${lin("#b8a272")}, so1.b), smoothstep(0.12, 0.3, so1.b) * 0.5);
@@ -353,6 +359,15 @@ export class Ground {
       for (let j = Math.floor((b.z - r - LAND.z0) / dot); j <= (b.z + r - LAND.z0) / dot; j++) for (let i = Math.floor((b.x - r - LAND.x0) / dot); i <= (b.x + r - LAND.x0) / dot; i++) {
         if (i < 0 || j < 0 || i >= MAP_N || j >= MAP_N) continue;
         const d = depthInBox(b, area, LAND.x0 + (i + 0.5) * dot, LAND.z0 + (j + 0.5) * dot), n = j * MAP_N + i;
+        if (d > (deep.get(n) ?? -8)) { deep.set(n, d); data[n * 4 + 3] = half(d); }
+      }
+    }
+    // Where the cattle stand about, the grass has given up.
+    if (farm.herd) { const { x0, z0, x1, z1 } = farm.herd.land; this.pen.value.set(x0, z0, x1 + 6, z1); }
+    for (const { a, b, half: wide } of farm.herd?.worn ?? []) {
+      const r = wide + 3, at = (v: number, from: number): number => Math.floor((v - from) / dot);
+      for (let j = at(Math.min(a.z, b.z) - r, LAND.z0); j <= at(Math.max(a.z, b.z) + r, LAND.z0); j++) for (let i = at(Math.min(a.x, b.x) - r, LAND.x0); i <= at(Math.max(a.x, b.x) + r, LAND.x0); i++) {
+        const x = LAND.x0 + (i + 0.5) * dot, z = LAND.z0 + (j + 0.5) * dot, d = wide - lineDistance({ x, z }, [a, { x: b.x + 0.01, z: b.z }]) + wide * 0.13 * (Math.sin(x * 0.61 + z * 0.37) + Math.sin(z * 0.83 - x * 0.29) + 0.7 * Math.sin(x * 1.9 + z * 1.3)), n = j * MAP_N + i;
         if (d > (deep.get(n) ?? -8)) { deep.set(n, d); data[n * 4 + 3] = half(d); }
       }
     }

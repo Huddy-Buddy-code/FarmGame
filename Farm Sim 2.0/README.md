@@ -9,7 +9,7 @@ A 2.5D farm you run like a strategy game, on real land at true size. Fixed camer
 
 ## What's in it so far
 A yard and four real fields (about 58 acres). Two tractors, a combine, two plows, a planter, a drill, a sprayer and two grain wagons, with bigger ones and a pickup to buy. Two crops, corn and spring wheat, each through a full year: plow or disc, plant, spray, watch it grow, harvest with wagons hauling, then store or sell. Every machine and tool has a home to go back to, in the yard or in a shed or barn bay. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
-The farm saves itself. Not yet: sound, cattle, hired hands, selling or trading in machines.
+The farm saves itself. There's a small beef herd to look at, with no costs or chores yet. Not yet: sound, buying, feeding or selling cattle, hired hands, selling or trading in machines.
 
 ## The corn year
 - The game starts April 18. Plant April 15 to June 5; April 20 to May 10 yields best.
@@ -126,6 +126,16 @@ Lights stay in the scene at zero when off, since adding or removing one rebuilds
 - `src/view/soilart.ts` turns the maps into shaped ground: one mesh that follows the camera, finest in the middle. `Curl` is the slice of earth rolling off each blade.
 - `src/view/scatter.ts` does the same for stalks, grass and clods: one patch that wraps around the camera. Things fade by distance from the camera, before the patch ends, so its square edge never shows.
 - Turned soil starts dark and dries paler over the day. Jumping ahead with `J` dries it too. The map of the whole land is too coarse for furrows (its dots are as wide as one), so `trace.ts` draws averages there (`uDot`), measured from the finer maps; if you change the furrow's shape, measure again, or wide bands or a color step will show from afar. The plow throws soil toward ground that's already turned.
+
+## Cattle
+
+So far only how they look and move: eight cows and three calves, in a fenced pasture west of the house.
+
+- **Rules:** `src/game/herd.ts`. Where they go and what they're doing: they graze by day, rest at midday, lie down at night, drink, and eat hay when the grass is dead. Nothing is saved.
+- **Pasture:** `openPasture` takes the first of `PLACES` with nothing standing or parked on it, or none. Machines route round it, and nothing can be built or parked there.
+- **Looks:** `cowshape.ts` builds the body from soft lumps wrapped in one skin, `cow.ts` colors and poses it (hooves stay where they're planted), and `cattle.ts` draws the fence, gate, tank and hay.
+- They move at their own pace however fast the clock runs (`Cattle.update`), and only cows near the view are posed.
+- Tests: `cattle.sim.ts`.
 
 ## Wheat
 

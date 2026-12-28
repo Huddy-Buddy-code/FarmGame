@@ -15,6 +15,7 @@ import type { RigId } from "../game/config";
 import { beside } from "../game/tractor";
 import { Tractor } from "../game/tractor";
 import type { Tool, Unit } from "../game/tractor";
+import { Cattle } from "./cattle";
 import { Clutter } from "./clutter";
 import { CornField, YAW, cornIs } from "./corn";
 import { Country } from "./country";
@@ -97,6 +98,7 @@ export class Stage {
   private wantZoom = 62;
   private readonly scenery: Scenery;
   private readonly clutter = new Clutter();
+  private readonly cattle: Cattle | null;
   private readonly treeShade: TreeShade;
   private readonly sun = new THREE.DirectionalLight("#fff", 3);
   private readonly sky = new THREE.HemisphereLight("#cfe2f2", "#8a7350", 1);
@@ -126,6 +128,8 @@ export class Stage {
     this.scenery = new Scenery(this.ground);
     this.treeShade = new TreeShade([...this.scenery.trees, ...this.country.woods]);
     this.corn = new CornField(this.renderer, seeded(8));
+    this.cattle = farm.herd && new Cattle(farm.herd);
+    if (this.cattle) this.scene.add(this.cattle.group);
     for (const m of farm.units) this.bringOn(m);
     farm.on((e) => { if (e.type === "delivered") this.bringOn(e.unit); });
     farm.on((e) => { if (e.type === "built") { this.structures.raise(e.building); this.effects.thump(e.building.x, e.building.z, KINDS[e.building.kind].w / 2 + 1.5); } });
@@ -324,7 +328,7 @@ export class Stage {
     farm.soils.forEach((s, i) => { this.scenery.turned[i] = s.share(1) > 0 || (s.share(2) > 0 && (s.stand(farm.day)?.height ?? 9) < 1.2); this.scenery.stubbly[i] = s.share(0) > 0 && !cornIs.uKind.value[i]; });
     this.scenery.clods.visible = this.skies.snow < 0.5 && farm.soils.some((s) => (s.share(1) > 0 || (s.stand(farm.day)?.height ?? 9) < 1.2) && depthIn(s.field, this.focus) > -70);
     this.structures.update(farm, this.picked, real);
-    this.clutter.update(farm);
+    this.clutter.update(farm); this.cattle?.update(farm, dt, real, this.zoom, this.focus);
     if (dt > 0) this.service(real);
     if (this.skies.rain > 0.02 && this.zoom < 70) this.effects.splash(this.focus, this.zoom, this.skies.rain, real);
     this.treeShade.update(this.renderer);

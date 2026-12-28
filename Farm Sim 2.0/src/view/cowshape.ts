@@ -1,0 +1,228 @@
+/**
+ * A cow's body. It's described as a few dozen soft lumps (ribs, rump, forearm,
+ * cheek) that melt into each other, and one smooth skin is wrapped round the
+ * lot. Each lump belongs to a bone, so the skin knows what to follow.
+ *
+ * Meters. x runs toward the nose, y up, z to the cow's right. She's modeled
+ * with her head half down, which is halfway between grazing and looking about.
+ */
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { seeded } from "./kit";
+
+export type P3 = [number, number, number];
+/** Which way the neck and the head point at rest, up from level. */
+export const NECK_REST = -0.21, HEAD_REST = -0.96;
+const NECK: P3 = [0.62, 1.07, 0], NECK_LONG = 0.6;
+const along = (from: P3, ang: number, u: number, v = 0, w = 0): P3 => [from[0] + Math.cos(ang) * u - Math.sin(ang) * v, from[1] + Math.sin(ang) * u + Math.cos(ang) * v, from[2] + w];
+export const POLL = along(NECK, NECK_REST, NECK_LONG, 0.03);
+/** A spot on the head: how far from the poll toward the muzzle, how far up out of the face, and to the side. */
+const face = (u: number, v: number, w = 0): P3 => along(POLL, HEAD_REST, u, v, w);
+
+/** Joints, each hung on the one named. Legs are listed right side; `z` is flipped for the left. */
+const HALF = {
+  shoulder: ["chest", [0.64, 0.98, 0.2]], elbow: ["shoulder", [0.47, 0.73, 0.19]], knee: ["elbow", [0.5, 0.43, 0.165]], fetlock: ["knee", [0.5, 0.15, 0.16]],
+  hip: ["pelvis", [-0.66, 0.98, 0.18]], stifle: ["hip", [-0.42, 0.74, 0.215]], hock: ["stifle", [-0.76, 0.52, 0.185]], hind: ["hock", [-0.7, 0.15, 0.175]],
+  ear: ["head", face(0.03, -0.01, 0.085)],
+} as const;
+const MIDDLE = {
+  body: ["", [0, 1.05, 0]], pelvis: ["body", [-0.45, 1.08, 0]], chest: ["body", [0.25, 1.05, 0]],
+  neck: ["chest", NECK], nape: ["neck", along(NECK, NECK_REST, NECK_LONG * 0.5)], head: ["nape", POLL], jaw: ["head", face(0.08, -0.1)],
+  tail0: ["pelvis", [-0.93, 1.2, 0]], tail1: ["tail0", [-1.02, 1.02, 0]], tail2: ["tail1", [-1.035, 0.8, 0]], tail3: ["tail2", [-1.035, 0.58, 0]],
+} as const;
+export type BoneName = keyof typeof MIDDLE | `${keyof typeof HALF}${"L" | "R"}`;
+export const BONES: { name: BoneName; parent: BoneName | ""; at: P3 }[] = [
+  ...Object.entries(MIDDLE).map(([name, [parent, at]]) => ({ name: name as BoneName, parent: parent as BoneName | "", at: [...at] as P3 })),
+  ...(["R", "L"] as const).flatMap((side) => Object.entries(HALF).map(([name, [parent, at]]) => ({ name: (name + side) as BoneName, parent: (parent in HALF ? parent + side : parent) as BoneName, at: [at[0], at[1], side === "R" ? at[2] : -at[2]] as P3 }))),
+];
+const boneIndex = new Map(BONES.map((b, i) => [b.name, i]));
+export const boneAt = (name: BoneName): P3 => BONES[boneIndex.get(name)!]!.at;
+
+/** What a part is made of, for coloring it. */
+export const HIDE = 0, EYE = 1, EAR = 2, SWITCH = 3, TAG = 4;
+
+/** A lump: a fat line from `a` to `b`, or an egg if `r` is given. `melt` is how far it blends into what's before it. */
+interface Lump { bone: number; melt: number; a: P3; b?: P3; ra: number; rb: number; flat: number; r?: P3; tilt: number }
+
+function lumps(calf: boolean): Lump[] {
+  const all: Lump[] = [], deep = calf ? 0.8 : 1, wide = calf ? 0.8 : 1;
+  const push = (bone: string, l: Omit<Lump, "bone">): void => { all.push({ ...l, bone: boneIndex.get(bone as BoneName)! }); };
+  const egg = (bone: string, at: P3, r: P3, melt = 0.1, tilt = 0): void => push(bone, { melt, a: at, ra: 0, rb: 0, flat: 1, r, tilt });
+  const rod = (bone: string, a: P3, b: P3, ra: number, rb: number, melt = 0.05, flat = 1): void => push(bone, { melt, a, b, ra, rb, flat, tilt: 0 });
+  const both = (f: (side: "L" | "R", s: number) => void): void => { f("R", 1); f("L", -1); };
+
+  // Barrel, deep through the ribs, with a level back.
+  const y = (v: number): number => 1.3 - (1.3 - v) * deep;
+  egg("body", [0.02, y(0.925), 0], [0.6, 0.375 * deep, 0.355 * wide], 0);
+  egg("chest", [0.42, y(0.94), 0], [0.38, 0.365 * deep, 0.285 * wide], 0.14);
+  egg("body", [-0.36, y(0.97), 0], [0.4, 0.32 * deep, 0.325 * wide], 0.12);
+  egg("pelvis", [-0.68, y(1.03), 0], [0.29, 0.255 * deep, 0.265 * wide], 0.12);
+  rod("chest", [0.46, 1.215, 0], [0.05, 1.2, 0], 0.088, 0.1, 0.1); rod("body", [0.05, 1.2, 0], [-0.45, 1.212, 0], 0.1, 0.1, 0.09); rod("pelvis", [-0.45, 1.212, 0], [-0.86, 1.17, 0], 0.1, 0.075, 0.09);
+  egg("chest", [0.45, 1.235, 0], [0.22, 0.085, 0.085], 0.1); // withers
+  egg("chest", [0.7, y(0.74), 0], [0.17, 0.17 * deep, 0.12 * wide], 0.14, 0.5); // brisket
+  both((q, s) => {
+    egg("pelvis", [-0.5, 1.185, 0.215 * wide * s], [0.085, 0.055, 0.06], 0.1); // hooks and pins
+    egg("pelvis", [-0.9, 1.09, 0.095 * s], [0.05, 0.06, 0.045], 0.07);
+    egg(`shoulder${q}`, [0.56, 0.97, 0.19 * wide * s], [0.15, 0.27, 0.095], 0.1, 0.32);
+    rod(`shoulder${q}`, [0.63, 0.95, 0.2 * wide * s], [0.48, 0.75, 0.19 * s], 0.105, 0.088, 0.08);
+    rod(`elbow${q}`, [0.465, 0.75, 0.188 * s], [0.497, 0.5, 0.168 * s], 0.084, 0.05, 0.05); egg(`elbow${q}`, [0.425, 0.75, 0.185 * s], [0.045, 0.06, 0.035], 0.05);
+    egg(`knee${q}`, [0.506, 0.43, 0.165 * s], [0.05, 0.062, 0.047], 0.035);
+    rod(`knee${q}`, [0.502, 0.42, 0.164 * s], [0.498, 0.19, 0.16 * s], 0.036, 0.0335, 0.03);
+    rod(`hip${q}`, [-0.68, 0.97, 0.16 * wide * s], [-0.5, 0.76, 0.205 * wide * s], 0.19 * wide, 0.115, 0.1);
+    egg(`hip${q}`, [-0.79, 0.93, 0.14 * wide * s], [0.14, 0.27, 0.125 * wide], 0.1, -0.12);
+    rod(`stifle${q}`, [-0.47, 0.745, 0.212 * s], [-0.72, 0.56, 0.19 * s], 0.098, 0.052, 0.07); rod(`stifle${q}`, [-0.77, 0.78, 0.17 * s], [-0.805, 0.585, 0.185 * s], 0.06, 0.024, 0.06); // hamstring down to the point of the hock
+    egg(`hip${q}`, [-0.66, 0.7, 0.185 * wide * s], [0.13, 0.13, 0.04], 0.07, -0.5); rod(`hip${q}`, [-0.3, 0.72, 0.2 * wide * s], [-0.5, 0.86, 0.2 * wide * s], 0.05, 0.12, 0.12); // the web of the flank
+    egg(`hock${q}`, [-0.765, 0.525, 0.185 * s], [0.052, 0.07, 0.044], 0.04, -0.3);
+    rod(`hock${q}`, [-0.762, 0.5, 0.184 * s], [-0.71, 0.19, 0.176 * s], 0.043, 0.036, 0.035);
+    for (const [bone, x, z] of [["fetlock", 0.5, 0.16], ["hind", -0.7, 0.175]] as const) {
+      egg(`${bone}${q}`, [x, 0.155, z * s], [0.046, 0.046, 0.045], 0.03);
+      rod(`${bone}${q}`, [x + 0.006, 0.145, z * s], [x + 0.038, 0.085, z * s], 0.037, 0.043, 0.02);
+      for (const c of [1, -1]) { egg(`${bone}${q}`, [x + 0.058, 0.03, (z + 0.026 * c) * s], [0.068, 0.056, 0.029], 0.008, -0.3); egg(`${bone}${q}`, [x - 0.042, 0.112, (z + 0.02 * c) * s], [0.014, 0.016, 0.011], 0.012); }
+    }
+    egg("head", face(0.1, -0.115, 0.05 * s), [0.105, 0.085, 0.043], 0.05); // cheek
+    egg("head", face(0.148, 0.012, 0.08 * s), [0.042, 0.03, 0.026], 0.035); // brow
+    rod("jaw", face(0.12, -0.165, 0.045 * s), face(0.36, -0.105, 0.022 * s), 0.034, 0.03, 0.04);
+    egg("head", face(0.462, -0.012, 0.046 * s), [0.034, 0.03, 0.028], 0.03, HEAD_REST);
+  });
+  // Neck, with a heavy underline.
+  const n = (u: number, v = 0): P3 => along(NECK, NECK_REST, u, v), slim = calf ? 0.8 : 1;
+  rod("neck", n(-0.1, 0), n(0.3, -0.01), 0.235 * slim, 0.178 * slim, 0.16, 0.74); rod("nape", n(0.3, -0.01), n(0.6, -0.025), 0.178 * slim, 0.128, 0.06, 0.74);
+  rod("neck", n(-0.12, 0.17), n(0.3, 0.115), 0.08, 0.07, 0.1); rod("nape", n(0.3, 0.115), n(0.62, 0.04), 0.07, 0.055, 0.08);
+  if (!calf) { rod("neck", n(0.06, -0.27), n(0.32, -0.21), 0.07, 0.045, 0.12, 0.45); rod("nape", n(0.32, -0.21), n(0.54, -0.15), 0.045, 0.035, 0.08, 0.5); }
+  // Head: broad between the eyes, long in the face, square at the muzzle.
+  egg("head", face(0.065, -0.03), [0.115, 0.082, 0.095], 0.07, HEAD_REST); egg("head", face(-0.005, 0.03), [0.05, 0.042, 0.058], 0.05, HEAD_REST);
+  rod("head", face(0.12, -0.045), face(0.4, -0.042), 0.083, 0.06, 0.05); rod("head", face(0.1, 0.018), face(0.42, -0.002), 0.045, 0.032, 0.04);
+  egg("head", face(0.448, -0.04), [0.056, 0.056, 0.073], 0.045, HEAD_REST); egg("jaw", face(0.425, -0.098), [0.05, 0.032, 0.046], 0.022, HEAD_REST);
+  if (!calf) {
+    egg("pelvis", [-0.5, 0.615, 0], [0.16, 0.105, 0.125], 0.07, 0.15);
+    for (const [x, z] of [[-0.44, 0.055], [-0.44, -0.055], [-0.55, 0.06], [-0.55, -0.06]] as const) rod("pelvis", [x, 0.545, z], [x + 0.005, 0.48, z], 0.017, 0.012, 0.02);
+  }
+  return all;
+}
+
+/** How far a spot is outside a lump, near enough. Asked millions of times, so no slow math in here. */
+function off(l: Lump, x: number, y: number, z: number): number {
+  let dx = x - l.a[0], dy = y - l.a[1], dz = (z - l.a[2]) / l.flat;
+  if (l.r) {
+    if (l.tilt) { const c = Math.cos(l.tilt), s = Math.sin(l.tilt), q = dx * c + dy * s; dy = dy * c - dx * s; dx = q; }
+    const [a, b, c] = l.r, u = dx / a, v = dy / b, w = dz / c, k0 = Math.sqrt(u * u + v * v + w * w), p = u / a, q = v / b, r = w / c, k1 = Math.sqrt(p * p + q * q + r * r);
+    return k1 < 1e-6 ? -Math.min(a, b, c) : (k0 * (k0 - 1)) / k1;
+  }
+  const bx = l.b![0] - l.a[0], by = l.b![1] - l.a[1], bz = (l.b![2] - l.a[2]) / l.flat, t = Math.max(0, Math.min(1, (dx * bx + dy * by + dz * bz) / (bx * bx + by * by + bz * bz)));
+  dx -= bx * t; dy -= by * t; dz -= bz * t;
+  return (Math.sqrt(dx * dx + dy * dy + dz * dz) - l.ra - (l.rb - l.ra) * t) * Math.min(1, l.flat * 1.15);
+}
+function melted(all: Lump[], x: number, y: number, z: number): number {
+  let d = 9;
+  for (const l of all) { const e = off(l, x, y, z), k = l.melt; if (e > d + k) continue; if (!k || d > e + k) { d = Math.min(d, e); continue; } const h = 0.5 + (0.5 * (d - e)) / k; d = d + (e - d) * h - k * h * (1 - h); }
+  return Math.max(d, -y); // hooves are flat underneath
+}
+
+const smooth = THREE.MathUtils.smoothstep;
+/** Which bones pull on a spot of skin, and how hard. The four strongest. */
+function pull(all: Lump[], x: number, y: number, z: number, idx: number[], wgt: number[]): void {
+  const w = new Float32Array(BONES.length), d = all.map((l) => off(l, x, y, z)), least = Math.min(...d);
+  all.forEach((l, i) => { const e = d[i]! - least; w[l.bone]! += Math.exp(-e / (l.ra > 0.09 || (l.r && l.r[1] > 0.1) ? 0.05 : 0.018)); });
+  // The neck bends along its whole length, not at a joint.
+  const chain = (["chest", "neck", "nape", "head"] as const).map((n) => boneIndex.get(n)!), a = (x - NECK[0]) * Math.cos(NECK_REST) + (y - NECK[1]) * Math.sin(NECK_REST), sum = chain.reduce((n, c) => n + w[c]!, 0);
+  const s1 = smooth(a, -0.46, 0.26), s2 = smooth(a, 0.16, 0.44), s3 = Math.max(smooth(a, 0.5, 0.62), Math.min(1, w[chain[3]!]! / (sum + 1e-9)) * smooth(a, 0.42, 0.56));
+  [1 - s1, s1 * (1 - s2), s2 * (1 - s3), s3].forEach((v, i) => { w[chain[i]!] = v * sum; });
+  const top = [...w.keys()].sort((p, q) => w[q]! - w[p]!).slice(0, 4), all4 = top.reduce((n, i) => n + w[i]!, 0);
+  for (const i of top) { idx.push(i); wgt.push(w[i]! / all4); }
+}
+
+/** Wrap a skin round the lumps, with corners about `step` apart. */
+function skin(calf: boolean, step: number): THREE.BufferGeometry {
+  const all = lumps(calf), x0 = -1.1, y0 = -step * 1.5, z0 = -0.5, X = Math.ceil(2.9 / step), Y = Math.ceil(1.6 / step), Z = Math.ceil(1 / step), B = 6;
+  const at = (i: number, j: number, k: number): number => (k * Y + j) * X + i, v = new Float32Array(X * Y * Z).fill(1), close = new Map<number, Lump[]>(), block = (i: number, j: number, k: number): number => (Math.floor(k / B) * 64 + Math.floor(j / B)) * 64 + Math.floor(i / B);
+  // A block at a time, since most of them are nowhere near the skin.
+  for (let k = 0; k < Z; k += B) for (let j = 0; j < Y; j += B) for (let i = 0; i < X; i += B) {
+    const m = B / 2, cx = x0 + (i + m) * step, cy = y0 + (j + m) * step, cz = z0 + (k + m) * step, reach = m * step * 1.75, here = all.map((l) => off(l, cx, cy, cz)), d = Math.min(...here);
+    if (d > reach + 0.12 || d < -reach * 2.2 - 0.1) { if (d < 0) for (let c = k; c < Math.min(Z, k + B); c++) for (let b = j; b < Math.min(Y, j + B); b++) for (let a = i; a < Math.min(X, i + B); a++) v[at(a, b, c)] = y0 + b * step < 0 ? 1 : -1; continue; }
+    const near = all.filter((_, q) => here[q]! < Math.max(d, 0) + reach * 2.4 + 0.2);
+    close.set(block(i, j, k), near);
+    for (let c = k; c < Math.min(Z, k + B); c++) for (let b = j; b < Math.min(Y, j + B); b++) for (let a = i; a < Math.min(X, i + B); a++) v[at(a, b, c)] = melted(near, x0 + a * step, y0 + b * step, z0 + c * step);
+  }
+  const ids = new Int32Array(X * Y * Z).fill(-1), pos: number[] = [], idx: number[] = [], from: Lump[][] = [];
+  for (let k = 0; k < Z - 1; k++) for (let j = 0; j < Y - 1; j++) for (let i = 0; i < X - 1; i++) {
+    let n = 0, sx = 0, sy = 0, sz = 0;
+    const c = (a: number): number => v[at(i + (a & 1), j + ((a >> 1) & 1), k + (a >> 2))]!;
+    for (let a = 0; a < 8; a++) for (const bit of [1, 2, 4]) {
+      if (a & bit) continue;
+      const p = c(a), q = c(a | bit);
+      if (p < 0 === q < 0) continue;
+      const t = p / (p - q); n++;
+      sx += (a & 1) + (bit === 1 ? t : 0); sy += ((a >> 1) & 1) + (bit === 2 ? t : 0); sz += (a >> 2) + (bit === 4 ? t : 0);
+    }
+    if (n) { ids[at(i, j, k)] = pos.length / 3; from.push(close.get(block(i, j, k)) ?? all); pos.push(x0 + (i + sx / n) * step, Math.max(0, y0 + (j + sy / n) * step), z0 + (k + sz / n) * step); }
+  }
+  const quad = (a: number, b: number, c: number, d: number, flip: boolean): void => { if (flip) idx.push(a, c, b, a, d, c); else idx.push(a, b, c, a, c, d); };
+  for (let k = 1; k < Z - 1; k++) for (let j = 1; j < Y - 1; j++) for (let i = 1; i < X - 1; i++) {
+    const o = v[at(i, j, k)]! < 0;
+    if (o !== v[at(i + 1, j, k)]! < 0) quad(ids[at(i, j - 1, k - 1)]!, ids[at(i, j, k - 1)]!, ids[at(i, j, k)]!, ids[at(i, j - 1, k)]!, !o);
+    if (o !== v[at(i, j + 1, k)]! < 0) quad(ids[at(i - 1, j, k - 1)]!, ids[at(i - 1, j, k)]!, ids[at(i, j, k)]!, ids[at(i, j, k - 1)]!, !o);
+    if (o !== v[at(i, j, k + 1)]! < 0) quad(ids[at(i - 1, j - 1, k)]!, ids[at(i, j - 1, k)]!, ids[at(i, j, k)]!, ids[at(i - 1, j, k)]!, !o);
+  }
+  const N = pos.length / 3, nor = new Float32Array(N * 3), si: number[] = [], sw: number[] = [], e = 0.006;
+  for (let i = 0; i < N; i++) {
+    const near = from[i]!, x = pos[i * 3]!, y = pos[i * 3 + 1]!, z = pos[i * 3 + 2]!, d = melted(near, x, y, z), nx = melted(near, x + e, y, z) - d, ny = melted(near, x, y + e, z) - d, nz = melted(near, x, y, z + e) - d, m = Math.hypot(nx, ny, nz) || 1;
+    nor.set([nx / m, ny / m, nz / m], i * 3);
+    pull(near, x, y, z, si, sw);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.BufferAttribute(nor, 3)); g.setAttribute("aKind", new THREE.BufferAttribute(new Float32Array(N).fill(HIDE), 1));
+  g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(sw, 4)); g.setIndex(idx);
+  return g;
+}
+
+/** Give a plain shape one bone, or a mix that depends on where it is. */
+function hang(geo: THREE.BufferGeometry, kind: number, on: BoneName | ((x: number, y: number, z: number) => [BoneName, BoneName, number])): THREE.BufferGeometry {
+  const g = geo.clone(), p = g.attributes.position!, si: number[] = [], sw: number[] = [];
+  g.deleteAttribute("uv");
+  for (let i = 0; i < p.count; i++) { const [a, b, t] = typeof on === "string" ? [on, on, 0] as const : on(p.getX(i), p.getY(i), p.getZ(i)); si.push(boneIndex.get(a)!, boneIndex.get(b)!, 0, 0); sw.push(1 - t, t, 0, 0); }
+  g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(sw, 4)); g.setAttribute("aKind", new THREE.Float32BufferAttribute(new Float32Array(p.count).fill(kind), 1));
+  return g;
+}
+
+/** Eyes, ears, the ear tag and the tail: too thin or too fine for the skin. */
+function trimmings(fine: boolean): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [], rnd = seeded(77);
+  for (const [q, s] of [["R", 1], ["L", -1]] as const) {
+    const eye = face(0.158, -0.012, 0.086 * s);
+    out.push(hang(new THREE.SphereGeometry(0.0215, fine ? 14 : 6, fine ? 10 : 4).translate(...eye), EYE, "head"));
+    // An ear is a cupped leaf, held out level and a little back.
+    const pos: number[] = [], idx: number[] = [], U = fine ? 9 : 4, V = fine ? 6 : 2, root = new THREE.Vector3(...boneAt(`ear${q}`)), out_ = new THREE.Vector3(-0.28, 0.12, s).normalize(), up = new THREE.Vector3(0.25, 1, 0).normalize(), front = new THREE.Vector3().crossVectors(up, out_).multiplyScalar(s).normalize();
+    for (const back of [0, 1]) for (let i = 0; i <= U; i++) for (let j = 0; j <= V; j++) {
+      const u = i / U, w = (j / V) * 2 - 1, half = 0.064 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.1 + u * 0.9)), 0.75) + 0.004, cup = 0.05 * (1 - w * w) * Math.sin(Math.PI * Math.min(1, u * 0.8 + 0.15)) + back * 0.007 * (1 - w * w);
+      const p = root.clone().addScaledVector(out_, u * 0.225 - 0.01).addScaledVector(up, w * half - u * u * 0.03).addScaledVector(front, -cup);
+      pos.push(p.x, p.y, p.z);
+      if (i < U && j < V) { const a = back * (U + 1) * (V + 1) + i * (V + 1) + j, b = a + V + 1; if ((back === 0) === (s > 0)) idx.push(a, a + 1, b, b, a + 1, b + 1); else idx.push(a, b, a + 1, b, b + 1, a + 1); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); g.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+    out.push(hang(g, EAR, `ear${q}`));
+    if (s > 0) { const at = root.clone().addScaledVector(out_, 0.1).addScaledVector(up, -0.055).addScaledVector(front, 0.004); out.push(hang(new THREE.BoxGeometry(0.004, 0.07, 0.056).translate(at.x + 0.012, at.y, at.z), TAG, "earR")); }
+  }
+  // The tail, and the brush of long hair at the end of it.
+  const line = new THREE.CatmullRomCurve3([[-0.88, 1.225, 0], ...(["tail0", "tail1", "tail2", "tail3"] as const).map(boneAt), [-1.03, 0.44, 0]].map((p) => new THREE.Vector3(...(p as P3))));
+  const tie = (_x: number, y: number): [BoneName, BoneName, number] => { const [a, b, t] = y > 1.12 ? ["tail0", "tail0", 0] as const : y > 0.92 ? ["tail0", "tail1", 1 - smooth(y, 0.94, 1.1)] as const : y > 0.7 ? ["tail1", "tail2", 1 - smooth(y, 0.72, 0.88)] as const : ["tail2", "tail3", 1 - smooth(y, 0.5, 0.66)] as const; return [a, b, t]; };
+  const tail = new THREE.TubeGeometry(line, fine ? 26 : 8, 1, fine ? 8 : 4), tp = tail.attributes.position!, tn = tail.attributes.normal!, uv = tail.attributes.uv!;
+  for (let i = 0; i < tp.count; i++) { const r = 1 - (0.03 - 0.018 * Math.pow(uv.getX(i), 0.6)); tp.setXYZ(i, tp.getX(i) - tn.getX(i) * r, tp.getY(i) - tn.getY(i) * r, tp.getZ(i) - tn.getZ(i) * r); }
+  out.push(hang(tail, HIDE, tie));
+  for (let i = 0; i < (fine ? 44 : 5); i++) {
+    const a = rnd() * 6.283, top = 0.6 - rnd() * 0.13, low = 0.33 - rnd() * 0.1 + (rnd() < 0.2 ? 0.08 : 0), r = fine ? 0.0095 : 0.022, sway = 0.006 + rnd() * 0.034;
+    const c = new THREE.CatmullRomCurve3([new THREE.Vector3(-1.033 + Math.cos(a) * 0.008, top, Math.sin(a) * 0.008), new THREE.Vector3(-1.035 + Math.cos(a) * sway, (top + low) / 2, Math.sin(a) * sway), new THREE.Vector3(-1.03 + Math.cos(a) * sway * 0.5, low, Math.sin(a) * sway * 0.5)]);
+    const g = new THREE.TubeGeometry(c, fine ? 6 : 2, r, fine ? 4 : 3), p = g.attributes.position!, n = g.attributes.normal!, w = g.attributes.uv!;
+    for (let j = 0; j < p.count; j++) { const k = r * Math.pow(w.getX(j), 2) * 0.95; p.setXYZ(j, p.getX(j) - n.getX(j) * k, p.getY(j) - n.getY(j) * k, p.getZ(j) - n.getZ(j) * k); }
+    out.push(hang(g, SWITCH, tie));
+  }
+  return out;
+}
+
+const made = new Map<string, THREE.BufferGeometry>();
+/** The finished shape: `fine` for looking at, or a light one for the distance. */
+export function cowShape(calf: boolean, fine: boolean): THREE.BufferGeometry {
+  const key = `${calf}${fine}`;
+  let g = made.get(key);
+  if (!g) { g = mergeGeometries([skin(calf, fine ? 0.025 : 0.055), ...trimmings(fine)])!; made.set(key, g); }
+  return g;
+}

@@ -10,6 +10,7 @@ import type { Make, Op, Pose, ToolKind, Ware } from "./config";
 import { CORN, CROPS, WHEAT, YEAR, dateText, dayAt, dayOf, dryDay, fitDay, luck, luckText } from "./crop";
 import type { Crop } from "./crop";
 import type { PathPoint } from "./dubins";
+import { Herd, inRect, openPasture } from "./herd";
 import { FIELDS, LANDINGS, LINE_UP, REACH, depthIn, depthInRoad, fieldAt, wooded } from "./land";
 import type { Pt } from "./land";
 import { CUT, DISCED, Marks, STRIDE } from "./marks";
@@ -81,6 +82,8 @@ export class Farm {
     { id: 5, kind: "elevator", x: 440, z: -90, h: Math.PI / 2, fixed: true },
     { id: 6, kind: "barn", x: -62.5, z: -42.5, h: Math.PI / 2, fixed: true },
   ];
+  /** The cattle in their pasture, unless there's no open ground for one. */
+  herd: Herd | null = null;
   /** Goes up when a building is put up, moved or taken down. */
   built = 0;
   /** The tractor you're driving yourself, if any. */
@@ -97,7 +100,14 @@ export class Farm {
     );
     rooster.log.push({ year: -5, day: 1, hours: 2610, text: "Bought at the Hanson sale. Runs better than it looks." }, { year: 0, day: 90, hours: 3377, text: "Handed down to you, with the farm." });
     goldie.log.push({ year: -2, day: 230, hours: 1980, text: "New chains and snouts on the corn head." }, { year: 0, day: 90, hours: 2240, text: "Handed down to you, with the farm." });
-    this.roads.setBuildings(this.buildings);
+    this.turnOut();
+  }
+
+  /** Find the cattle somewhere to be, and let everyone know what to drive around. */
+  private turnOut(): void {
+    const land = openPasture(this);
+    this.herd = land && new Herd(land);
+    this.roads.setBuildings(this.buildings, land);
   }
 
   on(fn: (e: FarmEvent) => void): void { this.listeners.push(fn); }
@@ -163,6 +173,7 @@ export class Farm {
       if ((now.kind === "harvest" || now.kind === "haul") && !this.soil(now.field).share(PLANTED)) { if ((t.tool?.grain ?? 0) > 0.5) t.queue.push({ kind: "use", building: this.store(t).id }); } else t.queue.push(now);
       t.queue.push(...later);
     }
+    this.turnOut();
     for (const t of this.tractors) t.resume();
   }
 
@@ -355,6 +366,7 @@ export class Farm {
       if (fieldAt(x, z)) return "That's crop ground";
       if (depthInRoad({ x, z }) > -0.5) return "That's in the road";
       if (wooded(x, z)) return "Trees in the way";
+      if (this.herd && inRect(this.herd.land, x, z, 1)) return "That's the cows' pasture";
       if ([...OBSTACLES, ...PROPS].some((o) => x > o.x0 - 0.3 && x < o.x1 + 0.3 && z > o.z0 - 0.3 && z < o.z1 + 0.3)) return "Something's already there";
     }
     if (YARD_TREES.some(([x, z]) => depthInBox(at, box, x, z) > -1)) return "Trees in the way";
@@ -421,6 +433,7 @@ export class Farm {
       if (fieldAt(x, z)) return "That's crop ground";
       if (depthInRoad({ x, z }) > -1) return "Too close to the road";
       if (wooded(x, z)) return "Trees in the way";
+      if (this.herd && inRect(this.herd.land, x, z, 1)) return "That's the cows' pasture";
       if ([...OBSTACLES, ...PROPS].some((o) => x > o.x0 - 0.6 && x < o.x1 + 0.6 && z > o.z0 - 0.6 && z < o.z1 + 0.6)) return "Something's already there";
     }
     if (YARD_TREES.some(([x, z]) => depthInBox(p, k.area, x, z) > -1.5)) return "Trees in the way";
@@ -477,7 +490,7 @@ export class Farm {
   }
 
   private changed(b?: Building): void {
-    this.roads.setBuildings(this.buildings);
+    this.roads.setBuildings(this.buildings, this.herd?.land);
     this.built++;
     if (b) this.emit({ type: "built", building: b });
   }
