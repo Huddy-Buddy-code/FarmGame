@@ -107,7 +107,7 @@ export class Controls {
     if (!soil || !t.ground || !all.length || f.driver || this.placing || this.choosing) return [];
     const here: Order = { kind: "move", ...t.ground }, id = soil.field.id, out: Choice[] = [], name = soil.field.name.toLowerCase(), pullers = all.filter((q) => !q.combine), cutters = all.filter((q) => q.combine);
     const takes = (orders: Order[], who = all): string => `about ${span(Math.max(...who.map((q) => forecast(q, orders.filter((o) => q.can(o)), who.length).seconds)))}`;
-    // The little tractors can't use the big plow.
+    // The little tractors can't use the big tools.
     const spare = (kind: "plow" | "planter" | "wagon"): boolean => { const fits = f.tools.filter((p) => p.kind === kind), small = pullers.filter((q) => !q.large); return fits.length >= pullers.length && fits.filter((p) => !p.big).length >= small.length; };
     const add = (label: string, no: string | null, orders: Order[], note = ""): void => { out.push(no ? { label, note: small(no), orders: [], off: true } : { label, note, orders }); };
     out.push({ label: "Move here", note: takes([here]), orders: [here] });
@@ -124,7 +124,7 @@ export class Controls {
         add(`Plow the ${name}`, no, [plow], no ? "" : takes([plow], pullers));
         if (!no && !late && pullers.length === 1) add("Plow it, then plant it", null, [plow, plant], takes([plow, plant], pullers));
         if (!no) add("Plow it, then go home", null, [plow, { kind: "home" }]);
-      } else if (f.jobFor(soil) === "plant") { const no = f.whyNot("plant", soil) ?? (pullers.length > 1 ? "There's one planter, so pick one tractor" : null); add(`Plant the ${name}`, no, [plant], no ? "" : takes([plant], pullers)); }
+      } else if (f.jobFor(soil) === "plant") { const no = f.whyNot("plant", soil) ?? (spare("planter") ? null : "Not enough planters"); add(`Plant the ${name}`, no, [plant], no ? "" : takes([plant], pullers)); }
       else add(`Work the ${name}`, "Corn is growing", []);
     }
     const tool = pullers.find((q) => q.tool)?.tool;
@@ -162,10 +162,10 @@ export class Controls {
   /** The machines for a field's next job. */
   crewFor(s: SoilGrid): Tractor[] {
     const f = this.farm, op = f.jobFor(s), pulls = (t: Tractor): boolean => !t.combine, mine = this.picked.filter(pulls), wagons = f.tools.filter((p) => p.kind === "wagon").length;
-    if (op === "harvest") return [...f.tractors.filter((t) => t.combine), ...f.tractors.filter((t) => pulls(t) && !t.driving && !t.stalled && (!t.busy || t.has((o) => o.kind === "haul"))).slice(0, wagons)];
+    if (op === "harvest") return [...f.tractors.filter((t) => t === (f.combineOn(s.field.id, true) ?? this.whoFor((q) => q.combine, { kind: op, field: s.field.id }))), ...f.tractors.filter((t) => pulls(t) && !t.driving && !t.stalled && (!t.busy || t.has((o) => o.kind === "haul"))).slice(0, wagons)];
     if (op === "plow" && mine.length > 1) return mine;
-    // One planter, so one tractor does all the planting. Any number can plow.
-    const planting = op === "plant" ? f.tractors.find((t) => t.has((o) => o.kind === "plant")) : undefined;
+    // With every planter taken, someone who has one does this field next. Any number can plow.
+    const sowing = f.tractors.filter((t) => t.has((o) => o.kind === "plant")), planting = op === "plant" && sowing.length >= f.tools.filter((p) => p.kind === "planter").length ? sowing[0] : undefined;
     const one = planting ?? this.whoFor((t) => pulls(t) && !t.has((o) => o.kind === op && "field" in o && o.field === s.field.id), { kind: op, field: s.field.id });
     return one ? [one] : [];
   }

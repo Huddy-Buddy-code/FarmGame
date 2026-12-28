@@ -183,8 +183,6 @@ export class BigPlowModel {
   private readonly leg: THREE.Object3D; private readonly cart = new THREE.Group(); private readonly head: THREE.Object3D;
   readonly skin: MachineSkin;
   private roll = 0;
-  /** 0 is folded, 1 is spread out to work. */
-  private open = 0;
 
   constructor(readonly unit: Tool) {
     this.root.scale.setScalar(SCALE);
@@ -230,9 +228,7 @@ export class BigPlowModel {
   update(dt: number): void {
     const p = this.unit, t = p.by, pose = t?.pose ?? p.pose;
     stand(this.root, pose, 0.4, 8, 0.9);
-    const up = p.lift * p.lift * (3 - 2 * p.lift), out = t !== null && (t.field !== null || t.driving || p.wantDown), step = dt * 0.45;
-    this.open = p.lift < 0.5 && t ? 1 : this.open + THREE.MathUtils.clamp(Number(out) - this.open, -step, step);
-    const wide = this.open * this.open * (3 - 2 * this.open), y = t ? THREE.MathUtils.lerp(-0.12, 0.66, up) : 0.12, back = LEG + (1 - wide) * 1.7;
+    const up = p.lift * p.lift * (3 - 2 * p.lift), wide = p.open * p.open * (3 - 2 * p.open), y = t ? THREE.MathUtils.lerp(-0.12, 0.66, up) : 0.12, back = LEG + (1 - wide) * 1.7;
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
     this.head.position.y = t ? y * 0.45 : 0;
     this.lifter.position.y = AXIS + y;

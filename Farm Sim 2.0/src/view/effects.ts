@@ -149,17 +149,17 @@ export class Effects {
     }
     if (t.cutting === "harvest") {
       // Husks and leaf blowing out of the back, and dust off the head.
-      for (let i = this.count("husk", 90 * few, dt); i > 0; i--) {
-        const [x, z] = world(-5.7, rand(-0.7, 0.7)), out = rand(0.6, 2.6);
+      for (let i = this.count("husk", 90 * few * (t.large ? 1.7 : 1), dt); i > 0; i--) {
+        const [x, z] = world(t.large ? -6.4 : -5.7, rand(-0.7, 0.7) * (t.large ? 1.6 : 1)), out = rand(0.6, 2.6);
         this.emit({ x, y: rand(1.0, 1.6), z, vx: -cos * out + rand(-0.5, 0.9), vy: rand(-0.3, 0.9), vz: -sin * out + rand(-0.6, 0.5), size: rand(0.05, 0.16), life: rand(0.6, 1.3), color: HUSK, alpha: 0.9, gravity: 3.2, drag: 1.3, hard: 0.8 });
       }
       for (let i = this.count("haze", 26 * this.dust * few, dt); i > 0; i--) {
-        const [x, z] = Math.random() < 0.5 ? world(rand(2.6, 4.4), rand(-1.7, 1.7)) : world(-rand(5, 6.5), rand(-1, 1));
+        const [x, z] = Math.random() < 0.5 ? world(rand(2.6, 4.4) + (t.large ? 0.7 : 0), rand(-0.53, 0.53) * t.width) : world(-rand(5, 6.5), rand(-1, 1));
         this.emit({ x, y: rand(0.3, 1.4), z, vx: rand(0.4, 1.5), vy: rand(0.2, 0.7), vz: rand(-0.8, 0.1), size: rand(0.6, 1.4), grow: rand(0.8, 1.7), life: rand(1, 3), color: DUST, alpha: rand(0.03, 0.07), drag: 0.7 });
       }
     }
     if (t.cutting === "plow") {
-      const side = t.plow?.side ? -1 : 1, n = t.plow?.bottoms ?? BOTTOMS, q = t.plowPose, qc = Math.cos(q.h), qs = Math.sin(q.h);
+      const side = t.plow?.side ? -1 : 1, n = t.plow?.bottoms ?? BOTTOMS, q = t.toolPose, qc = Math.cos(q.h), qs = Math.sin(q.h);
       const world = (dx: number, dz: number): [number, number] => { const on = dx - Math.random() * gone; return [q.x + qc * on - qs * dz, q.z + qs * on + qc * dz]; };
       for (let i = this.count("soil", 47 * n, dt); i > 0 && this.thrown.length < this.clods.count; i--) {
         const b = bottomAt(Math.floor(Math.random() * n), n), [x, z] = world(-b.back + rand(0.05, 0.75), (b.wall + rand(0.55, 1.05)) * side), out = side * rand(0.3, 1.5), on = speed * rand(0.1, 0.4);

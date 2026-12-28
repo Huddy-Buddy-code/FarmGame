@@ -316,7 +316,7 @@ export class Ground {
 
     farm.tractors.forEach((t, i) => {
       if (!this.curls[i]) { this.curls[i] = { curl: new Curl(this.soilMaps), travelled: 0, last: null, bite: 0 }; this.group.add(this.curls[i].curl.mesh); }
-      const c = this.curls[i]!, p = t.plowPose, moved = c.last ? (p.x - c.last.x) * Math.cos(p.h) + (p.z - c.last.z) * Math.sin(p.h) : 0;
+      const c = this.curls[i]!, p = t.toolPose, moved = c.last ? (p.x - c.last.x) * Math.cos(p.h) + (p.z - c.last.z) * Math.sin(p.h) : 0;
       c.last = { ...p };
       c.travelled += moved;
       c.bite += ((t.cutting === "plow" ? 1 : 0) - c.bite) * Math.min(1, Math.abs(moved) * 1.6);

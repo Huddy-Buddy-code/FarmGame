@@ -221,8 +221,8 @@ export class Roads {
    * heading to arrive whichever way is easiest. `parked` machines are steered
    * around, unless they're right at either end.
    */
-  plan(from: Pose, to: Goal, parked: Pt[] = [], radius: number = TRACTOR.turnRadius, wide = false): PathPoint[] {
-    this.radius = radius; this.room = wide ? PARKED_WIDE : PARKED;
+  plan(from: Pose, to: Goal, parked: Pt[] = [], radius: number = TRACTOR.turnRadius, wide = false, reach = 0): PathPoint[] {
+    this.radius = radius; this.room = (wide ? PARKED_WIDE : PARKED) + reach;
     this.parked = parked.filter((p) => Math.hypot(p.x - from.x, p.z - from.z) > 7 && Math.hypot(p.x - to.x, p.z - to.z) > 7);
     const path = this.search(from, to);
     this.parked = [];

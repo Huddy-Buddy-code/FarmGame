@@ -82,12 +82,15 @@ Everything is true size, and 1x is real time (a 10-acre field is close to two ho
 Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`). `trees.ts` grows them: limbs that fork and taper, with leaf clusters at the ends, and drooping tiers for spruces. The woods use a lighter version (`far`) of the same trees. The breeze is measured in real meters and is meant to be barely there.
 
 ## Big machines
-Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to two of each: the 380 Dually, the 640 Quad (it bends in the middle to steer) and the 8-bottom plow. `MAKES` holds what each tractor can do and `bigrigs.ts` has the models.
+Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to `most` of each: the 380 Dually, the 640 Quad (it bends in the middle to steer), the 8-bottom plow, the 16-row planter and the 880 Harvester. `MAKES` holds what each machine can do. The models are in `bigrigs.ts` and `wide.ts`.
 
-- Only the big tractors can pull the big plow (`Tractor.pulls`). They can pull everything else too.
-- The big plow swings on a pin behind the tractor. `Tool.frame` is where it really points, and the furrows are cut from there (`plowPose`), not from the tractor. It folds in line for the road and is too tall for a roof, so its home is outdoors.
-- It turns two strips at once. `soil.wide` pairs up the ordinary strips, so big and little plows can share a field.
-- Each tractor adds four lights to the scene, which every surface pays for. That's the reason for the limit of two; time panning before raising it.
+- Only the big tractors can pull the big plow and planter (`Tractor.pulls`). They can pull everything else too.
+- Big tools fold for the road (`Tool.open`, `Tractor.fold`), standing still at the field to do it. They're too tall for a roof (`fits`), so they live outdoors, and so does the harvester.
+- The big plow and planter swing on a pin behind the tractor. `Tool.frame` is where one really points, and it works the ground from there (`toolPose`), not from the tractor.
+- A strip is four bottoms or rows. Big tools do two or four strips at once: `soil.passesFor` groups the ordinary strips, so big and little machines can share a field. Each four rows shut off on their own, and the harvester's end snouts reach out 30 cm, since a wide head sits skewed in a bend.
+- `CombinePlan` in `harvest.ts` is what sets one combine apart from another. Its corn head is a separate `Head`, with its own fold, so a grain head can be swapped in once there's a grain crop.
+- `Tractor.auger` is where the spout reaches. Everything about unloading works from it.
+- Each tractor adds four lights to the scene, which every surface pays for. That's the reason for the limits; time panning before raising it.
 
 ## Machine lights
 `src/view/lights.ts` has them all. Drivers switch on at dusk whenever the engine is running: a far and a near beam ahead, two work lights angled back over the implement, and red tail lights. A tractor's amber beacon turns when it's on the move after dark, outside field work.

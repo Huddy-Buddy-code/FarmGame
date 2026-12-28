@@ -10,7 +10,7 @@ import type { Farm } from "../game/farm";
 import { REACH, depthIn, fieldAt } from "../game/land";
 import type { Field, Pt } from "../game/land";
 import { season } from "../game/crop";
-import { AUGER, WAGON_REACH } from "../game/config";
+import { WAGON_REACH } from "../game/config";
 import { beside } from "../game/tractor";
 import { Tractor } from "../game/tractor";
 import type { Tool, Unit } from "../game/tractor";
@@ -20,6 +20,7 @@ import { Country } from "./country";
 import { Effects } from "./effects";
 import { Finish } from "./finish";
 import { CombineModel, PlanterModel, WagonModel } from "./harvest";
+import { BigPlanterModel, HARVESTER } from "./wide";
 import { seeded } from "./kit";
 import { Ground } from "./ground";
 import { shade } from "./looks";
@@ -58,7 +59,7 @@ export class Stage {
   readonly structures = new Structures();
   readonly ghost = new Ghost();
   private readonly tractors: Machine[] = [];
-  private readonly tools: (PlowModel | BigPlowModel | PlanterModel | WagonModel)[] = [];
+  private readonly tools: (PlowModel | BigPlowModel | BigPlanterModel | PlanterModel | WagonModel)[] = [];
   private readonly corn: CornField;
   /** What the player has picked, for drawing. */
   picked: Tractor[] = [];
@@ -123,8 +124,8 @@ export class Stage {
 
   /** Put a machine in the scene. */
   private bringOn(m: Unit): void {
-    if (m instanceof Tractor) this.tractors.push(m.combine ? new CombineModel(m) : new TractorModel(m, { row: tractorShape, duals: dualsShape, quad: quadShape }[m.make]));
-    else this.tools.push(m.kind === "wagon" ? new WagonModel(m, m.id % 2 ? "#8f989b" : "#a8321f") : m.kind === "planter" ? new PlanterModel(m) : m.big ? new BigPlowModel(m) : new PlowModel(m));
+    if (m instanceof Tractor) this.tractors.push(m.combine ? new CombineModel(m, m.make === "harvester" ? HARVESTER : undefined) : new TractorModel(m, { row: tractorShape, duals: dualsShape, quad: quadShape, harvester: tractorShape }[m.make]));
+    else this.tools.push(m.kind === "wagon" ? new WagonModel(m, m.id % 2 ? "#8f989b" : "#a8321f") : m.kind === "planter" ? (m.big ? new BigPlanterModel(m) : new PlanterModel(m)) : m.big ? new BigPlowModel(m) : new PlowModel(m));
     const { root } = [...this.tractors, ...this.tools].find((q) => q.unit === m)!;
     stiffen(root); this.scene.add(root);
   }
@@ -232,7 +233,7 @@ export class Stage {
     };
     const tractor = near(this.farm.tractors, 1.2);
     if (tractor) return { ground, tractor };
-    const free = this.farm.tools.filter((p) => !p.by), tool = this.zoom < 200 ? near(free.filter((p) => p.kind !== "wagon"), -2.9) ?? near(free.filter((p) => p.big), -7) ?? near(free.filter((p) => p.kind === "wagon"), 0) : undefined;
+    const free = this.farm.tools.filter((p) => !p.by), tool = this.zoom < 200 ? near(free.filter((p) => p.kind !== "wagon"), -2.9) ?? near(free.filter((p) => p.big), -6) ?? near(free.filter((p) => p.kind === "wagon"), 0) : undefined;
     if (tool) return { ground, tool };
     const hit = this.ray.intersectObjects(this.structures.pickers, false)[0]?.object.userData.building as Building | undefined;
     const building = hit ?? (ground ? this.farm.buildings.find((b) => KINDS[b.kind].service && depthInBox(b, KINDS[b.kind].area, ground.x, ground.z) > 0) : undefined);
@@ -251,7 +252,7 @@ export class Stage {
       const t = m.unit, w = t.work;
       if (t.pouring && Math.hypot(t.pose.x - this.focus.x, t.pose.z - this.focus.z) < this.zoom * 1.6 + 20) {
         // From the combine's spout, or the wagon's chute, or down out of a bin.
-        if (t.combine) { const p = beside(t.pose, AUGER.ahead, AUGER.side); this.effects.grain(p.x, p.z, 3.1, t.at ? 0.5 : 2.4, real); }
+        if (t.combine) { const p = beside(t.pose, t.auger!.ahead, t.auger!.side); this.effects.grain(p.x, p.z, t.large ? 3.7 : 3.1, t.at ? 0.5 : 2.4, real); }
         else if (w?.label === "Loading") { const p = beside(t.pose, -WAGON_REACH, 0); this.effects.grain(p.x, p.z, 3.6, 2.4, real); }
         else if (t.tool) { const p = beside(t.tool.pose, 0, 1.72); this.effects.grain(p.x, p.z, 0.85, 0.2, real); }
       }

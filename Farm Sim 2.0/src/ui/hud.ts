@@ -48,7 +48,7 @@ const sketch = (k: BuildKind): string => {
 /** A small side view of each machine you can buy. */
 const rig = (k: Ware): string => {
   const line = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"', wheel = (x: number, r: number): string => `<circle ${line} cx="${x}" cy="${32 - r}" r="${r}"/><circle fill="currentColor" cx="${x}" cy="${32 - r}" r="${r * 0.3}"/>`;
-  return `<svg viewBox="0 0 64 36">${k === "duals" ? `${wheel(17, 10)}${wheel(49, 7.5)}<path ${line} d="M19 11L20 3H34L36 12H52L57 21M36 12V3.5"/>` : k === "quad" ? `${wheel(15, 9)}${wheel(46, 9)}<path ${line} d="M7 13H24V22M27 21V4H40V11H56L60 20M40 11V3"/>` : `<path ${line} d="M4 12H14L58 14${[0, 1, 2, 3, 4, 5].map((i) => `M${18 + i * 7.4} 13V20Q${18 + i * 7.4} 27 ${12 + i * 7.4} 29`).join("")}"/>`}</svg>`;
+  return `<svg viewBox="0 0 64 36">${k === "duals" ? `${wheel(17, 10)}${wheel(49, 7.5)}<path ${line} d="M19 11L20 3H34L36 12H52L57 21M36 12V3.5"/>` : k === "quad" ? `${wheel(15, 9)}${wheel(46, 9)}<path ${line} d="M7 13H24V22M27 21V4H40V11H56L60 20M40 11V3"/>` : k === "harvester" ? `${wheel(32, 8.5)}${wheel(11, 5)}<path ${line} d="M4 11L9 7H33V16H24L8 21L4 17ZM12 7L10 2H28L26 7M33 5H42L43 16H34M39 21L46 24V31L60 32L48 25"/>` : k === "bigplanter" ? `<path ${line} d="M2 17H62M32 17V32M${[4, 11, 18, 25, 39, 46, 53, 60].map((x) => `${x} 17V23M${x - 2.5} 27A2.5 2.5 0 1 0 ${x + 2.5} 27A2.5 2.5 0 1 0 ${x - 2.5} 27`).join("M")}M19 13V6Q19 4 21 4H29Q31 4 31 6V13ZM33 13V6Q33 4 35 4H43Q45 4 45 6V13Z"/>` : `<path ${line} d="M4 12H14L58 14${[0, 1, 2, 3, 4, 5].map((i) => `M${18 + i * 7.4} 13V20Q${18 + i * 7.4} 27 ${12 + i * 7.4} 29`).join("")}"/>`}</svg>`;
 };
 
 /** A small picture of the weather. */
@@ -308,8 +308,9 @@ export class Hud {
     const m = this.farm.buy(w);
     if (!m) return;
     if (m instanceof Tractor) this.ctl.pick([m]); else this.ctl.pickTool(m);
-    this.toast(`${m.name} is here. ${w === "bigplow" ? "Send a big tractor to plow and it'll hitch up by itself." : this.farm.tools.some((p) => p.big) ? "Right-click a field to put it to work." : "The 8-bottom plow is what it's made for."}`, "good");
-    this.stage.goTo(m.pose.x + Math.cos(m.pose.h) * (w === "bigplow" ? -5 : 1.5), m.pose.z + Math.sin(m.pose.h) * (w === "bigplow" ? -5 : 1.5), 22);
+    const tool = WARES[w].tool, on = tool ? -5 : 1.5, big = this.farm.tools.some((p) => p.big);
+    this.toast(`${m.name} is here. ${tool ? `Send a big tractor to ${tool[0] === "plow" ? "plow" : "plant"} and it'll hitch up by itself.` : big || w === "harvester" ? "Right-click a field to put it to work." : "The 8-bottom plow is what it's made for."}`, "good");
+    this.stage.goTo(m.pose.x + Math.cos(m.pose.h) * on, m.pose.z + Math.sin(m.pose.h) * on, 22);
   }
 
   /** Bays nobody lives in. */
@@ -465,7 +466,7 @@ export class Hud {
     const f = this.farm, b = this.ctl.building!, k = KINDS[b.kind], out = [`<h1>${k.name}</h1>`];
     if (k.bays) {
       out.push(`<ul class="rows">${Array.from({ length: k.bays }, (_, i) => { const { tractor, tool } = f.inBay(b, i), who = [tractor && esc(tractor.name), tool?.name].filter(Boolean).join(" and "), owner = f.bayOwner(b, i);
-        return `<li class="bay${who ? "" : " empty"}"><b>Bay ${i + 1}</b><span>${who ? `${who} inside` : "Empty now"}</span><label>Home of <select data-bay="${i}" data-id="${b.id}"><option value="">nobody</option>${f.units.filter((m) => m instanceof Tractor || !m.big).map((m) => `<option value="${tag(m)}"${m === owner ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label></li>`;
+        return `<li class="bay${who ? "" : " empty"}"><b>Bay ${i + 1}</b><span>${who ? `${who} inside` : "Empty now"}</span><label>Home of <select data-bay="${i}" data-id="${b.id}"><option value="">nobody</option>${f.units.filter((m) => m.fits).map((m) => `<option value="${tag(m)}"${m === owner ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label></li>`;
       }).join("")}</ul>`);
       const free = f.tractors.filter((t) => f.shedAt(t.pose) !== b && f.freeBay(b, t) !== null);
       if (free.length) out.push(`<div class="acts">${free.map((t) => `<button data-act="park" data-id="${b.id}" data-unit="${t.id}">Park ${esc(t.name)} here</button>`).join("")}</div>`);
@@ -545,7 +546,7 @@ export class Hud {
     }
     for (const b of f.buildings) if ((b.grain ?? 0) > 200 && !f.tractors.some((t) => t.has((o) => o.kind === "sell" && o.from === b.id))) row(`Sell the corn in the ${KINDS[b.kind].name.toLowerCase()}`, `${num(b.grain!)} bushels at $${price(f.day).toFixed(2)}, ${money(b.grain! * price(f.day))}`, `data-act="sell" data-id="${b.id}"`, price(f.day) > CORN.price * 1.09 ? "good" : "");
     for (const t of f.tractors) { const worn = this.ctl.worn(t).filter((p) => t.condition(p)! < 0.4 && !t.has((o) => o.kind === "fix" && o.parts.includes(p))); if (worn.length) row(`Repair ${esc(t.name)}`, worn.map((p) => PART_INFO[p].name).join(", "), `data-act="todoFix" data-unit="${t.id}"`, worn.some((p) => t.condition(p)! < 0.15) ? "hot" : ""); }
-    if (f.units.some((m) => !f.shedAt(m.home) && (m instanceof Tractor || !m.big))) {
+    if (f.units.some((m) => !f.shedAt(m.home) && m.fits)) {
       const b = f.buildings.find((q) => this.spare(q) > 0), n = b ? this.spare(b) : 0;
       if (b) row("Move in under a roof", `${KINDS[b.kind].name}: ${n} bay${n > 1 ? "s" : ""} with nobody in ${n > 1 ? "them" : "it"}`, 'data-act="bays"');
       else if (f.tractors.some((t) => !f.shedAt(t.home))) row("Build a shed", "Paint fades out in the weather", 'data-act="build"');

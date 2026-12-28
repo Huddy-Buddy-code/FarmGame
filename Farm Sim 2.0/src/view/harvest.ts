@@ -2,7 +2,9 @@
 import * as THREE from "three";
 import { stand } from "./relief";
 import { DUSK, Lamps } from "./lights";
+import type { LampPlan } from "./lights";
 import { AUGER, WAGON } from "../game/config";
+import type { Auger } from "../game/config";
 import type { Tool, Tractor } from "../game/tractor";
 import { Kit, MachineSkin, NOISE } from "./kit";
 import { BLACK, CAST, CREAM, IRON, NameDecal, PAINT, RUBBER, SCALE, STEEL, dishGeo, farmer, tireGeo } from "./machines";
@@ -136,17 +138,66 @@ export class WagonModel {
   }
 }
 
-/** Built at world size. The axle at the origin is the big one, up front. */
+/** A corn head, or a grain head one day: what's drawn, the parts that turn, and how it folds, if it does. */
+export interface Head { group: THREE.Object3D; spin: THREE.Object3D[]; fold?: (open: number) => void }
+type V3 = [number, number, number];
+/** What sets one combine apart from another. Built at world size, with the axle at the origin the big one, up front. */
+export interface CombinePlan {
+  shape: (k: Kit) => THREE.Mesh;
+  /** Name: along, up, out and size. Corn in the tank: length, width, along, and its height empty and full. */
+  decal: [number, number, number, number]; load: [number, number, number, number, number]; driver: [number, number];
+  /** Work lights on the cab, and one on the right at the back. */
+  front: [number, number][]; frontZ: number[]; rear: V3; lamps: LampPlan;
+  auger: Auger; /** How high it's hinged, and how far left. */ augerAt: [number, number];
+  head: (mat: THREE.Material) => Head; headAt: [number, number];
+  big: { r: number; w: number; z: number[] }; small: { x: number; z: number; r: number; w: number }; rim: string; exhaust: V3;
+}
+
+/** A stretch of corn head from `z0` to `z1`: trough, screw, and rows of chains between long snouts. `ends` says which sides are the head's own. */
+export function headPart(mat: THREE.Material, z0: number, z1: number, rows: number, ends: number[], snout = "#ffffff"): { group: THREE.Group; screw: THREE.Mesh } {
+  const h = new Kit(27), long = z1 - z0, mid = (z0 + z1) / 2, wide = ends.length === 2 ? long + 0.3 : long;
+  h.box(0.1, 0.8, wide, "#ffffff", { at: [1.62, -0.68, mid] }, PAINT).box(0.75, 0.06, wide, "#aeb2b3", { at: [1.95, -1.05, mid] }, STEEL).box(0.14, 0.12, wide, "#ffffff", { at: [1.62, -0.24, mid] }, PAINT);
+  for (const s of ends) h.box(0.95, 0.75, 0.06, "#ffffff", { at: [2.0, -0.72, (s > 0 ? z1 : z0) + (ends.length === 2 ? s * 0.15 : 0)] }, PAINT);
+  for (let i = 0; i <= rows; i++) {
+    const z = z0 + i * 0.8, out = i === 0 ? -1 : i === rows ? 1 : 0, end = ends.includes(out);
+    // A wing brings no snout of its own to the seam.
+    if (out && !end && ends.length === 1) continue;
+    h.add(new THREE.CylinderGeometry(0.03, 0.31, 1.75, 14).rotateZ(-Math.PI / 2), end || snout !== "#ffffff" ? snout : "#f2f2f2", { at: [3.2, -1.02, z], rot: [0, 0, -0.13], scale: [1, 0.85, end ? 0.75 : 0.95] }, snout === "#ffffff" ? PAINT : PLASTIC);
+    h.round(0.75, 0.42, end ? 0.44 : 0.56, 0.12, "#ffffff", { at: [2.2, -0.86, z], rot: [0, 0, -0.16] }, PAINT);
+  }
+  for (let i = 0; i < rows; i++) {
+    const z = z0 + (i + 0.5) * 0.8;
+    for (const s of [1, -1]) { h.box(1.2, 0.05, 0.07, CAST, { at: [2.75, -0.98, z + s * 0.09], rot: [0, 0, -0.16] }, IRON); for (let j = 0; j < 7; j++) h.box(0.03, 0.05, 0.1, "#9b8a5e", { at: [2.25 + j * 0.17, -0.89 - j * 0.028, z + s * 0.06] }, IRON); }
+  }
+  const len = long + (ends.length === 2 ? 0.1 : 0), screw = new Kit(28).tube(0.13, 0.13, len, "#9da1a2", { at: [0, 0, mid], rot: [Math.PI / 2, 0, 0] }, STEEL);
+  for (let z = z0 + 0.03; z < z1; z += 0.097) { const a = Math.abs(z) * 7; screw.box(0.3, 0.02, 0.09, "#b4b7b8", { at: [Math.cos(a) * 0.14, Math.sin(a) * 0.14, z], rot: [z > 0 ? 0.5 : -0.5, 0, a] }, STEEL); }
+  const group = new THREE.Group(), turning = screw.build(mat);
+  turning.position.set(1.98, -0.78, 0);
+  group.add(h.build(mat), turning);
+  return { group, screw: turning };
+}
+
+const fourRow = (mat: THREE.Material): Head => {
+  const { group, screw } = headPart(mat, -1.6, 1.6, 4, [-1, 1]);
+  group.add(new Kit(29).box(1.75, 0.62, 1.05, "#ffffff", { at: [0.8, -0.35, 0], rot: [0, 0, -0.42] }, PAINT).build(mat)); // feeder throat
+  return { group, spin: [screw] };
+};
+const FOUR_ROW: CombinePlan = {
+  shape: combineShape, decal: [-2.45, 2.72, 1.262, 2.3], load: [2.1, 2.1, -1.15, 3.24, 3.72], driver: [0.66, 2.3], front: [[2.265, 3.53]], frontZ: [0.35, 0.62, 0.88], rear: [-5.3, 2.98, 0.85],
+  lamps: { ahead: [0.35, 0.88].flatMap((z) => [[2.32, 3.53, z], [2.32, 3.53, -z]] as V3[]), far: [[2.3, 3.53, 0], [18, 0, 0]], near: [[2.3, 3.5, 0], [7, 0, 0]], back: [[-5.36, 2.98, 0.85], [-9.5, 0, 3]], tail: [-5.74, 2.15, 1.02], beacons: [[0.5, 4.12, 0.86], [0.5, 4.12, -0.86]] },
+  auger: AUGER, augerAt: [3.45, -1.05], head: fourRow, headAt: [1.0, 1.42], big: { r: 1, w: 0.74, z: [1.33] }, small: { x: -4.2, z: 1.05, r: 0.54, w: 0.36 }, rim: SILVER, exhaust: [-3.5, 4.05, -0.5],
+};
+
 export class CombineModel implements Machine {
   readonly root = new THREE.Group();
   readonly exhaust = new THREE.Vector3();
   private readonly body = new THREE.Group();
-  private readonly head = new THREE.Group();
+  private readonly carrier = new THREE.Group();
+  private readonly head: Head;
   private readonly auger = new THREE.Group();
-  private readonly screw: THREE.Mesh;
   private readonly big: THREE.Object3D[] = [];
   private readonly small: { pivot: THREE.Group; wheel: THREE.Object3D }[] = [];
-  private readonly load = heap(2.1, 2.1, 0, 0);
+  private readonly load: THREE.Mesh;
   readonly skin: MachineSkin;
   private readonly decal = new NameDecal();
   private readonly lamps: Lamps;
@@ -155,73 +206,56 @@ export class CombineModel implements Machine {
   private shake = 0;
   private readonly driver = farmer();
 
-  constructor(readonly unit: Tractor) {
+  constructor(readonly unit: Tractor, private readonly plan: CombinePlan = FOUR_ROW) {
     this.skin = new MachineSkin(this.root, unit.dirt);
-    const mat = this.skin.material, k = new Kit(25);
-    const windows = combineShape(k);
-    this.decal.mesh.children.forEach((m, i) => { m.position.set(-2.45, 2.72, (i ? -1 : 1) * 1.262); m.scale.setScalar(2.3); });
-    this.load.position.set(-1.15, 2.74, 0);
-    this.driver.scale.setScalar(SCALE); this.driver.position.set(0.66, 2.3, 0);
+    const mat = this.skin.material, k = new Kit(25), windows = plan.shape(k), [dx, dy, dz, size] = plan.decal, [lw, ld, lx] = plan.load;
+    this.decal.mesh.children.forEach((m, i) => { m.position.set(dx, dy, (i ? -1 : 1) * dz); m.scale.setScalar(size); });
+    this.load = heap(lw, ld, 0, 0); this.load.position.x = lx;
+    this.driver.scale.setScalar(SCALE); this.driver.position.set(...plan.driver, 0);
     this.body.add(k.build(mat), this.decal.mesh, this.load, windows, this.driver);
-    for (const s of [1, -1]) for (const z of [0.35, 0.62, 0.88]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.07), this.lens); m.position.set(2.265, 3.53, s * z); m.rotation.y = Math.PI / 2; this.body.add(m); }
-    for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.24), this.lens); m.position.set(-5.3, 2.98, s * 0.85); this.body.add(m); }
-    this.lamps = new Lamps(this.body, this.lens, {
-      ahead: [0.35, 0.88].flatMap((z) => [[2.32, 3.53, z], [2.32, 3.53, -z]] as [number, number, number][]), far: [[2.3, 3.53, 0], [18, 0, 0]], near: [[2.3, 3.5, 0], [7, 0, 0]],
-      back: [[-5.36, 2.98, 0.85], [-9.5, 0, 3]], tail: [-5.74, 2.15, 1.02], beacons: [[0.5, 4.12, 0.86], [0.5, 4.12, -0.86]],
-    }, true);
+    for (const s of [1, -1]) {
+      for (const [x, y] of plan.front) for (const z of plan.frontZ) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.07), this.lens); m.position.set(x, y, s * z); m.rotation.y = Math.PI / 2; this.body.add(m); }
+      const [x, y, z] = plan.rear, m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.24), this.lens); m.position.set(x, y, s * z); this.body.add(m);
+    }
+    this.lamps = new Lamps(this.body, this.lens, plan.lamps, true);
 
     // The unloading auger swings out to the left, and folds back along the side.
-    const reach = AUGER.side - 1.05;
+    const [ay, az] = plan.augerAt, reach = plan.auger.side + az;
     this.auger.add(new Kit(26).tube(0.17, 0.17, reach, "#ffffff", { at: [0, 0, -reach / 2], rot: [Math.PI / 2, 0, 0] }, PAINT, 18).tube(0.2, 0.2, 0.1, CAST, { at: [0, 0, -0.1], rot: [Math.PI / 2, 0, 0] }, IRON).tube(0.18, 0.15, 0.42, BLACK, { at: [0, -0.24, -reach + 0.05] }, RUBBER).tube(0.19, 0.19, 0.9, "#ffffff", { at: [0, -0.4, 0] }, PAINT).build(mat));
-    this.auger.position.set(AUGER.ahead, 3.45, -1.05);
+    this.auger.position.set(plan.auger.ahead, ay, az);
     this.body.add(this.auger);
 
-    // Corn head: feeder throat, trough and screw, four rows of chains between five long snouts.
-    const h = new Kit(27);
-    h.box(1.75, 0.62, 1.05, "#ffffff", { at: [0.8, -0.35, 0], rot: [0, 0, -0.42] }, PAINT);
-    h.box(0.1, 0.8, 3.5, "#ffffff", { at: [1.62, -0.68, 0] }, PAINT).box(0.75, 0.06, 3.5, "#aeb2b3", { at: [1.95, -1.05, 0] }, STEEL).box(0.14, 0.12, 3.5, "#ffffff", { at: [1.62, -0.24, 0] }, PAINT);
-    for (const s of [1, -1]) h.box(0.95, 0.75, 0.06, "#ffffff", { at: [2.0, -0.72, s * 1.75] }, PAINT);
-    for (let i = 0; i < 5; i++) {
-      const z = (i - 2) * 0.8, end = i === 0 || i === 4;
-      h.add(new THREE.CylinderGeometry(0.03, 0.31, 1.75, 14).rotateZ(-Math.PI / 2), end ? "#ffffff" : "#f2f2f2", { at: [3.2, -1.02, z], rot: [0, 0, -0.13], scale: [1, 0.85, end ? 0.75 : 0.95] }, PAINT);
-      h.round(0.75, 0.42, end ? 0.44 : 0.56, 0.12, "#ffffff", { at: [2.2, -0.86, z], rot: [0, 0, -0.16] }, PAINT);
-    }
-    for (let i = 0; i < 4; i++) {
-      const z = (i - 1.5) * 0.8;
-      for (const s of [1, -1]) { h.box(1.2, 0.05, 0.07, CAST, { at: [2.75, -0.98, z + s * 0.09], rot: [0, 0, -0.16] }, IRON); for (let j = 0; j < 7; j++) h.box(0.03, 0.05, 0.1, "#9b8a5e", { at: [2.25 + j * 0.17, -0.89 - j * 0.028, z + s * 0.06] }, IRON); }
-    }
-    const screw = new Kit(28).tube(0.13, 0.13, 3.3, "#9da1a2", { rot: [Math.PI / 2, 0, 0] }, STEEL);
-    for (let i = 0; i < 34; i++) { const z = -1.6 + i * 0.097, a = Math.abs(z) * 7; screw.box(0.3, 0.02, 0.09, "#b4b7b8", { at: [Math.cos(a) * 0.14, Math.sin(a) * 0.14, z], rot: [z > 0 ? 0.5 : -0.5, 0, a] }, STEEL); }
-    this.screw = screw.build(mat);
-    this.screw.position.set(1.98, -0.78, 0);
-    this.head.add(h.build(mat), this.screw);
-    this.head.position.set(1.0, 1.42, 0);
-    this.root.add(this.body, this.head);
+    this.head = plan.head(mat);
+    this.carrier.add(this.head.group);
+    this.carrier.position.set(...plan.headAt, 0);
+    this.root.add(this.body, this.carrier);
 
     for (const s of [1, -1] as const) {
-      const w = radial(mat, s, 1, 0.74, SILVER, 22); w.position.set(0, 1.0, s * 1.33); this.big.push(w); this.root.add(w);
-      const pivot = new THREE.Group(), f = radial(mat, s, 0.54, 0.36, SILVER, 16);
-      pivot.position.set(-4.2, 0.54, s * 1.05); pivot.add(f); this.small.push({ pivot, wheel: f }); this.root.add(pivot);
+      const { big, small } = plan;
+      for (const z of big.z) { const w = radial(mat, s, big.r, big.w, plan.rim, 22); w.position.set(0, big.r, s * z); this.big.push(w); this.root.add(w); }
+      const pivot = new THREE.Group(), f = radial(mat, s, small.r, small.w, plan.rim, 16);
+      pivot.position.set(small.x, small.r, s * small.z); pivot.add(f); this.small.push({ pivot, wheel: f }); this.root.add(pivot);
     }
   }
 
   update(dt: number, real: number, time: number, night: number): void {
-    const t = this.unit, head = t.tool!, full = head.grain / head.room;
-    stand(this.root, t.pose, 1, 4.2, 1.2);
-    for (const w of this.big) w.rotation.z -= (t.speed * dt) / 1.0;
-    for (const f of this.small) { f.wheel.rotation.z -= (t.speed * dt) / 0.54; f.pivot.rotation.y = t.steer; } // steers from the back
+    const t = this.unit, { big, small, load, exhaust } = this.plan, tank = t.tool!, full = tank.grain / tank.room;
+    stand(this.root, t.pose, 1, t.spec.wheelbase, 1.2);
+    for (const w of this.big) w.rotation.z -= (t.speed * dt) / big.r;
+    for (const f of this.small) { f.wheel.rotation.z -= (t.speed * dt) / small.r; f.pivot.rotation.y = t.steer; } // steers from the back
     this.shake += ((t.engineOn ? 1 : 0) - this.shake) * Math.min(1, dt * 4);
     this.body.position.y = Math.sin(time * 39) * 0.005 * this.shake;
     this.body.rotation.x = Math.sin(t.pose.x * 0.9 - t.pose.z * 1.7) * 0.006 * Math.min(1, Math.abs(t.speed) / 3);
-    this.head.rotation.z = lerp(0, 0.14, ease(head.lift));
-    if (t.cutting) this.screw.rotation.z -= Math.min(dt * 9, 0.8);
+    this.carrier.rotation.z = lerp(0, 0.14, ease(tank.lift));
+    this.head.fold?.(tank.open);
+    if (t.cutting) for (const s of this.head.spin) s.rotation.z -= Math.min(dt * 9, 0.8);
     this.out += ((t.calling || t.pouring ? 1 : 0) - this.out) * Math.min(1, dt * 1.6);
     this.auger.rotation.y = (1 - this.out) * (Math.PI / 2 - 0.03);
     this.load.visible = full > 0.01;
-    this.load.position.y = lerp(3.24, 3.72, full); this.load.scale.y = lerp(0.3, 1, full);
+    this.load.position.y = lerp(load[3], load[4], full); this.load.scale.y = lerp(0.3, 1, full);
     this.driver.visible = t.engineOn || t.driving || t.order !== null;
     this.lamps.update(real, t.engineOn && night > DUSK, t.signaling);
     this.decal.set(t.name, t.fade); this.skin.update(t.paint, t.fade);
-    this.exhaust.set(-3.5, 4.05, -0.5).applyMatrix4(this.root.matrixWorld);
+    this.exhaust.set(...exhaust).applyMatrix4(this.root.matrixWorld);
   }
 }

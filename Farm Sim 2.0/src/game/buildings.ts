@@ -3,8 +3,8 @@
  * out of the front, `s` to its right, both from the middle, so a building
  * works the same whichever way it faces.
  */
-import { AUGER, TOOLS, WAGON_REACH } from "./config";
-import type { Pose } from "./config";
+import { TOOLS, WAGON_REACH } from "./config";
+import type { Auger, Pose } from "./config";
 import type { Pt } from "./land";
 
 export type BuildKind = "leanto" | "shed" | "longshed" | "barn" | "fuel" | "wash" | "shop" | "bin" | "bins" | "elevator";
@@ -72,10 +72,10 @@ export function depthInBox(b: Pose, box: Box, x: number, z: number): number {
 export const corners = (b: Pose, box: Box): Pt[] => [outOf(b, box[0], box[1]), outOf(b, box[2], box[1]), outOf(b, box[2], box[3]), outOf(b, box[0], box[3])];
 
 /** Where a machine stands to be served. For grain, that puts its own spout over the hopper. */
-export function spotOf(b: Building, combine = false): Pose {
+export function spotOf(b: Building, auger: Auger | null = null): Pose {
   const s = KINDS[b.kind].spot!, at = { ...outOf(b, s.f, s.s), h: b.h + s.h };
   if (KINDS[b.kind].service !== "grain") return at;
-  const along = combine ? -AUGER.ahead : WAGON_REACH, off = combine ? AUGER.side : 1.75;
+  const along = auger ? -auger.ahead : WAGON_REACH, off = auger ? auger.side : 1.75;
   return { x: at.x + Math.cos(at.h) * along - Math.sin(at.h) * off, z: at.z + Math.sin(at.h) * along + Math.cos(at.h) * off, h: at.h };
 }
 

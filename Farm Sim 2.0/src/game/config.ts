@@ -23,8 +23,11 @@ export const PLOW_BACK = 3;
 export const CUT_WIDTH = 1.58;
 /** How far behind the axle bottom `i` turns the soil, and where its clean wall is. */
 export const bottomAt = (i: number, of = BOTTOMS): { back: number; wall: number } => ({ back: PLOW_BACK + 0.65 * i, wall: FURROW * (of / 2 - 1 - i) });
-/** The big plow has twice the bottoms, so it does two strips at a time. */
-export const BIG_BOTTOMS = 2 * BOTTOMS;
+/**
+ * Every ordinary tool does four at once, bottoms or rows, and that's one strip.
+ * The big ones do several strips side by side.
+ */
+export const BIG_BOTTOMS = 2 * BOTTOMS, BIG_ROWS = 4 * BOTTOMS, BIG_HEAD = 2 * BOTTOMS;
 /** Strips left along every edge for turning on, plowed last. Four is room for a tractor to swing right round in one go. */
 export const HEADLAND_STRIPS = 4;
 
@@ -48,9 +51,17 @@ export const OPS: Record<Op, {
   plant: { tool: "planter", name: "Plant", doing: "Planting", past: "planted", speed: 2.6, fuel: 6, back: 3.3, trail: 0, lead: 2.6, runout: 1.3 },
   harvest: { tool: "head", name: "Harvest", doing: "Harvesting", past: "harvested", speed: 2.1, fuel: 9, back: -3.9, trail: 0, lead: 1, runout: 5.9 },
 };
-/** The same for the big plow, which only the big tractors can pull. */
-const BIG_PLOW: (typeof OPS)["plow"] = { ...OPS.plow, speed: 3, fuel: 24, trail: 0.65 * (BIG_BOTTOMS - 1), lead: 3.4 };
-export const workOf = (op: Op, bottoms = BOTTOMS): (typeof OPS)["plow"] => op === "plow" && bottoms > BOTTOMS ? BIG_PLOW : OPS[op];
+/** The same for the big tools. Only the big tractors can pull them. */
+const BIG: typeof OPS = {
+  plow: { ...OPS.plow, speed: 3, fuel: 24, trail: 0.65 * (BIG_BOTTOMS - 1), lead: 3.4 },
+  plant: { ...OPS.plant, speed: 2.9, fuel: 16, back: 5.4, lead: 3.4 },
+  harvest: { ...OPS.harvest, speed: 2.4, fuel: 18, back: -4.6, lead: 1.8, runout: 6.6 },
+};
+export const workOf = (op: Op, bottoms = BOTTOMS): (typeof OPS)["plow"] => (bottoms > BOTTOMS ? BIG : OPS)[op];
+/** Seconds a big tool takes to fold up for the road, or out again. */
+export const FOLD_SECONDS = 9;
+/** The big harvester's tank, in bushels. */
+export const BIG_TANK = 420;
 /** Grain room in bushels, and how far a tool reaches behind the tractor's axle. */
 export const TOOLS: Record<ToolKind, { name: string; room: number; tail: number }> = {
   plow: { name: "plow", room: 0, tail: 5 }, planter: { name: "planter", room: 0, tail: 4.6 }, wagon: { name: "wagon", room: 480, tail: 9.2 }, head: { name: "corn head", room: 240, tail: 5.8 },
@@ -59,12 +70,16 @@ export const TOOLS: Record<ToolKind, { name: string; room: number; tail: number 
 export const WAGON = { pin: 1.45, tongue: 4.85 };
 export const WAGON_REACH = WAGON.pin + WAGON.tongue;
 /**
- * The big plow swings on a pin, this far behind the axle, and its middle is as
- * far behind that. Being equal, it runs right in the tractor's track in a bend.
+ * The big plow and planter swing on a pin, this far behind the axle, and their
+ * middles are as far behind that. Being equal, they run right in the tractor's
+ * track in a bend.
  */
-export const PLOW_PIN = (PLOW_BACK + BIG_PLOW.trail / 2) / 2;
+export const PLOW_PIN = (PLOW_BACK + BIG.plow.trail / 2) / 2, PLANTER_PIN = BIG.plant.back / 2;
 /** Where the combine's auger lets grain fall: ahead of its axle, and off its left side. */
-export const AUGER = { ahead: -0.9, side: 4.6 };
+export interface Auger { ahead: number; side: number }
+export const AUGER: Auger = { ahead: -0.9, side: 4.6 };
+/** The big harvester's reaches out past its wider head, and pours faster. */
+export const BIG_AUGER: Auger = { ahead: -1.2, side: 6.4 };
 
 /**
  * Unloading while the combine keeps picking. It calls once its tank will be
@@ -93,16 +108,18 @@ export const TRACTOR = {
   fuelRoad: 4.5,
   /** How far the machine reaches ahead of and behind the rear axle. */
   nose: 3.8, tail: 1.3,
-  /** Half its width, how many bottoms it can pull, and how much faster than usual it pulls the big plow. */
-  half: 1.3, bottoms: BOTTOMS, grunt: 1,
+  /** Half its width, and how much faster than usual it pulls the big plow. */
+  half: 1.3, grunt: 1,
 };
 
 /** A four-row combine of the same age. Its axle is up front under the cab, and it steers from the back. */
 export const COMBINE: typeof TRACTOR = {
-  ...TRACTOR, wheelbase: 4.2, turnRadius: 4.6, maxSteer: 0.75, accel: 1.2, roadSpeed: 6, reverseSpeed: 1.8, turnSpeed: 2.6, tankGal: 70, fuelIdle: 1.4, fuelRoad: 6, nose: 5, tail: 5.8, half: 1.9, bottoms: 0,
+  ...TRACTOR, wheelbase: 4.2, turnRadius: 4.6, maxSteer: 0.75, accel: 1.2, roadSpeed: 6, reverseSpeed: 1.8, turnSpeed: 2.6, tankGal: 70, fuelIdle: 1.4, fuelRoad: 6, nose: 5, tail: 5.8, half: 1.9,
 };
+/** An eight-row one, on dual front tires. */
+const HARVESTER: typeof TRACTOR = { ...COMBINE, wheelbase: 4.7, turnRadius: 5.4, accel: 1.3, roadSpeed: 7, turnSpeed: 2.8, tankGal: 220, fuelIdle: 2.6, fuelRoad: 12, nose: 5.9, tail: 6.6, half: 2.3 };
 /** 380 horsepower, on dual rear tires. */
-const DUALS: typeof TRACTOR = { ...TRACTOR, wheelbase: 3.5, turnRadius: 4.6, maxSteer: 0.72, steerRate: 1.5, accel: 1.8, roadSpeed: 9.5, tankGal: 150, fuelIdle: 1.7, fuelRoad: 9, nose: 5.2, tail: 1.6, half: 2.1, bottoms: BIG_BOTTOMS };
+const DUALS: typeof TRACTOR = { ...TRACTOR, wheelbase: 3.5, turnRadius: 4.6, maxSteer: 0.72, steerRate: 1.5, accel: 1.8, roadSpeed: 9.5, tankGal: 150, fuelIdle: 1.7, fuelRoad: 9, nose: 5.2, tail: 1.6, half: 2.1 };
 /** 640 horsepower on eight tires. It bends in the middle to steer. */
 const QUAD: typeof TRACTOR = { ...DUALS, wheelbase: 4.2, turnRadius: 5.2, steerRate: 1.1, tankGal: 260, fuelIdle: 2.6, fuelRoad: 14, nose: 6.5, tail: 1.9, half: 2.25, grunt: 1.3 };
 
@@ -128,19 +145,21 @@ export type Tire = (typeof TIRES)[number];
 const pairs = (dx: number, w: number, rear: boolean): Tire[] => [1, -1].flatMap((s) => [1.03, 1.79].map((z) => ({ dx, dz: s * z, w, rear })));
 
 /** The tractors there are. The first came with the farm. */
-export type Make = "row" | "duals" | "quad";
+export type Make = "row" | "duals" | "quad" | "harvester";
 export const MAKES: Record<Make, { model: string; spec: typeof TRACTOR; tires: Tire[]; paint: string }> = {
   row: { model: "Marlow 130", spec: TRACTOR, tires: TIRES, paint: "#2f6f9f" },
   duals: { model: "Marlow 380 Dually", spec: DUALS, tires: [...[1, -1].map((s) => ({ dx: 3.5, dz: s * 1.05, w: 0.5, rear: false })), ...pairs(0, 0.62, true)], paint: "#2b3238" },
   quad: { model: "Marlow 640 Quad", spec: QUAD, tires: [...pairs(4.2, 0.66, true), ...pairs(0, 0.66, true)], paint: "#c2410c" },
+  harvester: { model: "Harlan 880 8-row", spec: HARVESTER, tires: [...[1, -1].flatMap((s) => [1.22, 1.98].map((z) => ({ dx: 0, dz: s * z, w: 0.6, rear: true }))), ...[1, -1].map((s) => ({ dx: -4.7, dz: s * 1.25, w: 0.5, rear: false }))], paint: "#e2a100" },
 };
-/** Machines you can buy new, up to `LIMIT` of each. */
-export type Ware = "duals" | "quad" | "bigplow";
-export const LIMIT = 2;
-export const WARES: Record<Ware, { name: string; blurb: string; price: number; called: string[] }> = {
-  duals: { name: "380 Dually", blurb: "380 horsepower on dual rear tires. Pulls the big plow.", price: 68000, called: ["Brutus", "Duke"] },
-  quad: { name: "640 Quad", blurb: "640 horsepower on eight tires. Pulls it faster still.", price: 115000, called: ["Goliath", "Titan"] },
-  bigplow: { name: "8-bottom plow", blurb: "Turns twice the ground on every pass. Needs a big tractor.", price: 26000, called: ["Big plow", "Second big plow"] },
+/** Machines you can buy new, up to `most` of each. */
+export type Ware = "duals" | "quad" | "bigplow" | "bigplanter" | "harvester";
+export const WARES: Record<Ware, { name: string; blurb: string; price: number; most: number; called: string[]; /** What kind of tool it is, if it is one, and how many it does at once. */ tool?: [ToolKind, number] }> = {
+  duals: { name: "380 Dually", blurb: "380 horsepower on dual rear tires. Pulls the big plow.", price: 68000, most: 2, called: ["Brutus", "Duke"] },
+  quad: { name: "640 Quad", blurb: "640 horsepower on eight tires. Pulls it faster still.", price: 115000, most: 2, called: ["Goliath", "Titan"] },
+  bigplow: { name: "8-bottom plow", blurb: "Turns twice the ground on every pass. Needs a big tractor.", price: 26000, most: 2, called: ["Big plow", "Second big plow"], tool: ["plow", BIG_BOTTOMS] },
+  bigplanter: { name: "16-row planter", blurb: "Plants four times the ground on every pass. Needs a big tractor.", price: 58000, most: 2, called: ["Big planter", "Second big planter"], tool: ["planter", BIG_ROWS] },
+  harvester: { name: "880 Harvester", blurb: "Eight-row corn head that folds for the road, on dual front tires.", price: 142000, most: 1, called: ["Magnus"] },
 };
 export const COMBINE_TIRES: Tire[] = [1, -1].flatMap((s) => [{ dx: 0, dz: s * 1.33, w: 0.74, rear: true }, { dx: -4.2, dz: s * 1.05, w: 0.36, rear: false }]);
 export const WAGON_TIRES: Tire[] = [1, -1].map((s) => ({ dx: 0, dz: s * 0.98, w: 0.34, rear: false }));
@@ -148,7 +167,7 @@ export const WAGON_TIRES: Tire[] = [1, -1].map((s) => ({ dx: 0, dz: s * 0.98, w:
 /** Seconds each service takes at 1x. */
 export const SERVICE = { gallonsPerSecond: 0.8, washBase: 20, washPerDirt: 80, paint: 150,
   /** Bushels a second: combine to wagon, and wagon to bin or back. */
-  unload: 2.5, dump: 4 };
+  unload: 2.5, bigUnload: 4.5, dump: 4 };
 
 export type PartId = "oil" | "filter" | "tires" | "shares";
 export const PART_INFO: Record<PartId, { name: string; job: string; doing: string; price: number; seconds: number; effect: string }> = {
