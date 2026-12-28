@@ -147,3 +147,8 @@ select { font: 600 14px/1 var(--head); color: var(--ink); background: #293238; b
 .jobrows button { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 7px 9px; border-left: 4px solid var(--line); } .jobrows span { text-align: right; } .jobrows .next { border-left-color: var(--accent); } .jobrows button:disabled { opacity: .55; cursor: default; }
 #ui .jobrows .on { background: var(--ink); color: var(--enamel); border-color: var(--ink); } .jobrows .on span { color: #4a565e; }
 [data-r=pick] .bay { flex-wrap: nowrap; align-items: center; } [data-r=pick] .bay b { flex: 0 0 76px; } [data-r=pick] select { flex: 0 1 200px; min-width: 0; text-overflow: ellipsis; }
+
+/* Who works here, and who'd like to. */
+.hand { display: grid; gap: 5px; padding: 9px 10px; background: #29323899; border: 1px solid var(--line); border-radius: 6px; } .hand header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .hand header b { font: 700 19px/1.1 var(--head); } .hand header em { font: 600 14px/1 var(--head); color: var(--soft); }
+#ui .hand .gauge span { grid-column: 3; } .hand .bay { flex-wrap: nowrap; align-items: center; } .hand select { min-width: 0; flex: 0 1 170px; } .hand .acts { align-items: center; justify-content: space-between; } #ui .hand .acts button { flex: none; display: block; width: auto; padding: 6px 10px; font-size: 13.5px; } #ui .hand .acts span { flex: 1; font-size: 12.5px; } #ui .hand .main { display: block; text-align: center; } .hand .main:disabled { background: #293238; color: var(--soft); cursor: default; } [data-r=crew] h2 { padding: 4px 0 0 !important; }
+#ui .who span { font: 12.5px/1 Barlow, sans-serif; color: var(--soft); letter-spacing: 0; }

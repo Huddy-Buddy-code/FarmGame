@@ -8,6 +8,8 @@ import { BED_TANK, OPS, PART_IDS, PART_INFO, PRICES, RIGS, SPEEDS, TOOLS, WARES,
 import type { Op, PartId, ToolKind, Ware } from "../game/config";
 import { CROPS, dateText, dayOf, dryDay, price, season, seasonName, timely, weedy } from "../game/crops/crop";
 import type { Crop } from "../game/crops/crop";
+import { HABITS, MOST_HANDS, SKILLS, SKILL_IDS, howGood } from "../game/crew";
+import type { Hand } from "../game/crew";
 import { REFUND } from "../game/farm";
 import type { Farm, Tone } from "../game/farm";
 import { forecast } from "../game/machines/forecast";
@@ -78,9 +80,9 @@ const skyIcon = (k: Kind | "partly" | "night"): string => {
   return `<svg class="wx" viewBox="0 0 24 24" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${art}</svg>`;
 };
 /** What's for sale, a kind at a time. */
-const TABS = ["Buildings", "Machines", "Tools", "Cattle"] as const;
+const TABS = ["Buildings", "Machines", "Tools", "Cattle", "Crew"] as const;
 /** What the mouse and keys do, for the Menu. */
-const HELP: [string, string][] = [["Click", "Pick a machine, field or building. Drag to pick several"], ["Right-click", "Send what's picked there. On a field, choose the job"], ["Shift", "Add to the list instead of starting now. On a To do job, send the best machines without asking"], ["Drag right", "Slide the view. W A S D works too"], ["Wheel", "Zoom"], ["1 to 9", "Pick a machine. Again to follow it"], ["Space", "Pause"], [", and .", "Slower and faster"], ["N", "Next day"], ["J, V, B, M", "Skip ahead, weather, buy, menu"], ["F", "Take the wheel, or hand it back"], ["Esc", "Close or cancel"]];
+const HELP: [string, string][] = [["Click", "Pick a machine, field or building. Drag to pick several"], ["Right-click", "Send what's picked there. On a field, choose the job"], ["Shift", "Add to the list instead of starting now. On a To do job, send the best machines without asking"], ["Drag right", "Slide the view. W A S D works too"], ["Wheel", "Zoom"], ["1 to 9", "Pick a machine. Again to follow it"], ["Space", "Pause"], [", and .", "Slower and faster"], ["N", "Next day"], ["J, V, B, K, M", "Skip ahead, weather, buy, crew, menu"], ["F", "Take the wheel, or hand it back"], ["Esc", "Close or cancel"]];
 if (import.meta.env.DEV) HELP.push(["Y", "Testing"]);
 /** Only when it runs on your own computer: the website is for playing. */
 const TESTING = import.meta.env.DEV;
@@ -100,6 +102,8 @@ export class Hud {
   private testing = false;
   private tab: (typeof TABS)[number] = "Buildings";
   private choosing = false;
+  /** Someone about to be let go, waiting for a second click. */
+  private leaving = 0;
   /** Start over was clicked once, and wants a second click. */
   private sure = false;
   /** Set by main: save now, and wipe the farm to start another. */
@@ -126,9 +130,9 @@ export class Hud {
         <div class="brand">Farm Sim <b>2.0</b></div>
         <button class="when" data-act="skip" data-r="skipBtn" title="Skip ahead to a later day (J)"><span data-r="date"></span><b data-r="clock"></b></button>
         <button class="when" data-act="sky" data-r="skyBtn" title="Weather and forecast (V)"></button>
-        <div class="speeds" role="group" aria-label="Game speed">${SPEEDS.map((s) => `<button data-speed="${s}" title="${s ? `${s} times real speed` : "Pause (Space)"}">${s ? `${s}×` : "❚❚"}</button>`).join("")}<button data-act="nextDay" data-r="nextBtn" title="On to tomorrow morning. Everyone keeps working through their jobs (N)">Next day</button></div>
+        <div class="speeds" role="group" aria-label="Game speed">${SPEEDS.map((s) => `<button data-speed="${s}" title="${s ? `${s} times real speed` : "Pause (Space)"}">${s ? `${s}×` : "❚❚"}</button>`).join("")}<button data-act="nextDay" data-r="nextBtn" title="On to tomorrow morning. Everyone works until dark, then starts again at first light (N)">Next day</button></div>
         <div class="cash" data-r="cash"></div>
-        <button data-act="build" data-r="buildBtn" title="Buildings, machines, tools and cattle (B)">Buy</button>
+        <button data-act="build" data-r="buildBtn" title="Buildings, machines, tools, cattle and hired hands (B)">Buy</button>
         <button data-act="menu" data-r="menuBtn" title="Saving, keys, sound and how it looks (M)">Menu</button>
         ${TESTING ? `<button data-act="test" data-r="testBtn" title="Money, time, jobs and weather for trying things out (Y)">Testing</button>` : ""}
       </header>
@@ -138,7 +142,7 @@ export class Hud {
         <h2>Sound</h2><div data-r="sound"></div>
         <h2>How it looks</h2><div class="pickers"><button data-look="weather" class="wide"><b>Follow the weather</b><span>Changes with the sky, the season and the time of day</span></button>${(Object.keys(LOOKS) as LookId[]).map((k) => `<button data-look="${k}"><b>${LOOKS[k].name}</b><span>${LOOKS[k].blurb}</span></button>`).join("")}</div>
       </section>
-      <section class="panel build" data-r="build" hidden><div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-tab="${t}">${t}</button>`).join("")}</div><ul data-list="Buildings">${FOR_SALE.map((k) => `<li><button data-build="${k}">${sketch(k)}<b>${KINDS[k].name}</b><em>${money(KINDS[k].price)}</em><span>${KINDS[k].blurb}</span></button></li>`).join("")}</ul>${(["Machines", "Tools"] as const).map((t) => `<ul data-list="${t}">${(Object.keys(WARES) as Ware[]).filter((k) => (WARES[k].tool ? "Tools" : "Machines") === t).map((k) => `<li><button data-buy="${k}">${rig(k)}<b>${WARES[k].name}</b><em>${money(WARES[k].price)}</em><span>${WARES[k].blurb}</span></button></li>`).join("")}</ul>`).join("")}<div class="any" data-list="Cattle" data-r="cattle"></div></section>
+      <section class="panel build" data-r="build" hidden><div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-tab="${t}">${t}</button>`).join("")}</div><ul data-list="Buildings">${FOR_SALE.map((k) => `<li><button data-build="${k}">${sketch(k)}<b>${KINDS[k].name}</b><em>${money(KINDS[k].price)}</em><span>${KINDS[k].blurb}</span></button></li>`).join("")}</ul>${(["Machines", "Tools"] as const).map((t) => `<ul data-list="${t}">${(Object.keys(WARES) as Ware[]).filter((k) => (WARES[k].tool ? "Tools" : "Machines") === t).map((k) => `<li><button data-buy="${k}">${rig(k)}<b>${WARES[k].name}</b><em>${money(WARES[k].price)}</em><span>${WARES[k].blurb}</span></button></li>`).join("")}</ul>`).join("")}<div class="any" data-list="Cattle" data-r="cattle"></div><div class="any" data-list="Crew" data-r="crew"></div></section>
       <section class="panel build skip" data-r="skip" hidden></section>
       ${TESTING ? `<section class="panel build skip" data-r="test" hidden></section>` : ""}
       <section class="panel build sky" data-r="sky" hidden></section>
@@ -189,10 +193,13 @@ export class Hud {
     root.addEventListener("change", (e) => {
       const n = e.target as HTMLSelectElement, b = farm.buildings.find((q) => q.id === Number(n.dataset.id));
       if (n.dataset.bay && b) this.assign(b, Number(n.dataset.bay), n.value);
+      const rider = farm.crew.hand(Number(n.dataset.rides));
+      if (rider) rider.rides = n.value ? Number(n.value) : undefined;
       const key = n.dataset.plan, plan = ctl.plan;
       if (key && plan) {
         if (key === "crop") { plan.op = "plow"; ctl.setUp("feed", n.value as Crop); }
         else if (key === "who") ctl.assign(farm.tractors.find((q) => q.id === Number(n.value))!);
+        else if (key === "by") plan.by = n.value ? Number(n.value) : null;
         else if (key === "tool") plan.tool = farm.tools.find((q) => q.id === Number(n.value)) ?? null;
         else ctl.cart(Number(key.slice(4)), n.value ? Number(n.value) : null);
       }
@@ -291,6 +298,9 @@ export class Hud {
   closePanels(): boolean { const was = this.skipping || this.skyOpen || this.choosing || this.building || this.testing; this.toggleSkip(false); this.toggleTest(false); this.toggleSky(false); this.toggleMenu(false); this.toggleBuild(false); return was; }
   toggleBuild(on = !this.building): void { if (on) this.closePanels(); this.building = on; this.el.build!.hidden = !on; this.el.buildBtn!.classList.toggle("on", on); if (!on) this.ctl.cancel(); }
 
+  /** Open the list of who works here, or put it away. */
+  toggleCrew(): void { const on = !(this.building && this.tab === "Crew"); this.tab = "Crew"; this.toggleBuild(on); }
+
   private click(e: MouseEvent): void {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button"), c = this.ctl, f = this.farm, later = e.shiftKey;
     if (!b) return;
@@ -300,6 +310,7 @@ export class Hud {
     if (d.look) this.pickLook(d.look === "weather" ? null : d.look as LookId);
     if (d.call) f.callUp(d.call as Kind);
     if (d.act !== "fresh") this.sure = false;
+    if (d.act !== "letGo") this.leaving = 0;
     if (d.speed) c.setSpeed(Number(d.speed));
     if (d.pick) { const t = f.tractors[Number(d.pick)]!; if (!later && c.picked.length === 1 && c.picked[0] === t) this.stage.watch(t, 34); c.pick([t], later); }
     if (d.cmd) c.run(d.cmd as Command, later);
@@ -320,6 +331,9 @@ export class Hud {
     if (d.forget && unit) unit.forget(Number(d.forget));
     switch (d.act) {
       case "build": if (b.closest(".todo")) this.tab = "Buildings"; this.toggleBuild(); break;
+      case "crew": this.tab = "Crew"; this.toggleBuild(true); break;
+      case "hire": { const h = f.crew.hire(d.from!); if (h) this.toast(`${h.name} works for you now. They'll take whatever needs a driver.`, "good"); break; }
+      case "letGo": { const h = f.crew.hand(Number(d.id)); if (h && this.leaving === h.id) { this.leaving = 0; if (f.crew.letGo(h)) this.toast(`${h.name} has moved on.`); } else this.leaving = h?.id ?? 0; break; }
       case "nextDay": this.toggleSkip(false); c.nextDay(); break;
       case "keysHelp": { const list = this.el.keysHelp!; list.hidden = !list.hidden; b.setAttribute("aria-expanded", String(!list.hidden)); break; }
       case "use": if (unit && building) { c.pick([unit]); c.order({ kind: "use", building: building.id }, later); } break;
@@ -402,7 +416,7 @@ export class Hud {
     const f = this.farm, st = this.stage, up = st.zoom > 70;
     this.ctl.tidy();
     f.tractors.forEach((t, i) => {
-      const e = this.badges[i]!, p = st.toScreen(st.scratch.set(t.pose.x + Math.cos(t.pose.h), 3.6, t.pose.z + Math.sin(t.pose.h))), text = t.work ? t.work.label : t.rained ? "Waiting to dry out" : t.waiting ? "Waiting" : t.stalled ? "Out of fuel" : up ? t.name : "";
+      const e = this.badges[i]!, p = st.toScreen(st.scratch.set(t.pose.x + Math.cos(t.pose.h), 3.6, t.pose.z + Math.sin(t.pose.h))), text = t.work ? t.work.label : t.unmanned ? "Needs a driver" : t.resting ? "Stopped" : t.rained ? "Waiting to dry out" : t.waiting ? "Waiting" : t.stalled ? "Out of fuel" : up ? t.name : "";
       e.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
       e.hidden = !text || t.driving;
       e.classList.toggle("on", this.ctl.picked.includes(t)); e.classList.toggle("working", t.work !== null); e.classList.toggle("bad", t.stalled);
@@ -450,6 +464,7 @@ export class Hud {
     for (const e of this.el.build!.querySelectorAll<HTMLElement>("[data-list]")) e.hidden = e.dataset.list !== this.tab;
     for (const e of this.el.build!.querySelectorAll<HTMLElement>("[data-tab]")) { e.classList.toggle("on", e.dataset.tab === this.tab); e.setAttribute("aria-selected", String(e.dataset.tab === this.tab)); }
     if (this.building && this.tab === "Cattle") this.set("cattle", this.saleCard());
+    if (this.building && this.tab === "Crew") this.set("crew", this.crewPanel());
     this.el.nextBtn!.classList.toggle("on", c.toMorning);
 
     this.el.card!.hidden = !c.picked.length && !c.building && !c.field && !c.tool && !c.herd;
@@ -480,6 +495,20 @@ export class Hud {
     if (p) this.set("placing", `<div class="keys"><span><b>${p.who ? `A home for ${esc(p.who.name)}` : KINDS[p.kind].name}</b>${p.who || p.moving ? "" : money(KINDS[p.kind].price)}</span><span class="${p.why ? "no" : ""}">${p.why ?? (p.who ? (f.shedAt(p.at) ? "Click to give it this bay." : "Click a bay or open ground. The arrow is the front.") : "Click to place it. The arrow is the front.")}</span></div><div class="acts"><button data-act="left" title="Turn left (Shift R)">⟲</button><button data-act="right" title="Turn right (R)">⟳</button><button data-act="cancel">Cancel</button></div>`);
   }
 
+  // ---- Who works here ----------------------------------------------------------
+
+  private skills(h: Hand): string { return SKILL_IDS.map((k) => `<div title="${SKILLS[k].note}">${this.gauge(SKILLS[k].name, h.skills[k] / 5, howGood(h.skills[k]), 0)}</div>`).join(""); }
+  /** Everyone who works for you, then who's looking for work. */
+  private crewPanel(): string {
+    const f = this.farm, { crew } = f, wage = (h: Hand): string => `$${h.wage.toFixed(2)} an hour`, habit = (h: Hand): string => h.habit ? `<p class="model"><b>${HABITS[h.habit].name}.</b> ${HABITS[h.habit].note}.</p>` : "";
+    const doing = (h: Hand): string => { const t = crew.seat(h); return !t ? "Nothing to do" : t.driving ? `Driving ${t.name}` : `${t.name}: ${this.status(t)}`; };
+    const mine = crew.hands.map((h) => `<li class="hand"><header><b>${esc(h.name)}</b><em>${crew.isYou(h) ? "Works for nothing" : wage(h)}</em></header><p class="model">${esc(doing(h))}</p>${this.skills(h)}${habit(h)}
+      <label class="bay"><b>Drives</b><select data-rides="${h.id}" aria-label="What ${esc(h.name)} drives"><option value="">whatever needs it</option>${f.tractors.map((t) => `<option value="${t.id}"${h.rides === t.id ? " selected" : ""}>${esc(t.name)} first</option>`).join("")}</select></label>
+      ${crew.isYou(h) ? "" : `<div class="acts"><span class="model">${h.hours >= 0.1 ? `${h.hours.toFixed(1)} hours so far, ${money(h.paid)}` : "Hasn't started yet"}</span><button data-act="letGo" data-id="${h.id}"${this.leaving === h.id ? ' class="danger"' : ""}>${this.leaving === h.id ? "Sure?" : "Let go"}</button></div>`}</li>`);
+    const others = crew.looking.map((h) => { const no = crew.whyNotHire(h); return `<li class="hand"><header><b>${esc(h.name)}</b><em>${wage(h)}</em></header>${this.skills(h)}${habit(h)}<button class="main" data-act="hire" data-from="${h.from}"${no ? " disabled" : ""}>${no ?? `Hire for ${money(crew.fee(h))}`}</button></li>`; });
+    return `<p class="model">Every machine needs a driver. People are paid for the hours they work, stop at dark, and get better with practice.</p><h2>Your crew</h2><ul>${mine.join("")}</ul><h2>Looking for work</h2><p class="model">New people come by every month. Bringing one on costs 20 hours of their pay, once.</p><ul>${others.join("") || "<li>Nobody else this month.</li>"}</ul>`;
+  }
+
   // ---- Cards ------------------------------------------------------------------
 
   private status(t: Tractor): string {
@@ -505,6 +534,7 @@ export class Hud {
   private unitCard(t: Tractor): string {
     const clean = Math.max(0, 1 - t.dirt.level / 0.75), out: string[] = [];
     out.push(`<p class="status">${esc(this.status(t))}</p>`);
+    if (t.hand) out.push(`<p class="model">${this.farm.crew.isYou(t.hand) ? "You're in the seat" : `${esc(t.hand.name)} is driving`}${t.hand.habit ? `. ${HABITS[t.hand.habit].name}` : ""}.</p>`);
     if (t.stalled) out.push(`<button class="main" data-cmd="rescue">Carry out a can of fuel · ${money(PRICES.fuelCan)}</button>`);
     out.push(this.gauge("Fuel", t.fuel / t.spec.tankGal, `${t.fuel.toFixed(0)} gal`, 0.15), ...(t.truck ? [this.gauge("Bed tank", t.bed / BED_TANK, `${t.bed.toFixed(0)} gal`, 0)] : []), this.gauge("Clean", clean, clean > 0.95 ? "Spotless" : clean > 0.6 ? "Dusty" : clean > 0.3 ? "Muddy" : "Caked"));
     if (t.tool?.room) out.push(this.gauge(t.combine ? "Tank" : cap(t.tool.rig.name.split(" ").pop()!), t.tool.grain / t.tool.room, `${num(t.tool.grain)} bu${t.tool.grain > 0.5 ? ` ${t.tool.crop}` : ""}`, 0));
@@ -645,6 +675,7 @@ export class Hud {
     if (p.op === "feed" && !s.share(2)) out.push(list("For", "crop", (["corn", "wheat"] as const).map((q) => option(q, `${cap(q)}, ${CROPS[q].feed} lb an acre`, q === p.crop, f.whyNot("feed", s, q) !== null)).join("")));
     if (!p.who) return `${out.join("")}<p class="model">${who.some((t) => c.toolsFor(t, kind).length) ? "Everyone who could is already on it." : `None of your tractors can pull a ${TOOLS[kind].name}.`}</p>`;
     out.push(list(reap ? "Combine" : "Tractor", "who", who.map((t) => { const can = reap || c.toolsFor(t, kind).length > 0, on = !reap && onIt(t); return option(t.id, `${t.name}, ${!can ? `can't pull a ${TOOLS[kind].name}` : on ? "on it already" : state(t)}`, t === p.who, !can || on); }).join("")));
+    if (!f.crew.free) out.push(list("Driver", "by", option("", "Whoever's best", p.by === null) + f.crew.hands.map((h) => option(h.id, `${h.name}, ${howGood(h.skills[reap ? "harvest" : "field"]).toLowerCase()}${f.crew.seat(h) ? ", busy" : ""}`, h.id === p.by)).join("")));
     if (!reap) {
       const mine = c.toolsFor(p.who, kind), rest = f.tools.filter((q) => q.kind === kind && !mine.includes(q)), wide = (q: Tool): string => p.op === "plow" ? `${q.bottoms} bottoms` : `${Math.round(q.bottoms * 0.8 * 3.28)} ft`;
       out.push(list(cap(TOOLS[kind].name), "tool", [...mine.map((q) => option(q.id, `${q.name}, ${wide(q)}${q.by && q.by !== p.who ? `, ${q.by.name} has it` : ""}`, q === p.tool)), ...rest.map((q) => option(q.id, `${q.name}, needs a big tractor`, false, true))].join("")));
@@ -663,6 +694,8 @@ export class Hud {
     const mates = f.tractors.filter((q) => q !== t && q.field === s && q.op === p.op);
     note.push(`About ${span(going.seconds)}${wait > 30 ? `, after ${span(wait)} of other jobs` : ""}${mates.length ? `, sharing with ${mates.map((q) => esc(q.name)).join(" and ")}` : ""}.`);
     if (dollars > 1) note.push(`${p.op === "feed" ? "Fertilizer" : p.op === "spray" ? "Spray" : "Seed"} comes to ${money(dollars)}${dollars > f.money ? ", more than you have" : ""}.`);
+    if (going.wages >= 1) note.push(`Wages come to ${money(going.wages)}.`);
+    if (going.legs[0]!.dark > 3600 * 3) note.push("It won't be done by dark, so it'll carry on in the morning.");
     if (reap && t.tool!.cuts !== s.crop) note.push(`That includes putting on the ${CROPS[s.crop].head}.`);
     if (reap && all.length === 1) note.push("With nobody hauling, it drives each tankful in itself.");
     if (wet) note.push(`${wet}, so it'll wait until ${f.dryBy(p.op, true)}.`);
@@ -721,6 +754,9 @@ export class Hud {
     const f = this.farm, out: string[] = [];
     const row = (text: string, note: string, attr: string, tone = ""): void => { out.push(`<li class="${tone}"><button ${attr} title="${text}: ${note}"><b>${text}</b><span>${note}</span></button></li>`); };
     for (const t of f.tractors) if (t.fuel / t.spec.tankGal < 0.15 && !t.work && t.bound?.kind !== "fuel" && !t.has((o) => o.kind === "use" && f.buildings.some((b) => b.id === o.building && b.kind === "fuel"))) row(`Refuel ${esc(t.name)}`, `${t.fuel.toFixed(0)} gallons left`, `data-act="todoFuel" data-unit="${t.id}"`, "hot");
+    // More machines with work than people to drive them.
+    const wants = f.tractors.filter((t) => t.unmanned && !t.stalled);
+    if (wants.length) row(`${wants.length > 1 ? `${wants.length} machines need` : `${esc(wants[0]!.name)} needs`} a driver`, f.crew.hands.length > MOST_HANDS ? "Everyone's busy" : "Hire a hand", 'data-act="crew"', "hot");
     const due = f.passing || f.weather.off ? null : rainIn(f.weather, f.year, f.hour, 20);
     if (due && due.hours > 0) { const h = Math.floor((f.minutes / 60 + due.hours) % 24); row(`${due.storm ? "Storm" : due.snow ? "Snow" : "Rain"} coming`, `Around ${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`, 'data-act="sky"', due.storm ? "hot" : ""); }
     // Ripe crops come first.
@@ -763,12 +799,12 @@ export class Hud {
     const out: string[] = [], idle: Tractor[] = [];
     for (const t of f.tractors) {
       if (!t.order) { idle.push(t); continue; }
-      const p = forecast(t), who = `<button class="who" data-pick="${f.tractors.indexOf(t)}" title="Pick ${esc(t.name)}"><b>${t.id}</b>${esc(t.name)}</button>`;
-      out.push(`<div class="crew">${who}<em>${t.stalled ? "Out of fuel" : `done ${clock(p.seconds)}`}</em></div><ol>`);
+      const p = forecast(t), who = `<button class="who" data-pick="${f.tractors.indexOf(t)}" title="Pick ${esc(t.name)}"><b>${t.id}</b>${esc(t.name)}${t.hand ? `<span>${esc(t.hand.name)}</span>` : ""}</button>`;
+      out.push(`<div class="crew">${who}<em>${t.stalled ? "Out of fuel" : t.unmanned ? "No driver" : `done ${clock(p.seconds)}`}</em></div><ol>`);
       const needs = [p.gallons >= 1 ? `${p.gallons.toFixed(0)} gallons of fuel` : "", p.cost >= 1 ? `${money(p.cost)} to spend` : ""].filter(Boolean);
       p.legs.forEach((l, i) => {
         const o = l.order;
-        if (i) { out.push(`<li title="${describe(f, o)}, ${span(l.seconds)}${l.wet > 900 ? `, ${span(l.wet)} of it waiting for dry ground` : ""}"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><button data-forget="${i - 1}" data-unit="${t.id}" title="Take it off the list" aria-label="Take it off the list">×</button></li>`); return; }
+        if (i) { out.push(`<li title="${describe(f, o)}, ${span(l.seconds)}${l.wet > 900 ? `, ${span(l.wet)} of it waiting for dry ground` : ""}${l.dark > 900 ? `, ${span(l.dark)} of it stopped for the night` : ""}"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><button data-forget="${i - 1}" data-unit="${t.id}" title="Take it off the list" aria-label="Take it off the list">×</button></li>`); return; }
         const soil = isFieldwork(o) ? f.soil(o.field) : null, tool = soil && isFieldwork(o) ? toolFor(o.kind, soil.share(2) > 0 ? soil.crop : o.crop) : null, notes: string[] = [];
         if (t.waiting) notes.push(t.waiting);
         else if (t.work) notes.push(t.work.label);
@@ -778,6 +814,7 @@ export class Hud {
         if (soil && l.acres >= 0.05) notes.push(`${l.acres.toFixed(1)} acres left${f.tractors.some((q) => q !== t && q.order?.kind === o.kind && "field" in q.order && q.order.field === soil.field.id) ? " for its share" : ""}`);
         if (l.bushels >= 1) notes.push(`about ${num(l.bushels)} bushels`);
         if (l.wet > 900 && !t.rained) notes.push(`${span(l.wet)} waiting for dry ground`);
+        if (l.dark > 3 * 3600 && !t.resting) notes.push("stops for the night");
         if (l.stops) notes.push(`${l.stops} fuel stop${l.stops > 1 ? "s" : ""}`);
         if (p.legs.length === 1) notes.push(...needs);
         const done = soil ? soil.progress((o as { kind: "plow" }).kind) : t.work ? t.work.done : t.path ? t.along / t.path[t.path.length - 1]!.s : 0;

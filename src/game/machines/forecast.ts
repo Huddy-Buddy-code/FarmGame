@@ -10,6 +10,8 @@ import type { Op, PartId, Rig, ToolKind } from "../config";
 import type { Crop } from "../crops/crop";
 import type { Pt } from "../land/land";
 import { CATTLE, buys } from "../cattle/stock";
+import { byDay, offFor } from "../crew";
+import type { Hand } from "../crew";
 import { AFTER, BEFORE } from "../land/soil";
 import type { SoilGrid } from "../land/soil";
 import { LOW, isFieldwork, passExtra } from "./tractor";
@@ -23,11 +25,15 @@ export interface Leg {
   acres: number; bushels: number; stops: number;
   /** Seconds of it spent waiting for the ground to dry. */
   wet: number;
+  /** And waiting for morning, or for lunch to be over. */
+  dark: number;
 }
 interface Forecast {
   legs: Leg[]; seconds: number;
   /** Fuel burned, and what it'll cost to buy along the way. */
   gallons: number; cost: number;
+  /** What the driver's time comes to. It's in the cost, too. */
+  wages: number;
   /** The first part that will be worn out before it's all done. */
   wearsOut: PartId | null;
 }
@@ -48,10 +54,12 @@ const BACK_IN = BAY_EXIT / TRACTOR.reverseSpeed + 2;
 
 /** `plan` asks "what if it did this instead?", with `crew` tractors sharing any field work, and so many `carts` hauling. */
 export function forecast(t: Tractor, plan?: Order[], crew = 1, carts = 0): Forecast {
-  const farm = t.farm, out: Forecast = { legs: [], seconds: 0, gallons: 0, cost: 0, wearsOut: null };
+  const farm = t.farm, out: Forecast = { legs: [], seconds: 0, gallons: 0, cost: 0, wages: 0, wearsOut: null };
   const live = !plan && t.order !== null, orders = plan ?? [...(t.order ? [t.order] : []), ...t.queue];
   let at: Pt = t.pose, fuel = t.fuel, tool: ToolKind | null = t.towing?.kind ?? null, held: Tool | null = t.towing, washed = false, cuts: Crop | null = t.combine ? t.tool!.cuts : null;
-  const tank = t.spec.tankGal, road = t.spec.roadSpeed;
+  const tank = t.spec.tankGal, road = t.road;
+  /** Who'll be driving, as far as anyone can tell. */
+  let by: Hand | null = t.hand;
   /** Share of each field in each state, as the jobs ahead of this one will leave it. */
   const ground = new Map<SoilGrid, number[]>(), shares = (s: SoilGrid): number[] => { let g = ground.get(s); if (!g) ground.set(s, g = [0, 1, 2].map((n) => s.share(n))); return g; };
   /** Fields sprayed by then, and fertilized. */
@@ -116,13 +124,14 @@ export function forecast(t: Tractor, plan?: Order[], crew = 1, carts = 0): Forec
   /** Seconds of field work, by one machine, for a share of a field. */
   const work = (op: Op, soil: SoilGrid, left: number, m: Tractor): [number, number] => {
     const rig = gear(m, op), n = rig.does, passes = (soil.passes * BOTTOMS) / n;
-    return [left * ((soil.length * BOTTOMS) / n + passes * passExtra(op, rig)) / (m.pace(op, rig) * m.pull(op, m === t ? parts : undefined)), left * passes * TURN[op] * (n > BOTTOMS ? 1.6 : 1) / m.pull(null, m === t ? parts : undefined)];
+    return [left * ((soil.length * BOTTOMS) / n + passes * passExtra(op, rig)) / (m.pace(op, rig, m === t ? by : m.hand) * m.pull(op, m === t ? parts : undefined)), left * passes * TURN[op] * (n > BOTTOMS ? 1.6 : 1) / m.pull(null, m === t ? parts : undefined)];
   };
 
   orders.forEach((o, i) => {
-    const now = live && i === 0, leg: Leg = { order: o, seconds: 0, acres: 0, bushels: 0, stops: 0, wet: 0 }, b = "building" in o ? farm.buildings.find((q) => q.id === o.building) ?? null : null;
+    const now = live && i === 0, leg: Leg = { order: o, seconds: 0, acres: 0, bushels: 0, stops: 0, wet: 0, dark: 0 }, b = "building" in o ? farm.buildings.find((q) => q.id === o.building) ?? null : null;
     /** Get to a station: carry on if it's already on the way, there, or being served. */
     const reach = (s: Building): number => { const spot = spotOf(s, t.spout); if (now && t.at === s) { at = spot; return 0; } if (now && t.bound === s) { at = spot; return rest(); } return (now ? line(s) : 0) + drive(spot); };
+    by = now && t.hand ? t.hand : farm.crew.likely(t, o);
     switch (o.kind) {
       case "move": if (now) { leg.seconds = rest(); at = o; } else leg.seconds = drive(o); break;
       case "use": {
@@ -204,7 +213,7 @@ export function forecast(t: Tractor, plan?: Order[], crew = 1, carts = 0): Forec
         at = soil.field.center;
         // Shared out by how fast each of them covers ground.
         const mates = farm.tractors.filter((q) => q === t || (isFieldwork(q.order) && q.order.kind === op && q.order.field === o.field)), all = Math.max(crew, mates.length);
-        const rate = (q: Tractor): number => { const g = gear(q, op); return g.does * q.pace(op, g); }, mine = rate(t), left = (todo * mine) / (mates.reduce((s, q) => s + rate(q), 0) + (all - mates.length) * mine);
+        const rate = (q: Tractor): number => { const g = gear(q, op); return g.does * q.pace(op, g, q === t ? by : q.hand); }, mine = rate(t), left = (todo * mine) / (mates.reduce((s, q) => s + rate(q), 0) + (all - mates.length) * mine);
         if (op === "spray") clean.add(soil); else if (op === "feed") fed.add(soil); else { state[AFTER[op]]! += todo; state[BEFORE[op]] = 0; if (op === "plant") clean.delete(soil); }
         leg.acres = left * soil.field.acres;
         out.cost += leg.acres * soil.costOf(op, grain);
@@ -234,7 +243,9 @@ export function forecast(t: Tractor, plan?: Order[], crew = 1, carts = 0): Forec
     }
     // Rain on the way holds it up. The forecast already knows about it.
     const job = o.kind === "haul" ? "harvest" : isFieldwork(o) ? o.kind : null;
-    if (job && leg.seconds > 0) { leg.wet = farm.weather.lost(job, farm.year, farm.hour + out.seconds / 3600, leg.seconds / 3600, now && t.rainedOff) * 3600; leg.seconds += leg.wet; }
+    const pay = (leg.seconds / 3600) * (by?.wage ?? 0);
+    out.wages += pay; out.cost += pay;
+    if (byDay(o.kind) && leg.seconds > 0) { const { wet, dark } = farm.weather.held(job, farm.year, farm.hour + out.seconds / 3600, leg.seconds / 3600, (h) => farm.crew.free ? 0 : offFor(by, h), now && t.rainedOff && !t.unmanned); leg.wet = wet * 3600; leg.dark = dark * 3600; leg.seconds += leg.wet + leg.dark; }
     out.legs.push(leg);
     out.seconds += leg.seconds;
   });

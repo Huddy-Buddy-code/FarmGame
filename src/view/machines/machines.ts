@@ -179,7 +179,7 @@ export class TractorModel implements Machine {
     this.body.position.y = Math.sin(time * 44) * 0.0035 * this.shake;
     this.arms.rotation.z = t.tool && t.tool.kind !== "wagon" ? -THREE.MathUtils.lerp(-0.1, 0.42, t.tool.lift) : 0.1;
 
-    this.driver.visible = t.engineOn || t.driving || t.order !== null;
+    this.driver.visible = t.engineOn || t.driving || (t.order !== null && t.manned && !t.resting);
     const lit = t.engineOn && night > DUSK;
     this.lamps.update(real, lit, lit && !t.field && Math.abs(t.speed) > 2); // the beacon is for the road
     this.decal.set(t.name, t.fade);

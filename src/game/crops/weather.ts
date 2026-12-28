@@ -183,17 +183,20 @@ export class Weather {
     return h - hour;
   }
   /** Hours lost to the weather by a job that takes `long` hours, started now. */
-  lost(op: Op, year: number, hour: number, long: number, stopped = false): number {
-    if (this.off) return 0;
-    let h = hour, out = 0;
-    for (let left = long; left > 0; ) {
-      const w = this.waitFor(op, year, h, stopped);
+  lost(op: Op, year: number, hour: number, long: number, stopped = false): number { return this.held(op, year, hour, long, () => 0, stopped).wet; }
+  /** The same, along with the hours lost to nights and lunches. `away` is how long until the driver's back, at any hour. No job in particular works in any weather. */
+  held(op: Op | null, year: number, hour: number, long: number, away: (hour: number) => number, stopped = false): { wet: number; dark: number } {
+    let h = hour, wet = 0, dark = 0;
+    for (let left = long; left > 1e-9 && wet + dark < 24 * 120; ) {
+      const a = away(h);
+      if (a) { dark += a; h += a; continue; }
+      const w = op ? this.waitFor(op, year, h, stopped) : 0;
       stopped = false;
-      if (w) { out += w; h += w; continue; }
-      const go = Math.min(left, Math.floor(h) + 1 - h); left -= go; h += go;
-      if (out > 24 * 120) break;
+      if (w) { wet += w; h += w; continue; }
+      // Nobody starts or stops except on the half hour.
+      const go = Math.max(1e-6, Math.min(left, Math.floor(h * 2 + 1e-9) / 2 + 0.5 - h)); left -= go; h += go;
     }
-    return out;
+    return { wet, dark };
   }
 
   /** Inches of rain from June through August: what has fallen so far, and the usual for the rest. */
