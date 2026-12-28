@@ -4,8 +4,8 @@
  */
 import { FOR_SALE, KINDS, bayAt, bayPose } from "../game/buildings";
 import type { Building, BuildKind } from "../game/buildings";
-import { OPS, PART_IDS, PART_INFO, PRICES, SPEEDS, TOOLS } from "../game/config";
-import type { PartId } from "../game/config";
+import { OPS, PART_IDS, PART_INFO, PRICES, SPEEDS, TOOLS, WARES } from "../game/config";
+import type { PartId, Ware } from "../game/config";
 import { CORN, dateText, dayOf, price, seasonName } from "../game/crop";
 import { REFUND } from "../game/farm";
 import type { Farm, Tone } from "../game/farm";
@@ -22,12 +22,14 @@ import { describe, span } from "./controls";
 import type { Choice, Command, Controls } from "./controls";
 import { Minimap } from "./minimap";
 
-const PAINTS: [string, string][] = [["#2f6f9f", "Marlow blue"], ["#a8321f", "Barn red"], ["#c8772a", "Harvest orange"], ["#5d6b3c", "Olive"], ["#7a7f82", "Primer grey"], ["#e2ddcb", "Cream"], ["#2b3238", "Coal"]];
+const PAINTS: [string, string][] = [["#2f6f9f", "Marlow blue"], ["#a8321f", "Barn red"], ["#c8772a", "Harvest orange"], ["#5d6b3c", "Olive"], ["#7a7f82", "Primer grey"], ["#e2ddcb", "Cream"], ["#2b3238", "Coal"], ["#c2410c", "Blaze orange"]];
 
 const money = (v: number): string => `$${Math.floor(v).toLocaleString("en-US")}`;
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const num = (v: number): string => Math.floor(v).toLocaleString("en-US");
 
+/** What floats over a machine. */
+const badge = (t: Tractor, i: number): string => `<button class="badge" data-pick="${i}"><b>${t.id}</b><span></span><i><u></u></i></button>`;
 /** How buttons refer to a machine or a tool. */
 const tag = (m: Unit): string => `${m instanceof Tractor ? "t" : "p"}${m.id}`;
 /** Handy days for looking at the seasons. */
@@ -41,6 +43,12 @@ const sketch = (k: BuildKind): string => {
   if (bays) { const w = 14 + bays * 11, x = 32 - w / 2; return `<svg viewBox="0 0 64 36"><path ${line} d="M${x} 32V13H${x + w}V32M${x - 3} 13L${x} 7H${x + w}L${x + w + 3} 13Z${Array.from({ length: bays - 1 }, (_, i) => `M${x + (w * (i + 1)) / bays} 13V32`).join("")}"/></svg>`; }
   if (k === "bin") return `<svg viewBox="0 0 64 36"><path ${line} d="M20 32V14L32 6L44 14V32ZM20 20H44M20 26H44"/></svg>`;
   return k === "fuel" ? `<svg viewBox="0 0 64 36"><path ${line} d="M18 9H46A6 6 0 0 1 46 21H18A6 6 0 0 1 18 9ZM21 21L18 32M43 21L46 32"/></svg>` : `<svg viewBox="0 0 64 36"><path ${line} d="M8 32H56M12 32V15H28V32M10 15H30M34 14Q44 12 50 24M35 18Q42 18 45 27"/></svg>`;
+};
+
+/** A small side view of each machine you can buy. */
+const rig = (k: Ware): string => {
+  const line = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"', wheel = (x: number, r: number): string => `<circle ${line} cx="${x}" cy="${32 - r}" r="${r}"/><circle fill="currentColor" cx="${x}" cy="${32 - r}" r="${r * 0.3}"/>`;
+  return `<svg viewBox="0 0 64 36">${k === "duals" ? `${wheel(17, 10)}${wheel(49, 7.5)}<path ${line} d="M19 11L20 3H34L36 12H52L57 21M36 12V3.5"/>` : k === "quad" ? `${wheel(15, 9)}${wheel(46, 9)}<path ${line} d="M7 13H24V22M27 21V4H40V11H56L60 20M40 11V3"/>` : `<path ${line} d="M4 12H14L58 14${[0, 1, 2, 3, 4, 5].map((i) => `M${18 + i * 7.4} 13V20Q${18 + i * 7.4} 27 ${12 + i * 7.4} 29`).join("")}"/>`}</svg>`;
 };
 
 /** A small picture of the weather. */
@@ -82,7 +90,7 @@ export class Hud {
   constructor(root: HTMLElement, private readonly farm: Farm, private readonly stage: Stage, readonly ctl: Controls) {
     root.innerHTML = `
       <div class="names" data-r="names">${farm.soils.map((x) => `<span><b>${x.field.name}</b><i></i></span>`).join("")}</div>
-      <div class="badges" data-r="badges">${farm.tractors.map((t, i) => `<button class="badge" data-pick="${i}"><b>${t.id}</b><span></span><i><u></u></i></button>`).join("")}</div>
+      <div class="badges" data-r="badges">${farm.tractors.map(badge).join("")}</div>
       <header class="panel bar">
         <div class="brand">Farm Sim <b>2.0</b></div>
         <button class="when" data-act="skip" data-r="skipBtn" title="Skip ahead or jump to any day (J)"><span data-r="date"></span><b data-r="clock"></b></button>
@@ -97,7 +105,7 @@ export class Hud {
         <div class="acts"><button data-act="weather" data-r="weatherBtn"></button></div>
         <h2>Your farm</h2><p data-r="saved"></p><div class="acts"><button data-act="save">Save now</button><button data-act="fresh" data-r="fresh">Start a new farm</button></div>
       </section>
-      <section class="panel build" data-r="build" hidden><h2>Build</h2><ul>${FOR_SALE.map((k) => `<li><button data-build="${k}">${sketch(k)}<b>${KINDS[k].name}</b><em>${money(KINDS[k].price)}</em><span>${KINDS[k].blurb}</span></button></li>`).join("")}</ul></section>
+      <section class="panel build" data-r="build" hidden><h2>Build</h2><ul>${FOR_SALE.map((k) => `<li><button data-build="${k}">${sketch(k)}<b>${KINDS[k].name}</b><em>${money(KINDS[k].price)}</em><span>${KINDS[k].blurb}</span></button></li>`).join("")}</ul><h2>Buy machines</h2><ul>${(Object.keys(WARES) as Ware[]).map((k) => `<li><button data-buy="${k}">${rig(k)}<b>${WARES[k].name}</b><em>${money(WARES[k].price)}</em><span>${WARES[k].blurb}</span></button></li>`).join("")}</ul></section>
       <section class="panel build skip" data-r="skip" hidden></section>
       <section class="panel build sky" data-r="sky" hidden></section>
       <div class="passing" data-r="passing" hidden><b></b><span></span></div>
@@ -127,6 +135,7 @@ export class Hud {
       <div class="toasts" data-r="toasts" role="status"></div>`;
     for (const n of root.querySelectorAll<HTMLElement>("[data-r]")) this.el[n.dataset.r!] = n;
     this.badges = [...root.querySelectorAll<HTMLElement>(".badge")];
+    farm.on((e) => { if (e.type !== "delivered" || !(e.unit instanceof Tractor)) return; this.el.badges!.insertAdjacentHTML("beforeend", badge(e.unit, farm.tractors.indexOf(e.unit))); this.badges.push(this.el.badges!.lastElementChild as HTMLElement); });
     this.el.ticks!.innerHTML = Array.from({ length: 9 }, (_, i) => { const a = Math.PI * (1 - (i / 8) * 0.86 - 0.07); return `<line x1="${50 + Math.cos(a) * 40}" y1="${54 - Math.sin(a) * 40}" x2="${50 + Math.cos(a) * 33}" y2="${54 - Math.sin(a) * 33}" />`; }).join("");
     this.map = new Minimap(farm, stage, (p, later) => ctl.command({ ground: p }, later));
     this.el.map!.append(this.map.canvas);
@@ -249,6 +258,7 @@ export class Hud {
     if (d.pick) { const t = f.tractors[Number(d.pick)]!; if (!later && c.picked.length === 1 && c.picked[0] === t) this.stage.watch(t, 34); c.pick([t], later); }
     if (d.cmd) c.run(d.cmd as Command, later);
     if (d.build) c.startPlacing(d.build as BuildKind);
+    if (d.buy) this.buy(d.buy as Ware);
     if (d.fix) c.order({ kind: "fix", parts: [d.fix as PartId] }, later);
     if (d.paint) c.order({ kind: "paint", color: d.paint }, later);
     if (d.field) c.start(f.soil(d.field));
@@ -291,6 +301,15 @@ export class Hud {
     this.toggleSkip(false);
     if (!f.skip(days)) return;
     if (corn && days > 14 && !f.soils.some((s) => s.at(this.stage.focus.x, this.stage.focus.z) === 2)) { const { poly, center } = corn.field, p = poly.reduce((a, b) => b.z - b.x > a.z - a.x ? b : a); this.stage.goTo(p.x + (center.x - p.x) * 0.25, p.z + (center.z - p.z) * 0.25, 48); }
+  }
+
+  /** Buy a machine and go and see it. */
+  private buy(w: Ware): void {
+    const m = this.farm.buy(w);
+    if (!m) return;
+    if (m instanceof Tractor) this.ctl.pick([m]); else this.ctl.pickTool(m);
+    this.toast(`${m.name} is here. ${w === "bigplow" ? "Send a big tractor to plow and it'll hitch up by itself." : this.farm.tools.some((p) => p.big) ? "Right-click a field to put it to work." : "The 8-bottom plow is what it's made for."}`, "good");
+    this.stage.goTo(m.pose.x + Math.cos(m.pose.h) * (w === "bigplow" ? -5 : 1.5), m.pose.z + Math.sin(m.pose.h) * (w === "bigplow" ? -5 : 1.5), 22);
   }
 
   /** Bays nobody lives in. */
@@ -363,6 +382,7 @@ export class Hud {
     this.set("cash", money(f.money));
     for (const b of document.querySelectorAll<HTMLElement>("[data-speed]")) b.classList.toggle("on", Number(b.dataset.speed) === c.speed);
     for (const b of this.el.build!.querySelectorAll<HTMLButtonElement>("[data-build]")) { b.classList.toggle("on", c.placing?.kind === b.dataset.build); b.classList.toggle("dear", f.money < KINDS[b.dataset.build as BuildKind].price); }
+    for (const b of this.el.build!.querySelectorAll<HTMLButtonElement>("[data-buy]")) { const no = f.whyNotBuy(b.dataset.buy as Ware); b.classList.toggle("dear", no !== null); b.title = no ?? ""; }
 
     this.el.card!.hidden = !c.picked.length && !c.building && !c.field && !c.tool;
     this.el.solo!.hidden = !one;
@@ -445,7 +465,7 @@ export class Hud {
     const f = this.farm, b = this.ctl.building!, k = KINDS[b.kind], out = [`<h1>${k.name}</h1>`];
     if (k.bays) {
       out.push(`<ul class="rows">${Array.from({ length: k.bays }, (_, i) => { const { tractor, tool } = f.inBay(b, i), who = [tractor && esc(tractor.name), tool?.name].filter(Boolean).join(" and "), owner = f.bayOwner(b, i);
-        return `<li class="bay${who ? "" : " empty"}"><b>Bay ${i + 1}</b><span>${who ? `${who} inside` : "Empty now"}</span><label>Home of <select data-bay="${i}" data-id="${b.id}"><option value="">nobody</option>${f.units.map((m) => `<option value="${tag(m)}"${m === owner ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label></li>`;
+        return `<li class="bay${who ? "" : " empty"}"><b>Bay ${i + 1}</b><span>${who ? `${who} inside` : "Empty now"}</span><label>Home of <select data-bay="${i}" data-id="${b.id}"><option value="">nobody</option>${f.units.filter((m) => m instanceof Tractor || !m.big).map((m) => `<option value="${tag(m)}"${m === owner ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label></li>`;
       }).join("")}</ul>`);
       const free = f.tractors.filter((t) => f.shedAt(t.pose) !== b && f.freeBay(b, t) !== null);
       if (free.length) out.push(`<div class="acts">${free.map((t) => `<button data-act="park" data-id="${b.id}" data-unit="${t.id}">Park ${esc(t.name)} here</button>`).join("")}</div>`);
@@ -525,7 +545,7 @@ export class Hud {
     }
     for (const b of f.buildings) if ((b.grain ?? 0) > 200 && !f.tractors.some((t) => t.has((o) => o.kind === "sell" && o.from === b.id))) row(`Sell the corn in the ${KINDS[b.kind].name.toLowerCase()}`, `${num(b.grain!)} bushels at $${price(f.day).toFixed(2)}, ${money(b.grain! * price(f.day))}`, `data-act="sell" data-id="${b.id}"`, price(f.day) > CORN.price * 1.09 ? "good" : "");
     for (const t of f.tractors) { const worn = this.ctl.worn(t).filter((p) => t.condition(p)! < 0.4 && !t.has((o) => o.kind === "fix" && o.parts.includes(p))); if (worn.length) row(`Repair ${esc(t.name)}`, worn.map((p) => PART_INFO[p].name).join(", "), `data-act="todoFix" data-unit="${t.id}"`, worn.some((p) => t.condition(p)! < 0.15) ? "hot" : ""); }
-    if (f.units.some((m) => !f.shedAt(m.home))) {
+    if (f.units.some((m) => !f.shedAt(m.home) && (m instanceof Tractor || !m.big))) {
       const b = f.buildings.find((q) => this.spare(q) > 0), n = b ? this.spare(b) : 0;
       if (b) row("Move in under a roof", `${KINDS[b.kind].name}: ${n} bay${n > 1 ? "s" : ""} with nobody in ${n > 1 ? "them" : "it"}`, 'data-act="bays"');
       else if (f.tractors.some((t) => !f.shedAt(t.home))) row("Build a shed", "Paint fades out in the weather", 'data-act="build"');

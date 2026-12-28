@@ -47,14 +47,14 @@ export class Lamps {
   private readonly sweeps: THREE.SpotLight[] = [];
   private on = 0; private call = 0; private turn = 0;
 
-  /** `calls`: this one's beacons also sweep the ground around it, with a beam out of each side. */
-  constructor(private readonly body: THREE.Object3D, private readonly lens: THREE.MeshStandardMaterial, plan: LampPlan, calls = false) {
+  /** `rear`: what the tail lights are on, if that's another part. `calls`: this one's beacons also sweep the ground around it, with a beam out of each side. */
+  constructor(private readonly body: THREE.Object3D, private readonly lens: THREE.MeshStandardMaterial, plan: LampPlan, calls = false, rear = body) {
     const flip = ([x, y, z]: V3): V3 => [x, y, -z];
     this.beam(plan.far, 150, 60, 0.5); this.beam(plan.near, 45, 26, 0.95);
     for (const side of [plan.back, plan.back.map(flip) as [V3, V3]]) { this.beam(side, 55, 24, 0.72); this.glowAt(this.white, side[0], 0.9); }
     for (const p of plan.ahead) this.glowAt(this.white, p, 0.8);
     for (const p of [plan.tail, flip(plan.tail)]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.2), this.tail); m.position.set(...p); body.add(m); this.glowAt(this.red, p, 0.55);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.2), this.tail); m.position.set(...p); rear.add(m); this.glowAt(this.red, p, 0.55, rear);
     }
     for (const p of plan.beacons) {
       const halo = Lamps.halo("#ffa800"), lens = new THREE.MeshStandardMaterial({ color: "#e58a1c", emissive: "#ff9c00", emissiveIntensity: 0, roughness: 0.2 });
@@ -70,7 +70,7 @@ export class Lamps {
 
   private static halo(color: string): THREE.SpriteMaterial { return new THREE.SpriteMaterial({ map: glow(), color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }); }
 
-  private glowAt(m: THREE.SpriteMaterial, p: V3, size: number): void { const s = new THREE.Sprite(m); s.position.set(...p); s.scale.setScalar(size); this.body.add(s); }
+  private glowAt(m: THREE.SpriteMaterial, p: V3, size: number, on = this.body): void { const s = new THREE.Sprite(m); s.position.set(...p); s.scale.setScalar(size); on.add(s); }
 
   private beam([from, to]: [V3, V3], power: number, reach: number, spread: number): void {
     const light = new THREE.SpotLight(WARM, 0, reach, spread, 0.9, 1);

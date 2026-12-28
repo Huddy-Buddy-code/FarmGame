@@ -92,7 +92,7 @@ export class Overlay {
     this.rings.forEach((r, i) => {
       const t = picked[i];
       r.visible = t !== undefined;
-      if (t) { const on = t instanceof Tractor ? 1.1 : t.kind === "wagon" ? 0 : -2.4; r.position.x = t.pose.x + Math.cos(t.pose.h) * on; r.position.z = t.pose.z + Math.sin(t.pose.h) * on; r.scale.setScalar(Math.max(3.4, zoom * 0.016)); }
+      if (t) { const on = t instanceof Tractor ? (t.large ? 1.7 : 1.1) : t.kind === "wagon" ? 0 : t.big ? -6 : -2.4; r.position.x = t.pose.x + Math.cos(t.pose.h) * on; r.position.z = t.pose.z + Math.sin(t.pose.h) * on; r.scale.setScalar(Math.max(t instanceof Tractor ? (t.large ? 4.7 : 3.4) : t.big ? 5.4 : 3.4, zoom * 0.016)); }
     });
 
     if (this.outlined !== field) { this.outlined = field; this.outline.set(field ? [...field.poly, field.poly[0]!] : null); }

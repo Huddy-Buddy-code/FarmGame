@@ -32,6 +32,7 @@ import { Skies } from "./skies";
 import { WINTER } from "../game/weather";
 import { lying } from "./snow";
 import { tractorShape } from "./shapes";
+import { BigPlowModel, dualsShape, quadShape } from "./bigrigs";
 import { Ghost, Structures } from "./structures";
 import { TreeShade } from "./treeshade";
 
@@ -56,8 +57,8 @@ export class Stage {
   readonly overlay = new Overlay();
   readonly structures = new Structures();
   readonly ghost = new Ghost();
-  private readonly tractors: Machine[];
-  private readonly tools: (PlowModel | PlanterModel | WagonModel)[];
+  private readonly tractors: Machine[] = [];
+  private readonly tools: (PlowModel | BigPlowModel | PlanterModel | WagonModel)[] = [];
   private readonly corn: CornField;
   /** What the player has picked, for drawing. */
   picked: Tractor[] = [];
@@ -104,21 +105,28 @@ export class Stage {
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     pm.dispose();
 
-    this.ground = new Ground(this.renderer, farm.tractors.length);
+    this.ground = new Ground(this.renderer);
     this.scenery = new Scenery(this.ground);
     this.treeShade = new TreeShade([...this.scenery.trees, ...this.country.woods]);
     this.corn = new CornField(this.renderer, seeded(8));
-    this.tractors = farm.tractors.map((t) => t.combine ? new CombineModel(t) : new TractorModel(t, tractorShape));
-    this.tools = farm.tools.map((p) => p.kind === "wagon" ? new WagonModel(p, p.id % 2 ? "#8f989b" : "#a8321f") : p.kind === "planter" ? new PlanterModel(p) : new PlowModel(p));
-    for (const m of [...this.tractors, ...this.tools]) stiffen(m.root);
+    for (const m of farm.units) this.bringOn(m);
+    farm.on((e) => { if (e.type === "delivered") this.bringOn(e.unit); });
     farm.on((e) => { if (e.type === "built") { this.structures.raise(e.building); this.effects.thump(e.building.x, e.building.z, KINDS[e.building.kind].w / 2 + 1.5); } });
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(3072, 3072);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.05;
     this.sun.shadow.radius = 2.5;
-    this.scene.add(this.country.group, this.ground.group, this.scenery.group, this.clutter.group, this.structures.group, ...this.tractors.map((t) => t.root), ...this.tools.map((p) => p.root), this.corn.group, this.overlay.group, this.ghost.group, this.effects.group, this.sun, this.sun.target, this.sky);
+    this.scene.add(this.country.group, this.ground.group, this.scenery.group, this.clutter.group, this.structures.group, this.corn.group, this.overlay.group, this.ghost.group, this.effects.group, this.sun, this.sun.target, this.sky);
     this.resize();
+  }
+
+  /** Put a machine in the scene. */
+  private bringOn(m: Unit): void {
+    if (m instanceof Tractor) this.tractors.push(m.combine ? new CombineModel(m) : new TractorModel(m, { row: tractorShape, duals: dualsShape, quad: quadShape }[m.make]));
+    else this.tools.push(m.kind === "wagon" ? new WagonModel(m, m.id % 2 ? "#8f989b" : "#a8321f") : m.kind === "planter" ? new PlanterModel(m) : m.big ? new BigPlowModel(m) : new PlowModel(m));
+    const { root } = [...this.tractors, ...this.tools].find((q) => q.unit === m)!;
+    stiffen(root); this.scene.add(root);
   }
 
   /** Fetch the real countryside. Rejects when offline; the farm still works. */
@@ -224,7 +232,7 @@ export class Stage {
     };
     const tractor = near(this.farm.tractors, 1.2);
     if (tractor) return { ground, tractor };
-    const free = this.farm.tools.filter((p) => !p.by), tool = this.zoom < 200 ? near(free.filter((p) => p.kind !== "wagon"), -2.9) ?? near(free.filter((p) => p.kind === "wagon"), 0) : undefined;
+    const free = this.farm.tools.filter((p) => !p.by), tool = this.zoom < 200 ? near(free.filter((p) => p.kind !== "wagon"), -2.9) ?? near(free.filter((p) => p.big), -7) ?? near(free.filter((p) => p.kind === "wagon"), 0) : undefined;
     if (tool) return { ground, tool };
     const hit = this.ray.intersectObjects(this.structures.pickers, false)[0]?.object.userData.building as Building | undefined;
     const building = hit ?? (ground ? this.farm.buildings.find((b) => KINDS[b.kind].service && depthInBox(b, KINDS[b.kind].area, ground.x, ground.z) > 0) : undefined);
@@ -250,7 +258,7 @@ export class Stage {
       if (!w || !t.at) continue;
       if (w.kind === "wash") {
         // The jet sweeps from the nose back, up and down as it goes.
-        const long = t.combine ? 8 : t.towing ? 6.6 : 4, x = 2.9 - w.done * long, a = this.time * 5;
+        const long = t.combine ? 8 : t.tool?.big ? 11 : t.towing ? 6.6 : 4, x = (t.large ? 4 : 2.9) - w.done * long, a = this.time * 5;
         const to = m.root.localToWorld(new THREE.Vector3(x + Math.sin(a * 0.7) * 0.25, 1.4 + Math.sin(a) * 0.45, 0.7 * Math.sin(a * 0.43))), n = outOf(t.at, 1.7, 0.5);
         to.y -= high(to.x, to.z);
         this.effects.spray(new THREE.Vector3(n.x, 3.4, n.z), to, true, real);

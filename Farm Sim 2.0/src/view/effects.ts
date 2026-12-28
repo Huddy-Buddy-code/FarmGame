@@ -159,13 +159,14 @@ export class Effects {
       }
     }
     if (t.cutting === "plow") {
-      const side = t.plow?.side ? -1 : 1;
-      for (let i = this.count("soil", 190, dt); i > 0 && this.thrown.length < this.clods.count; i--) {
-        const b = bottomAt(Math.floor(Math.random() * BOTTOMS)), [x, z] = world(-b.back + rand(0.05, 0.75), (b.wall + rand(0.55, 1.05)) * side), out = side * rand(0.3, 1.5), on = speed * rand(0.1, 0.4);
+      const side = t.plow?.side ? -1 : 1, n = t.plow?.bottoms ?? BOTTOMS, q = t.plowPose, qc = Math.cos(q.h), qs = Math.sin(q.h);
+      const world = (dx: number, dz: number): [number, number] => { const on = dx - Math.random() * gone; return [q.x + qc * on - qs * dz, q.z + qs * on + qc * dz]; };
+      for (let i = this.count("soil", 47 * n, dt); i > 0 && this.thrown.length < this.clods.count; i--) {
+        const b = bottomAt(Math.floor(Math.random() * n), n), [x, z] = world(-b.back + rand(0.05, 0.75), (b.wall + rand(0.55, 1.05)) * side), out = side * rand(0.3, 1.5), on = speed * rand(0.1, 0.4);
         this.thrown.push({ at: new THREE.Vector3(x, rand(0.2, 0.45), z), v: new THREE.Vector3(cos * on - sin * out, rand(0.3, 1.9), sin * on + cos * out), spin: new THREE.Euler(rand(0, 6), rand(0, 6), 0), size: 0.024 + 0.065 * Math.random() ** 2.2 });
       }
-      for (let i = this.count("haze", 20 * this.dust * few, dt); i > 0; i--) {
-        const [x, z] = world(-PLOW_BACK - rand(0.4, 2.6), rand(-1.6, 2) * side);
+      for (let i = this.count("haze", 5 * n * this.dust * few, dt); i > 0; i--) {
+        const [x, z] = world(-PLOW_BACK - rand(0.4, 2.6) * (n / BOTTOMS), rand(-1.6, 2) * (n / BOTTOMS) * side);
         this.emit({ x, y: rand(0.1, 0.5), z, vx: rand(0.4, 1.6), vy: rand(0.15, 0.6), vz: rand(-0.9, 0), size: rand(0.5, 1.1), grow: rand(0.7, 1.6), life: rand(0.9, 2.8), color: DUST, alpha: rand(0.015, 0.04), drag: 0.7 });
       }
     }

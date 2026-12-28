@@ -87,7 +87,7 @@ export class Controls {
   meaning(t: Target): { order: Order; text: string } | null {
     if (!this.picked.length || t.tractor) return null;
     const who = this.picked.length > 1 ? `all ${this.picked.length}` : this.picked[0]!.name;
-    if (t.tool) { const q = this.picked.find((p) => !p.combine); return q ? { order: { kind: "hitch", tool: t.tool.id }, text: `hitch it to ${q.name}` } : null; }
+    if (t.tool) { const q = this.picked.find((p) => p.pulls(t.tool!)) ?? this.picked.find((p) => !p.combine); return q ? { order: { kind: "hitch", tool: t.tool.id }, text: `hitch it to ${q.name}` } : null; }
     if (t.building) {
       const k = KINDS[t.building.kind];
       if (k.bays) return { order: { kind: "park", building: t.building.id }, text: `park ${who} inside` };
@@ -107,7 +107,8 @@ export class Controls {
     if (!soil || !t.ground || !all.length || f.driver || this.placing || this.choosing) return [];
     const here: Order = { kind: "move", ...t.ground }, id = soil.field.id, out: Choice[] = [], name = soil.field.name.toLowerCase(), pullers = all.filter((q) => !q.combine), cutters = all.filter((q) => q.combine);
     const takes = (orders: Order[], who = all): string => `about ${span(Math.max(...who.map((q) => forecast(q, orders.filter((o) => q.can(o)), who.length).seconds)))}`;
-    const spare = (kind: "plow" | "planter" | "wagon"): boolean => f.tools.filter((p) => p.kind === kind).length >= pullers.length;
+    // The little tractors can't use the big plow.
+    const spare = (kind: "plow" | "planter" | "wagon"): boolean => { const fits = f.tools.filter((p) => p.kind === kind), small = pullers.filter((q) => !q.large); return fits.length >= pullers.length && fits.filter((p) => !p.big).length >= small.length; };
     const add = (label: string, no: string | null, orders: Order[], note = ""): void => { out.push(no ? { label, note: small(no), orders: [], off: true } : { label, note, orders }); };
     out.push({ label: "Move here", note: takes([here]), orders: [here] });
     const corn = soil.corn(f.day), plow: Order = { kind: "plow", field: id }, plant: Order = { kind: "plant", field: id }, harvest: Order = { kind: "harvest", field: id };
@@ -193,7 +194,7 @@ export class Controls {
   /** False if it couldn't be done. */
   order(o: Order, later = false, at: Pt | null = null): boolean {
     const able = this.picked.filter((t) => t.can(o)), who = o.kind === "hitch" ? able.slice(0, 1) : able;
-    if (!who.length) { this.say("The combine can't do that.", "warn"); return false; }
+    if (!who.length) { this.say(o.kind === "hitch" && this.picked.some((t) => !t.combine) ? "Only a big tractor can pull that. Buy one from the Build menu." : "The combine can't do that.", "warn"); return false; }
     if (o.kind === "move") {
       const ok = who.map((_, i) => this.farm.roads.standable(...this.spread(o, i, who.length)));
       if (!ok[0]) { this.say("Can't drive there.", "warn"); if (at) this.stage.overlay.ping(at.x, at.z, false); return false; }
@@ -231,7 +232,7 @@ export class Controls {
       case "repair": for (const t of all) { const parts = this.worn(t); if (parts.length) this.errand(t, { kind: "fix", parts }, later); else this.say(`${t.name} doesn't need anything yet.`); } break;
       case "home": for (const t of all) if (!later && !t.busy && !t.towing && f.atHome(t)) this.say(`${t.name} is home already.`); else t.give({ kind: "home" }, later); break;
       case "stop": for (const t of all) t.stop(); break;
-      case "hitch": { const p = f.tools.filter((q) => !q.by).sort((a, b) => Math.hypot(a.pose.x - one.pose.x, a.pose.z - one.pose.z) - Math.hypot(b.pose.x - one.pose.x, b.pose.z - one.pose.z))[0]; if (p) one.give({ kind: "hitch", tool: p.id }, later); else this.say("There's nothing free to hitch.", "warn"); break; }
+      case "hitch": { const p = f.tools.filter((q) => !q.by && one.pulls(q)).sort((a, b) => Math.hypot(a.pose.x - one.pose.x, a.pose.z - one.pose.z) - Math.hypot(b.pose.x - one.pose.x, b.pose.z - one.pose.z))[0]; if (p) one.give({ kind: "hitch", tool: p.id }, later); else this.say("There's nothing free to hitch.", "warn"); break; }
       case "stow": for (const t of all) if (t.towing) t.give({ kind: "stow" }, later); break;
       case "find": this.stage.watch(one, 34); return;
       case "rescue": for (const t of all) t.rescue(); break;
@@ -270,8 +271,8 @@ export class Controls {
   }
   /** Bring a parked tool home, with whoever could do it first. */
   fetchHome(tool: Tool): void {
-    const t = this.whoFor((q) => !q.combine, { kind: "hitch", tool: tool.id });
-    if (!t) return;
+    const t = this.whoFor((q) => q.pulls(tool), { kind: "hitch", tool: tool.id });
+    if (!t) { this.say("Only a big tractor can pull that. Buy one from the Build menu.", "warn"); return; }
     if (t.busy) this.say(`Added to ${t.name}'s list.`);
     t.give({ kind: "hitch", tool: tool.id }, true); t.give({ kind: "stow" }, true);
     this.wake();

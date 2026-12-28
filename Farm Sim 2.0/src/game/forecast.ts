@@ -5,7 +5,7 @@
  */
 import { BAY_EXIT, KINDS, spotOf } from "./buildings";
 import type { Building } from "./buildings";
-import { OPS, PART_IDS, PART_INFO, PRICES, SERVICE, TOOLS, TRACTOR, WEAR_PER_HOUR } from "./config";
+import { BOTTOMS, OPS, PART_IDS, PART_INFO, PRICES, SERVICE, TOOLS, TRACTOR, WEAR_PER_HOUR, workOf } from "./config";
 import type { Op, PartId, ToolKind } from "./config";
 import { CORN } from "./crop";
 import type { Pt } from "./land";
@@ -91,8 +91,13 @@ export function forecast(t: Tractor, plan?: Order[], crew = 1): Forecast {
     for (let k = 0; k < n; k++) s += drive(spotOf(to, t.combine)) + drive(home);
     return s;
   };
+  /** The plow a tractor has or would fetch, by its bottoms. */
+  const bottoms = (m: Tractor): number => (m === t ? held?.bottoms : m.plow?.bottoms) || farm.freeTool(m, "plow")?.bottoms || BOTTOMS;
   /** Seconds of field work, by one machine, for a share of a field. */
-  const work = (op: Op, soil: SoilGrid, left: number, m: Tractor): [number, number] => [left * (soil.length + soil.passes * passExtra(op)) / (OPS[op].speed * m.pull(op, m === t ? parts : undefined)), left * soil.passes * TURN[op] / m.pull(null, m === t ? parts : undefined)];
+  const work = (op: Op, soil: SoilGrid, left: number, m: Tractor): [number, number] => {
+    const n = op === "plow" ? bottoms(m) : BOTTOMS, passes = (soil.passes * BOTTOMS) / n;
+    return [left * ((soil.length * BOTTOMS) / n + passes * passExtra(op, n)) / (m.pace(op, n) * m.pull(op, m === t ? parts : undefined)), left * passes * TURN[op] * (n > BOTTOMS ? 1.6 : 1) / m.pull(null, m === t ? parts : undefined)];
+  };
 
   orders.forEach((o, i) => {
     const now = live && i === 0, leg: Leg = { order: o, seconds: 0, acres: 0, bushels: 0, stops: 0, wet: 0 }, b = "building" in o ? farm.buildings.find((q) => q.id === o.building) ?? null : null;
@@ -158,13 +163,15 @@ export function forecast(t: Tractor, plan?: Order[], crew = 1): Forecast {
         if (state[BEFORE[op]]! <= 0) break;
         if (!started) { if (!t.combine) leg.seconds += fetch(OPS[op].tool); leg.seconds += drive(soil.field.center); }
         at = soil.field.center;
-        const all = Math.max(crew, farm.tractors.filter((q) => q === t || (isFieldwork(q.order) && q.order.kind === op && q.order.field === o.field)).length), left = state[BEFORE[op]]! / all;
+        // Shared out by how fast each of them covers ground.
+        const mates = farm.tractors.filter((q) => q === t || (isFieldwork(q.order) && q.order.kind === op && q.order.field === o.field)), all = Math.max(crew, mates.length);
+        const rate = (q: Tractor): number => { const n = op === "plow" ? bottoms(q) : BOTTOMS; return n * q.pace(op, n); }, mine = rate(t), left = (state[BEFORE[op]]! * mine) / (mates.reduce((s, q) => s + rate(q), 0) + (all - mates.length) * mine);
         state[AFTER[op]]! += state[BEFORE[op]]!; state[BEFORE[op]] = 0;
         leg.acres = left * soil.field.acres;
         if (op === "plant") out.cost += leg.acres * CORN.seedPerAcre;
         for (let n = 0; n < 4; n++) {
           const [cut, turn] = work(op, soil, left / 4, t);
-          burn((t.burn(OPS[op].fuel, parts.oil) * cut + t.burn(t.spec.fuelRoad, parts.oil) * turn) / 3600);
+          burn((t.burn(workOf(op, bottoms(t)).fuel * (op === "plow" && bottoms(t) > BOTTOMS ? t.spec.grunt : 1), parts.oil) * cut + t.burn(t.spec.fuelRoad, parts.oil) * turn) / 3600);
           wear(cut, 1, op === "plow" ? 1 : 0); wear(turn, 0.2);
           leg.seconds += cut + turn;
         }

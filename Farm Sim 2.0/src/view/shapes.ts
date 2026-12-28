@@ -47,18 +47,18 @@ export function slab(outline: (s: THREE.Shape) => void, thick: number, round: nu
 }
 
 /** A guard curving over a wheel, from angle `a0` round to `a1`. */
-function arch(r: number, w: number, a0: number, a1: number, thick = 0.035): THREE.BufferGeometry {
+export function arch(r: number, w: number, a0: number, a1: number, thick = 0.035): THREE.BufferGeometry {
   const s = new THREE.Shape();
   s.absarc(0, 0, r + thick, a0, a1, false); s.absarc(0, 0, r, a1, a0, true);
   return new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false, curveSegments: 24 }).translate(0, 0, -w / 2);
 }
 
-/** A wide radial tire on a steel rim. */
-export function radial(mat: THREE.Material, side: 1 | -1, r: number, w: number, rim: string, lugs = 20): THREE.Mesh {
+/** A wide radial tire on a steel rim. `bite` is how big and deep the lugs are. */
+export function radial(mat: THREE.Material, side: 1 | -1, r: number, w: number, rim: string, lugs = 20, bite = 1): THREE.Mesh {
   const k = new Kit(31), inner = r * 0.6;
-  k.add(tireGeo(r - 0.035, w, inner), "#1f2021", {}, RUBBER);
+  k.add(tireGeo(r - 0.035 * bite, w, inner), "#1f2021", {}, RUBBER);
   for (let i = 0; i < lugs; i++) for (const s of [1, -1] as const) {
-    const g = new THREE.BoxGeometry(0.055, 0.07, w * 0.62).rotateY(s * 0.75).translate(0, r - 0.034, s * w * 0.245).rotateZ(((i + (s > 0 ? 0 : 0.5)) / lugs) * Math.PI * 2);
+    const g = new THREE.BoxGeometry(0.055 * bite, 0.07 * bite, w * 0.62).rotateY(s * 0.75).translate(0, r - 0.034 * bite, s * w * 0.245).rotateZ(((i + (s > 0 ? 0 : 0.5)) / lugs) * Math.PI * 2);
     k.add(g, "#232425", {}, RUBBER, 0.1);
   }
   // A deep rim with the center set well in, and holes round it.
@@ -136,7 +136,7 @@ export function tractorShape(mat: THREE.Material): TractorShape {
   return { body: [k.build(mat), col, loft(rows)], still: [axle], wheels, rearR: REAR_R, frontR: FRONT, steering, lenses, 
     lamps: { ahead: [[2.9, 1.14, 0.17], [2.9, 1.14, -0.17], [1.26, 2.5, 0.41], [1.26, 2.5, -0.41]], far: [[2.85, 1.3, 0], [15, 0, 0]], near: [[1.25, 2.5, 0], [6.5, 0, 0]],
       back: [[-0.74, 2.5, 0.42], [-4.2, 0, 1.7]], tail: [-0.84, 1.33, 0.78], beacons: [[-0.45, 2.7, -0.5]] },
-    exhaust: [1.19, 2.8, 0.42], seat: 1.36, name: { x: 1.72, y: 1.36, out: 0.318, taper: 0.07 } };
+    exhaust: [1.19, 2.8, 0.42], seat: { x: 0, y: 1.36 }, name: { x: 1.72, y: 1.36, out: 0.318, taper: 0.07, size: 1 } };
 }
 
 /** The combine, from the axle up. World size. Returns its windows. */

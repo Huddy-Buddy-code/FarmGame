@@ -6,7 +6,7 @@
  * furrows and slices are; this holds the clods and crumbs that sit on them.
  */
 import * as THREE from "three";
-import { BOTTOMS, FURROW } from "../game/config";
+import { BIG_BOTTOMS, BOTTOMS, FURROW } from "../game/config";
 import { CORN_GL, cornIs } from "./corn";
 import { NOISE } from "./kit";
 import { shade } from "./looks";
@@ -269,10 +269,10 @@ export class Curl {
   readonly mesh: THREE.Mesh;
   private readonly u;
   constructor(maps: SoilMaps) {
-    this.u = { uGone: { value: 0 }, uUp: { value: 0 }, tSoil: { value: maps.soil }, uNow: maps.now, uWet: shade.uWet };
+    this.u = { uCount: { value: BOTTOMS }, uGone: { value: 0 }, uUp: { value: 0 }, tSoil: { value: maps.soil }, uNow: maps.now, uWet: shade.uWet };
     const NU = 30, NV = 12, pos: number[] = [], idx: number[] = [];
     // Stored as (how far along the plow, how far across the slice, which bottom).
-    for (let b = 0; b < BOTTOMS; b++) {
+    for (let b = 0; b < BIG_BOTTOMS; b++) {
       const base = pos.length / 3;
       for (let i = 0; i <= NU; i++) for (let j = 0; j <= NV; j++) pos.push(i / NU, j / NV, b);
       for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) { const a = base + i * (NV + 1) + j, c = a + NV + 1; idx.push(a, a + 1, c, c, a + 1, c + 1); }
@@ -282,9 +282,9 @@ export class Curl {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide, flatShading: true });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, this.u);
-      s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nuniform float uGone, uUp; varying vec3 vS; ${NOISE}`)
+      s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nuniform float uGone, uUp, uCount; varying vec3 vS; ${NOISE}`)
         .replace("#include <begin_vertex>", /* glsl */ `
-          float u = position.x, v = position.y, b = position.z, wall = 0.8 - ${FURROW.toFixed(2)} * b;
+          float u = position.x, v = position.y, b = position.z, wall = ${FURROW.toFixed(2)} * (uCount * 0.5 - 1.0 - b);
           float x = -(1.72 + 0.65 * b) - 1.42 * u, key = uGone + x;
           float n = vnoise(vec2(key * 3.1, v * 3.0 + b * 9.0)), n2 = vnoise(vec2(key * 8.0, v * 7.0 + b * 5.0));
           float th = 2.5 * smoothstep(0.04, 0.92, u + (n - 0.5) * 0.16), r = (1.0 - v) * mix(0.74, 0.56, u) * (0.82 + 0.34 * n);
@@ -292,7 +292,7 @@ export class Curl {
           float across = wall + 0.8 + 0.12 * u - cos(th) * r + sin(th) * lump, up = sin(th) * r + cos(th) * lump;
           up = up * mix(1.0, 0.55, smoothstep(0.7, 1.0, u)) + 0.02 + 0.05 * u;
           vS = vec3(key, v, u);
-          vec3 transformed = vec3(x, up * uUp - 0.3 * (1.0 - uUp), across);`);
+          vec3 transformed = vec3(x, up * uUp - 0.3 * (1.0 - uUp), across); if (b >= uCount) transformed = vec3(0.0, -9.0, 0.0);`);
       s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vS; uniform sampler2D tSoil; ${EARTH}`)
         .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
           vec4 t = texture2D(tSoil, vec2(vS.x, vS.y * 0.7) / ${TILE.toFixed(1)}); float moist;
@@ -307,7 +307,8 @@ export class Curl {
   }
 
   /** `side` 1 throws the other way; `amount` 0..1 is how fully it's cutting. */
-  update(pose: { x: number; z: number; h: number }, side: number, amount: number, travelled: number): void {
+  update(pose: { x: number; z: number; h: number }, side: number, amount: number, travelled: number, bottoms = BOTTOMS): void {
+    this.u.uCount.value = bottoms;
     this.mesh.visible = amount > 0.02;
     this.mesh.position.set(pose.x, 0, pose.z);
     this.mesh.rotation.y = -pose.h;

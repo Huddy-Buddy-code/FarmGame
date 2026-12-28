@@ -9,7 +9,7 @@ A 2.5D farm you run like a strategy game, on real land at true size. Fixed camer
 
 ## What's in it so far
 A yard and four real fields (about 58 acres). Two tractors, a combine, two plows, a planter and two grain wagons. A full corn year: plow, plant, watch it grow, harvest with wagons hauling, then store or sell. Every machine and tool has a home to go back to, in the yard or in a shed or barn bay. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
-The farm saves itself. Not yet: sound, weeds and spraying, cattle, hired hands, buying machines.
+The farm saves itself. Not yet: sound, weeds and spraying, cattle, hired hands, selling or trading in machines.
 
 ## The corn year
 - The game starts April 18. Plant April 15 to June 5; April 20 to May 10 yields best.
@@ -80,6 +80,14 @@ Everything is true size, and 1x is real time (a 10-acre field is close to two ho
 - Machines and buildings are the modern set only. `shapes.ts` has the tractor and combine bodies. The old set and the "Model farm" look were removed; the code as it was then is in `attic/before-modern-only.zip`.
 
 Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`). `trees.ts` grows them: limbs that fork and taper, with leaf clusters at the ends, and drooping tiers for spruces. The woods use a lighter version (`far`) of the same trees. The breeze is measured in real meters and is meant to be barely there.
+
+## Big machines
+Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to two of each: the 380 Dually, the 640 Quad (it bends in the middle to steer) and the 8-bottom plow. `MAKES` holds what each tractor can do and `bigrigs.ts` has the models.
+
+- Only the big tractors can pull the big plow (`Tractor.pulls`). They can pull everything else too.
+- The big plow swings on a pin behind the tractor. `Tool.frame` is where it really points, and the furrows are cut from there (`plowPose`), not from the tractor. It folds in line for the road and is too tall for a roof, so its home is outdoors.
+- It turns two strips at once. `soil.wide` pairs up the ordinary strips, so big and little plows can share a field.
+- Each tractor adds four lights to the scene, which every surface pays for. That's the reason for the limit of two; time panning before raising it.
 
 ## Machine lights
 `src/view/lights.ts` has them all. Drivers switch on at dusk whenever the engine is running: a far and a near beam ahead, two work lights angled back over the implement, and red tail lights. A tractor's amber beacon turns when it's on the move after dark, outside field work.

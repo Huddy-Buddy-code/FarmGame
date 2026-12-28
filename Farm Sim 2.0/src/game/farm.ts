@@ -5,8 +5,8 @@
  */
 import { BAY, KINDS, bayAt, bayPose, depthInBox, into, outOf, overlap, spotOf } from "./buildings";
 import type { Box, Building, BuildKind, Placed, Service } from "./buildings";
-import { DAY_START_MIN, OBSTACLES, PROPS, TOOLS, WEATHERING, YARD, YARD_TREES } from "./config";
-import type { Op, Pose, ToolKind } from "./config";
+import { BIG_BOTTOMS, DAY_START_MIN, LIMIT, MAKES, OBSTACLES, PROPS, WARES, WEATHERING, YARD, YARD_TREES } from "./config";
+import type { Make, Op, Pose, ToolKind, Ware } from "./config";
 import { CORN, YEAR, dateText, dayOf, dryDay, luck, luckText } from "./crop";
 import type { PathPoint } from "./dubins";
 import { FIELDS, LANDINGS, LINE_UP, REACH, depthIn, depthInRoad, fieldAt, wooded } from "./land";
@@ -24,6 +24,7 @@ export type FarmEvent =
   | { type: "notice"; text: string; tone: Tone }
   | { type: "hitched"; tractor: Tractor }
   | { type: "built"; building: Building }
+  | { type: "delivered"; unit: Unit }
   | { type: "newYear" };
 
 const far = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.z - b.z);
@@ -31,8 +32,8 @@ const far = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.z - b.z);
 export const REFUND = 0.5;
 /** The ground something stands on when it's parked: a tool on its own, or a machine without one. */
 export function footprint(m: Unit): Box {
-  if (m instanceof Tractor) { const w = m.combine ? 1.9 : 1.3; return [-m.spec.tail, -w, m.spec.nose, w]; }
-  return m.kind === "wagon" ? [-2.8, -1.3, 5, 1.3] : [-TOOLS[m.kind].tail, -1.8, 0.3, 1.8];
+  if (m instanceof Tractor) { const w = m.spec.half; return [-m.spec.tail, -w, m.spec.nose, w]; }
+  return m.kind === "wagon" ? [-2.8, -1.3, 5, 1.3] : [-m.tail, m.big ? -2.3 : -1.8, 0.3, m.big ? 2.3 : 1.8];
 }
 
 /** Goes up when saved farms from before can no longer be opened. */
@@ -141,6 +142,9 @@ export class Farm {
       const sowed = s.tractors.flatMap((t) => t.log).filter((e) => e.year === year && e.text.startsWith("Planted") && e.text.includes(soil.field.name.toLowerCase())).map((e) => e.day);
       soil.retrace(this.marks, sowed.length ? Math.max(...sowed) : Math.min(day, dayOf(5, 1)));
     }
+    // Machines bought since the farm began.
+    for (const q of s.tractors) if (!this.tractors.some((x) => x.id === q.id)) this.tractors.push(this.newTractor(q.id, q.make as Exclude<Make, "row">, q.name, q.pose));
+    for (const q of [...s.tools, ...s.tractors.flatMap((t) => t.tool ?? [])]) if (q.id && !this.tools.some((x) => x.id === q.id)) this.tools.push(new Tool(q.id, "plow", q.name, q.pose, q.shares, q.bottoms));
     for (const q of s.tools) this.tools.find((x) => x.id === q.id)?.unpack(q);
     for (const q of s.tractors) this.tractors.find((x) => x.id === q.id)?.unpack(q);
     // Everyone gets their list before anyone starts, since some jobs need two machines.
@@ -156,6 +160,43 @@ export class Farm {
     for (const t of this.tractors) t.resume();
   }
 
+  // ---- Buying machines ----------------------------------------------------------
+
+  private newTractor(id: number, make: Make, name: string, at: Pose): Tractor {
+    const { model, spec, paint } = MAKES[make];
+    return new Tractor(this, id, name, model, at, paint, spec.tankGal, 6, 0, { oil: 1, filter: 1, tires: 1 }, "tractor", make);
+  }
+  /** How many of something you have already. */
+  owned(w: Ware): number { return w === "bigplow" ? this.tools.filter((p) => p.big).length : this.tractors.filter((t) => t.make === w).length; }
+  /** Why you can't buy one, or null if you can. */
+  whyNotBuy(w: Ware): string | null { return this.owned(w) >= LIMIT ? `You have ${LIMIT} already` : this.money < WARES[w].price ? "Not enough money" : null; }
+
+  /** Buy a machine new. It's dropped off on clear ground in the yard, which is its home until you give it another. */
+  buy(w: Ware): Unit | null {
+    const no = this.whyNotBuy(w), { price, called } = WARES[w], from = { x: -30, z: 8, h: 0 };
+    if (no) { this.notice(`${no}.`, "warn"); return null; }
+    const taken = (n: string): boolean => this.units.some((m) => m.name === n), name = called.find((n) => !taken(n)) ?? called[0]!;
+    const unit: Unit = w === "bigplow" ? new Tool(Math.max(...this.tools.map((p) => p.id)) + 1, "plow", name, from, 1, BIG_BOTTOMS) : this.newTractor(Math.max(...this.tractors.map((t) => t.id)) + 1, w, name, from);
+    const at = this.clearSpot(unit, from);
+    if (!at) { this.notice("There's no clear ground in the yard to drop it off.", "warn"); return null; }
+    unit.pose = { ...at }; unit.home = { ...at }; unit.fade = 0; unit.dirt.clear();
+    this.money -= price;
+    if (unit instanceof Tractor) { this.tractors.push(unit); unit.write("Delivered new from the dealer."); } else this.tools.push(unit);
+    this.emit({ type: "delivered", unit });
+    return unit;
+  }
+  /** The nearest open ground to a spot, with nothing living or standing on it. */
+  private clearSpot(m: Unit, from: Pose): Pose | null {
+    // Whoever hitches up needs room to back in, so leave some in front.
+    const roomy = (q: Unit): Box => { const [f0, s0, f1, s1] = footprint(q); return [f0 - 1, s0 - 1, f1 + (q instanceof Tool ? 14 : 3), s1 + 1]; };
+    const box = roomy(m), here = this.units.filter((q) => !(q instanceof Tool && q.by));
+    for (let r = 0; r <= 60; r += 3) for (let i = 0; i < (r ? 16 : 1); i++) for (const turn of [0, 1, 2, 3]) {
+      const at = { x: from.x + Math.cos((i / 8) * Math.PI) * r, z: from.z + Math.sin((i / 8) * Math.PI) * r, h: from.h + (turn * Math.PI) / 2 };
+      if (!this.shedAt(at) && !this.whyNotHome(m, at) && !here.some((q) => overlap(at, box, q.pose, roomy(q)) || overlap(at, box, q.home, roomy(q)))) return at;
+    }
+    return null;
+  }
+
   // ---- Machines ---------------------------------------------------------------
 
   /** Everything parked or standing that isn't `t` or on it. */
@@ -166,7 +207,7 @@ export class Farm {
       const end = o.path?.[o.path.length - 1];
       if (o !== t && end && t.combine && o.order?.kind === "haul" && !o.bound && t.server !== o) return [ahead(end, 1), ahead(end, -6)];
       if (o === t || !o.bound) return []; const s = spotOf(o.bound, o.combine); return o.tool?.kind === "wagon" ? [s, ahead(s, -6)] : [s]; });
-    return [...soon, ...parked.flatMap((o) => o.combine ? [ahead(o.pose, 5.5), ahead(o.pose, 1), ahead(o.pose, -3.5)] : [ahead(o.pose, 1)]), ...parked.flatMap((o) => o.tool?.kind === "wagon" ? [o.tool.pose] : []), ...this.tools.filter((p) => !p.by && p !== t.fetching).map((p) => p.kind === "wagon" ? p.pose : ahead(p.pose, -3))];
+    return [...soon, ...parked.flatMap((o) => o.combine ? [ahead(o.pose, 5.5), ahead(o.pose, 1), ahead(o.pose, -3.5)] : [ahead(o.pose, 1)]), ...parked.flatMap((o) => o.tool?.kind === "wagon" ? [o.tool.pose] : []), ...this.tools.filter((p) => !p.by && p !== t.fetching).map((p) => p.kind === "wagon" ? p.pose : ahead(p.pose, -3)), ...this.tools.filter((p) => !p.by && p.big && p !== t.fetching).map((p) => ahead(p.pose, -8))];
   }
 
   route(t: Tractor, to: Pt & { h?: number }): PathPoint[] {
@@ -174,7 +215,7 @@ export class Farm {
     const kept = this.soils.flatMap((s) => { const mine = t.order !== null && "field" in t.order && t.order.field === s.field.id; return s.share(PLANTED) > 0 ? [{ s, state: PLANTED }] : s.share(PLOWED) > 0.98 && !(mine && t.field === s) && !(mine && t.order!.kind === "plant") ? [{ s, state: PLOWED }] : []; });
     this.roads.planted = kept.length ? (x, z) => kept.some(({ s, state }) => s.at(x, z) === state) : null;
     this.roads.working = ({ id }) => this.combineOn(id, true) !== null || (t.order?.kind === "haul" && t.order.field === id);
-    return this.roads.plan(t.pose, to, this.others(t), t.radius, t.combine);
+    return this.roads.plan(t.pose, to, this.others(t), t.radius, t.combine || t.large);
   }
 
   /** The machine right in front of this one, or right behind if it's backing up. */
@@ -196,7 +237,7 @@ export class Farm {
     return this.tractors.find((o) => {
       if (o === t || (!o.busy && this.shedAt(o.pose))) return false;
       const nose = near(ahead(o.pose, 1.2));
-      if (!nose && !((o.combine || o.towing) && near(ahead(o.pose, -3.5))) && !(o.tool?.kind === "wagon" && near(o.tool.pose))) return false;
+      if (!nose && !((o.combine || o.towing) && near(ahead(o.pose, -3.5))) && !(o.tool?.big && near(ahead(o.pose, -8))) && !(o.tool?.kind === "wagon" && near(o.tool.pose))) return false;
       // Nose to nose, or each waiting on the other: the first tractor goes.
       const facing = nose && Math.cos(o.pose.h - t.pose.h) < -0.3 && o.busy;
       return !(facing || o.yielding) || o.id < t.id;
@@ -217,7 +258,7 @@ export class Farm {
   }
 
   freeTool(t: Tractor, kind: ToolKind): Tool | null {
-    return this.tools.filter((p) => p.kind === kind && !p.by && !this.tractors.some((o) => o !== t && o.fetching === p)).sort((a, b) => far(a.pose, t.pose) - far(b.pose, t.pose))[0] ?? null;
+    return this.tools.filter((p) => p.kind === kind && !p.by && t.pulls(p) && !this.tractors.some((o) => o !== t && o.fetching === p)).sort((a, b) => b.bottoms - a.bottoms || far(a.pose, t.pose) - far(b.pose, t.pose))[0] ?? null;
   }
 
   /** Tractors carting corn off a field right now. */
@@ -292,6 +333,7 @@ export class Farm {
   /** Why a machine can't live here, or null if it can. */
   whyNotHome(m: Unit, at: Pose): string | null {
     const shed = this.shedAt(at);
+    if (shed && m instanceof Tool && m.big) return "The big plow won't fit under a roof";
     if (shed) { const owner = this.bayOwner(shed, bayAt(shed, at)); return owner && owner !== m ? `That's ${owner.name}'s bay` : null; }
     const box = footprint(m), [f0, s0, f1, s1] = box;
     for (let i = 0; i <= 6; i++) for (let j = 0; j <= 4; j++) {
@@ -374,7 +416,7 @@ export class Farm {
       if (k.solid.some((s) => overlap(p, s, b, q.area)) || q.solid.some((s) => overlap(p, k.area, b, s))) return `Too close to the ${q.name.toLowerCase()}`;
     }
     const near = (m: Pose, nose: number, tail: number): boolean => k.solid.some((s) => overlap(p, s, m, [-tail, -1.8, nose, 1.8]));
-    if (this.tractors.some((t) => near(t.pose, t.spec.nose, t.towing && t.tool!.kind !== "wagon" ? TOOLS[t.tool!.kind].tail : t.spec.tail) || (t.tool?.kind === "wagon" && near(t.tool.pose, 5, 2.8))) || this.tools.some((q) => !q.by && (q.kind === "wagon" ? near(q.pose, 5, 2.8) : near(q.pose, 0, TOOLS[q.kind].tail)))) return "A machine is parked there";
+    if (this.tractors.some((t) => near(t.pose, t.spec.nose, t.towing && t.towing.kind !== "wagon" ? t.towing.tail : t.spec.tail) || (t.tool?.kind === "wagon" && near(t.tool.pose, 5, 2.8))) || this.tools.some((q) => !q.by && (q.kind === "wagon" ? near(q.pose, 5, 2.8) : near(q.pose, 0, q.tail)))) return "A machine is parked there";
     const home = this.units.find((m) => !(moving && this.shedAt(m.home) === moving) && k.solid.some((s) => overlap(p, s, m.home, footprint(m))));
     if (home) return `That's ${home.name}'s spot`;
     return null;

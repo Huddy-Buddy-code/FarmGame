@@ -109,21 +109,21 @@ export class Ground {
   private readonly traces: Traces;
   private readonly field: THREE.Mesh;
   private readonly middle = { value: new THREE.Vector2() };
+  /** The earth rolling off each tractor's plow, made as they turn up. */
   private readonly curls: { curl: Curl; travelled: number; last: Pose | null; bite: number }[] = [];
   private readonly land: THREE.DataArrayTexture;
   private built = -1;
   private readonly grass: THREE.Texture;
   private readonly top = groundMesh(PHOTO.x0, PHOTO.z0, PHOTO.size);
 
-  constructor(renderer: THREE.WebGLRenderer, tractors: number) {
+  constructor(renderer: THREE.WebGLRenderer) {
     this.land = landMap();
     this.grass = bakeGrass(renderer, seeded(41));
     this.traces = new Traces(renderer);
     traced.tLand.value = this.land;
     this.soilMaps = { soil: bakeSoil(renderer), now: this.now };
     this.field = buildField(this.soilMaps, this.middle);
-    for (let i = 0; i < tractors; i++) this.curls.push({ curl: new Curl(this.soilMaps), travelled: 0, last: null, bite: 0 });
-    this.group.add(this.field, ...this.curls.map((c) => c.curl.mesh));
+    this.group.add(this.field);
     this.buildTop();
   }
 
@@ -315,11 +315,12 @@ export class Ground {
     if (farm.built !== this.built) { this.built = farm.built; this.clearGround(farm); }
 
     farm.tractors.forEach((t, i) => {
-      const c = this.curls[i]!, p = t.pose, moved = c.last ? (p.x - c.last.x) * Math.cos(p.h) + (p.z - c.last.z) * Math.sin(p.h) : 0;
+      if (!this.curls[i]) { this.curls[i] = { curl: new Curl(this.soilMaps), travelled: 0, last: null, bite: 0 }; this.group.add(this.curls[i].curl.mesh); }
+      const c = this.curls[i]!, p = t.plowPose, moved = c.last ? (p.x - c.last.x) * Math.cos(p.h) + (p.z - c.last.z) * Math.sin(p.h) : 0;
       c.last = { ...p };
       c.travelled += moved;
       c.bite += ((t.cutting === "plow" ? 1 : 0) - c.bite) * Math.min(1, Math.abs(moved) * 1.6);
-      c.curl.update(p, t.plow?.side ?? 0, !t.plow || t.plow.lift > 0.5 ? 0 : c.bite, c.travelled);
+      c.curl.update(p, t.plow?.side ?? 0, !t.plow || t.plow.lift > 0.5 ? 0 : c.bite, c.travelled, t.plow?.bottoms);
     });
   }
 

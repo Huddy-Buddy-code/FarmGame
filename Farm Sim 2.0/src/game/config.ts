@@ -17,10 +17,14 @@ export const YARD: Rect = { x0: -84, z0: -62, x1: 8, z1: 50 };
 /** The plow has four bottoms, each cutting a furrow this wide. */
 export const BOTTOMS = 4, FURROW = 0.8;
 export const PLOW_WIDTH = BOTTOMS * FURROW;
+/** How far behind the rear axle the first bottom does its work. */
+export const PLOW_BACK = 3;
 /** A furrow plus the slice thrown over beside it. */
 export const CUT_WIDTH = 1.58;
 /** How far behind the axle bottom `i` turns the soil, and where its clean wall is. */
-export const bottomAt = (i: number): { back: number; wall: number } => ({ back: PLOW_BACK + 0.65 * i, wall: FURROW * (BOTTOMS / 2 - 1 - i) });
+export const bottomAt = (i: number, of = BOTTOMS): { back: number; wall: number } => ({ back: PLOW_BACK + 0.65 * i, wall: FURROW * (of / 2 - 1 - i) });
+/** The big plow has twice the bottoms, so it does two strips at a time. */
+export const BIG_BOTTOMS = 2 * BOTTOMS;
 /** Strips left along every edge for turning on, plowed last. Four is room for a tractor to swing right round in one go. */
 export const HEADLAND_STRIPS = 4;
 
@@ -44,6 +48,9 @@ export const OPS: Record<Op, {
   plant: { tool: "planter", name: "Plant", doing: "Planting", past: "planted", speed: 2.6, fuel: 6, back: 3.3, trail: 0, lead: 2.6, runout: 1.3 },
   harvest: { tool: "head", name: "Harvest", doing: "Harvesting", past: "harvested", speed: 2.1, fuel: 9, back: -3.9, trail: 0, lead: 1, runout: 5.9 },
 };
+/** The same for the big plow, which only the big tractors can pull. */
+const BIG_PLOW: (typeof OPS)["plow"] = { ...OPS.plow, speed: 3, fuel: 24, trail: 0.65 * (BIG_BOTTOMS - 1), lead: 3.4 };
+export const workOf = (op: Op, bottoms = BOTTOMS): (typeof OPS)["plow"] => op === "plow" && bottoms > BOTTOMS ? BIG_PLOW : OPS[op];
 /** Grain room in bushels, and how far a tool reaches behind the tractor's axle. */
 export const TOOLS: Record<ToolKind, { name: string; room: number; tail: number }> = {
   plow: { name: "plow", room: 0, tail: 5 }, planter: { name: "planter", room: 0, tail: 4.6 }, wagon: { name: "wagon", room: 480, tail: 9.2 }, head: { name: "corn head", room: 240, tail: 5.8 },
@@ -51,6 +58,11 @@ export const TOOLS: Record<ToolKind, { name: string; room: number; tail: number 
 /** The wagon trails from a pin: how far behind the tractor's axle that is, and from there to its own axle. */
 export const WAGON = { pin: 1.45, tongue: 4.85 };
 export const WAGON_REACH = WAGON.pin + WAGON.tongue;
+/**
+ * The big plow swings on a pin, this far behind the axle, and its middle is as
+ * far behind that. Being equal, it runs right in the tractor's track in a bend.
+ */
+export const PLOW_PIN = (PLOW_BACK + BIG_PLOW.trail / 2) / 2;
 /** Where the combine's auger lets grain fall: ahead of its axle, and off its left side. */
 export const AUGER = { ahead: -0.9, side: 4.6 };
 
@@ -81,15 +93,19 @@ export const TRACTOR = {
   fuelRoad: 4.5,
   /** How far the machine reaches ahead of and behind the rear axle. */
   nose: 3.8, tail: 1.3,
+  /** Half its width, how many bottoms it can pull, and how much faster than usual it pulls the big plow. */
+  half: 1.3, bottoms: BOTTOMS, grunt: 1,
 };
 
 /** A four-row combine of the same age. Its axle is up front under the cab, and it steers from the back. */
 export const COMBINE: typeof TRACTOR = {
-  ...TRACTOR, wheelbase: 4.2, turnRadius: 4.6, maxSteer: 0.75, accel: 1.2, roadSpeed: 6, reverseSpeed: 1.8, turnSpeed: 2.6, tankGal: 70, fuelIdle: 1.4, fuelRoad: 6, nose: 5, tail: 5.8,
+  ...TRACTOR, wheelbase: 4.2, turnRadius: 4.6, maxSteer: 0.75, accel: 1.2, roadSpeed: 6, reverseSpeed: 1.8, turnSpeed: 2.6, tankGal: 70, fuelIdle: 1.4, fuelRoad: 6, nose: 5, tail: 5.8, half: 1.9, bottoms: 0,
 };
+/** 380 horsepower, on dual rear tires. */
+const DUALS: typeof TRACTOR = { ...TRACTOR, wheelbase: 3.5, turnRadius: 4.6, maxSteer: 0.72, steerRate: 1.5, accel: 1.8, roadSpeed: 9.5, tankGal: 150, fuelIdle: 1.7, fuelRoad: 9, nose: 5.2, tail: 1.6, half: 2.1, bottoms: BIG_BOTTOMS };
+/** 640 horsepower on eight tires. It bends in the middle to steer. */
+const QUAD: typeof TRACTOR = { ...DUALS, wheelbase: 4.2, turnRadius: 5.2, steerRate: 1.1, tankGal: 260, fuelIdle: 2.6, fuelRoad: 14, nose: 6.5, tail: 1.9, half: 2.25, grunt: 1.3 };
 
-/** How far behind the rear axle the first bottom does its work. */
-export const PLOW_BACK = 3;
 /** Seconds to raise or lower the plow. */
 export const LIFT_SECONDS = 0.7;
 
@@ -108,6 +124,24 @@ export const PRICES = {
 export const TIRES: { dx: number; dz: number; w: number; rear: boolean }[] = [1, -1].flatMap((s) => [{ dx: 2.99, dz: s * 0.806, w: 0.26, rear: false }, { dx: 0, dz: s * 0.962, w: 0.6, rear: true }]);
 
 export type Tire = (typeof TIRES)[number];
+/** Two tires side by side on each end of an axle. */
+const pairs = (dx: number, w: number, rear: boolean): Tire[] => [1, -1].flatMap((s) => [1.03, 1.79].map((z) => ({ dx, dz: s * z, w, rear })));
+
+/** The tractors there are. The first came with the farm. */
+export type Make = "row" | "duals" | "quad";
+export const MAKES: Record<Make, { model: string; spec: typeof TRACTOR; tires: Tire[]; paint: string }> = {
+  row: { model: "Marlow 130", spec: TRACTOR, tires: TIRES, paint: "#2f6f9f" },
+  duals: { model: "Marlow 380 Dually", spec: DUALS, tires: [...[1, -1].map((s) => ({ dx: 3.5, dz: s * 1.05, w: 0.5, rear: false })), ...pairs(0, 0.62, true)], paint: "#2b3238" },
+  quad: { model: "Marlow 640 Quad", spec: QUAD, tires: [...pairs(4.2, 0.66, true), ...pairs(0, 0.66, true)], paint: "#c2410c" },
+};
+/** Machines you can buy new, up to `LIMIT` of each. */
+export type Ware = "duals" | "quad" | "bigplow";
+export const LIMIT = 2;
+export const WARES: Record<Ware, { name: string; blurb: string; price: number; called: string[] }> = {
+  duals: { name: "380 Dually", blurb: "380 horsepower on dual rear tires. Pulls the big plow.", price: 68000, called: ["Brutus", "Duke"] },
+  quad: { name: "640 Quad", blurb: "640 horsepower on eight tires. Pulls it faster still.", price: 115000, called: ["Goliath", "Titan"] },
+  bigplow: { name: "8-bottom plow", blurb: "Turns twice the ground on every pass. Needs a big tractor.", price: 26000, called: ["Big plow", "Second big plow"] },
+};
 export const COMBINE_TIRES: Tire[] = [1, -1].flatMap((s) => [{ dx: 0, dz: s * 1.33, w: 0.74, rear: true }, { dx: -4.2, dz: s * 1.05, w: 0.36, rear: false }]);
 export const WAGON_TIRES: Tire[] = [1, -1].map((s) => ({ dx: 0, dz: s * 0.98, w: 0.34, rear: false }));
 

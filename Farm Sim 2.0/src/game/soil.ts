@@ -1,5 +1,5 @@
 /** What state the ground is in, stubble, plowed or planted: a 0.4 m grid over each field. */
-import { BOTTOMS, HEADLAND_STRIPS, PLOW_WIDTH, ROW } from "./config";
+import { BIG_BOTTOMS, BOTTOMS, HEADLAND_STRIPS, PLOW_WIDTH, ROW } from "./config";
 import type { Op, Pose } from "./config";
 import { bushels, growth, ripeDay, stand } from "./crop";
 import type { Stand } from "./crop";
@@ -27,7 +27,11 @@ export interface Strip {
   done: boolean;
   /** The tractor working it, so two never take the same one. */
   by: number | null;
+  /** The strips side by side in it, for a plow that does more than one at a time. */
+  parts?: Strip[];
 }
+/** How many strips a plow does at once. */
+const AT_ONCE = BIG_BOTTOMS / BOTTOMS;
 
 interface Plan { x0: number; z0: number; cols: number; rows: number; zone: Uint8Array; total: number; passes: number; length: number; edge: number; strips: Pick<Strip, "at" | "h" | "lap" | "rank">[] }
 /** Working out a field's shape takes a moment and never changes, so it's kept. */
@@ -59,6 +63,8 @@ export function onLap(lap: Lap, s: number): Pose {
 export class SoilGrid {
   readonly field: Field;
   readonly strips: Strip[];
+  /** The same ground in passes for the big plow, each made of strips side by side. */
+  readonly wide: Strip[];
   private readonly x0: number;
   private readonly z0: number;
   private readonly cols: number;
@@ -91,6 +97,7 @@ export class SoilGrid {
     this.count = [this.total, 0, 0];
     this.strips = p.strips.map((s) => ({ ...s, done: false, by: null }));
     if (!p.passes) for (const s of this.strips) { const r = this.remaining(s); if (r) { p.passes++; p.length += r.hi - r.lo; } }
+    this.wide = this.sideBySide();
     this.passes = p.passes; this.length = p.length; this.edge = p.edge;
   }
 
@@ -120,6 +127,20 @@ export class SoilGrid {
       strips.push({ at: lap.line[0]!, h: lap.line[0]!.h, lap, rank: HEADLAND_STRIPS - n });
     }
     return { x0, z0, cols, rows, zone, total, passes: 0, length: 0, edge: zone.reduce((n, v) => n + Number(v === 1), 0) / total, strips };
+  }
+
+  private sideBySide(): Strip[] {
+    const out: Strip[] = [], join = (parts: Strip[], where: Pick<Strip, "at" | "h" | "lap" | "rank">): void => {
+      out.push({ ...where, parts,
+        get done() { return parts.every((s) => s.done); }, set done(v) { for (const s of parts) s.done = v; },
+        get by() { return parts.find((s) => s.by !== null)?.by ?? null; }, set by(v) { for (const s of parts) s.by = v; } });
+    };
+    const rows = this.strips.filter((s) => !s.lap), laps = this.strips.filter((s) => s.lap), { x, z } = { x: -Math.sin(this.field.rows), z: Math.cos(this.field.rows) }, off = ((AT_ONCE - 1) / 2) * PLOW_WIDTH;
+    for (let i = 0; i < rows.length; i += AT_ONCE) { const s = rows[i]!; join(rows.slice(i, i + AT_ONCE), { at: { x: s.at.x + x * off, z: s.at.z + z * off }, h: s.h, lap: null, rank: s.rank }); }
+    this.field.edges.forEach((e, i) => {
+      for (let n = 0; n < HEADLAND_STRIPS; n += AT_ONCE) { const lap = lapInside(e, (n + AT_ONCE / 2) * PLOW_WIDTH), k = i * HEADLAND_STRIPS + n; join(laps.slice(k, k + AT_ONCE), { at: lap.line[0]!, h: lap.line[0]!.h, lap, rank: laps[k]!.rank }); }
+    });
+    return out;
   }
 
   private cell(i: number, j: number): Pt { return { x: this.x0 + (i + 0.5) * CELL, z: this.z0 + (j + 0.5) * CELL }; }
@@ -241,14 +262,14 @@ export class SoilGrid {
   /** The stretch of a strip still to be done, or null. It's measured from the middle of a row, or from the start of a lap, where it may run on past the end and round again. */
   remaining(s: Strip): { lo: number; hi: number } | null {
     if (s.done) return null;
-    const lap = s.lap, reach = Math.hypot(this.cols, this.rows) * CELL, zone = lap ? 1 : 2, from = lap ? (lap.closed ? 0 : -PAST) : -reach, to = lap ? (lap.closed ? lap.long - CELL / 2 : lap.long + PAST) : reach;
+    const half = ((s.parts ? AT_ONCE : 1) * PLOW_WIDTH) / 2, lap = s.lap, reach = Math.hypot(this.cols, this.rows) * CELL, zone = lap ? 1 : 2, from = lap ? (lap.closed ? 0 : -PAST) : -reach, to = lap ? (lap.closed ? lap.long - CELL / 2 : lap.long + PAST) : reach;
     let lo = Infinity, hi = -Infinity, bare = 0, gap = 0, after = 0;
     // The same again for what's still whole, leaving out scraps missed at the corners.
     let first = Infinity, last = -Infinity, wide = 0, next = 0;
     for (let a = from; a <= to; a += CELL) {
       const p = lap ? onLap(lap, a) : { x: s.at.x + Math.cos(s.h) * a, z: s.at.z + Math.sin(s.h) * a, h: s.h }, cos = Math.cos(p.h), sin = Math.sin(p.h);
       let here = 0;
-      for (let c = -PLOW_WIDTH / 2 + 0.2; c < PLOW_WIDTH / 2; c += CELL) {
+      for (let c = -half + 0.2; c < half; c += CELL) {
         const n = this.index(p.x - sin * c, p.z + cos * c);
         if (n >= 0 && this.zone[n]! >= zone && this.state[n] === BEFORE[this.op]) here++;
       }

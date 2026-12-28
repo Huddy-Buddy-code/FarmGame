@@ -130,7 +130,7 @@ export function straight(from: Pose, length: number): PathPoint[] {
  * meters behind the axle swings wide in a bend, so the axle keeps to the inside.
  */
 export function guiding(line: Pose[], back: number): PathPoint[] {
-  const n = line.length, h = line.map((q) => q.h), fade = (i: number, j: number): number => Math.exp(-Math.hypot(line[i]!.x - line[j]!.x, line[i]!.z - line[j]!.z) / Math.abs(back));
+  const n = line.length, h = line.map((q) => q.h), fade = (i: number, j: number): number => Math.exp(-Math.hypot(line[i]!.x - line[j]!.x, line[i]!.z - line[j]!.z) / Math.max(0.01, Math.abs(back)));
   // A tool behind only settles working back from the end of the line, and one in front from its start.
   if (back > 0) for (let i = n - 2; i >= 0; i--) h[i] = line[i]!.h + wrapPi(h[i + 1]! - line[i]!.h) * fade(i, i + 1);
   else for (let i = 1; i < n; i++) h[i] = line[i]!.h + wrapPi(h[i - 1]! - line[i]!.h) * fade(i, i - 1);

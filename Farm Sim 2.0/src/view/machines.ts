@@ -105,16 +105,20 @@ export interface TractorShape {
   rearR: number; frontR: number;
   steering: THREE.Object3D;
   lenses: THREE.BufferGeometry[]; lamps: LampPlan; exhaust: V3;
-  /** How high the driver sits. */
-  seat: number;
+  /** Where the driver sits. */
+  seat: { x: number; y: number };
+  /** How far ahead of the back axle it bends to steer, if it does. The body and the front wheels are on the front half. */
+  hinge?: number;
   /** Where the name goes on the hood: x, y, out to the side, and how the hood tapers. */
-  name: { x: number; y: number; out: number; taper: number };
+  name: { x: number; y: number; out: number; taper: number; size: number };
 }
 
 export class TractorModel implements Machine {
   readonly root = new THREE.Group();
   /** Everything but the wheels: this part leans and shakes. */
   private readonly body = new THREE.Group();
+  /** The half ahead of the joint, on a tractor that bends to steer. On any other it never moves. */
+  private readonly front = new THREE.Group();
   readonly skin: MachineSkin;
   private readonly shape: TractorShape;
   private readonly arms = new THREE.Group();
@@ -134,11 +138,14 @@ export class TractorModel implements Machine {
     const mat = this.skin.material, q = this.shape = build(mat);
     this.body.add(...q.body, this.decal.mesh);
     for (const g of q.lenses) this.body.add(new THREE.Mesh(g, this.lens));
-    this.lamps = new Lamps(this.body, this.lens, q.lamps);
-    const { x, y, out, taper } = q.name;
-    this.decal.mesh.children.forEach((m, i) => { const s = i ? -1 : 1; m.position.set(x, y, s * out); m.rotation.y = (i ? Math.PI : 0) + s * taper; });
-    this.driver.position.set(0, q.seat, 0); this.body.add(this.driver);
-    this.root.add(this.body, ...q.still, ...q.wheels.flatMap((w) => [w.rear, w.pivot]));
+    this.lamps = new Lamps(this.body, this.lens, q.lamps, false, q.hinge ? this.root : this.body);
+    const { x, y, out, taper, size } = q.name;
+    this.decal.mesh.children.forEach((m, i) => { const s = i ? -1 : 1; m.position.set(x, y, s * out); m.rotation.y = (i ? Math.PI : 0) + s * taper; m.scale.setScalar(size); });
+    this.driver.position.set(q.seat.x, q.seat.y, 0); this.body.add(this.driver);
+    const joint = q.hinge ?? 0, ahead = new THREE.Group();
+    this.front.position.x = joint; ahead.position.x = -joint; this.front.add(ahead);
+    ahead.add(this.body, ...q.wheels.map((w) => w.pivot));
+    this.root.add(this.front, ...q.still, ...q.wheels.map((w) => w.rear));
 
     // Rear lift arms, which rise with whatever is on them.
     const a = new Kit();
@@ -153,7 +160,9 @@ export class TractorModel implements Machine {
     stand(this.root, t.pose, 2.2, 0.6, 0.9);
     const roll = (t.speed * dt) / SCALE;
     const q = this.shape;
-    for (const w of q.wheels) { w.rear.rotation.z -= roll / q.rearR; w.front.rotation.z -= roll / q.frontR; w.pivot.rotation.y = -t.steer; }
+    for (const w of q.wheels) { w.rear.rotation.z -= roll / q.rearR; w.front.rotation.z -= roll / q.frontR; if (!q.hinge) w.pivot.rotation.y = -t.steer; }
+    // Each half turns by the same amount, so both axles run in one track.
+    if (q.hinge) this.front.rotation.y = -2 * Math.atan((Math.tan(t.steer) * q.hinge * SCALE) / t.spec.wheelbase);
     q.steering.rotation.z = t.steer * 4;
 
     // The body leans under power and braking, rocks over ground, and idles rough.
@@ -174,12 +183,12 @@ export class TractorModel implements Machine {
     this.lamps.update(real, lit, lit && !t.field && Math.abs(t.speed) > 2); // the beacon is for the road
     this.decal.set(t.name, t.fade);
     this.skin.update(t.paint, t.fade);
-    this.exhaust.set(...q.exhaust).applyMatrix4(this.root.matrixWorld);
+    this.exhaust.set(...q.exhaust).applyMatrix4(this.body.matrixWorld);
   }
 }
 
 /** One plow bottom: the curved steel that lifts and rolls the soil. */
-function moldboard(): THREE.BufferGeometry {
+export function moldboard(): THREE.BufferGeometry {
   const N = 8, M = 6, v: number[] = [], idx: number[] = [];
   for (let i = 0; i <= N; i++) for (let j = 0; j <= M; j++) {
     const u = i / N, h = j / M;
