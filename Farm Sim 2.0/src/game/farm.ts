@@ -5,17 +5,17 @@
  */
 import { BAY, KINDS, bayAt, bayPose, depthInBox, into, outOf, overlap, spotOf } from "./buildings";
 import type { Box, Building, BuildKind, Placed, Service } from "./buildings";
-import { DAY_START_MIN, MAKES, OBSTACLES, PROPS, WARES, WEATHERING, YARD, YARD_TREES } from "./config";
+import { DAY_START_MIN, MAKES, OBSTACLES, OPS, PROPS, RIGS, WARES, WEATHERING, YARD, YARD_TREES } from "./config";
 import type { Make, Op, Pose, ToolKind, Ware } from "./config";
-import { CORN, CROPS, WHEAT, YEAR, dateText, dayOf, dryDay, fitDay, luck, luckText } from "./crop";
+import { CORN, CROPS, WHEAT, YEAR, dateText, dayAt, dayOf, dryDay, fitDay, luck, luckText } from "./crop";
 import type { Crop } from "./crop";
 import type { PathPoint } from "./dubins";
 import { FIELDS, LANDINGS, LINE_UP, REACH, depthIn, depthInRoad, fieldAt, wooded } from "./land";
 import type { Pt } from "./land";
-import { CUT, Marks, STRIDE } from "./marks";
+import { CUT, DISCED, Marks, STRIDE } from "./marks";
 import { Roads } from "./route";
 import { BEFORE, PLANTED, PLOWED, SoilGrid } from "./soil";
-import { Tool, Tractor, ahead } from "./tractor";
+import { Tool, Tractor, ahead, isFieldwork } from "./tractor";
 import type { Order, Unit } from "./tractor";
 import { Weather } from "./weather";
 import type { Kind } from "./weather";
@@ -34,7 +34,8 @@ export const REFUND = 0.5;
 /** The ground something stands on when it's parked: a tool on its own, or a machine without one. */
 export function footprint(m: Unit): Box {
   if (m instanceof Tractor) { const w = m.spec.half; return [-m.spec.tail, -w, m.spec.nose, w]; }
-  return m.kind === "wagon" ? [-2.8, -1.3, 5, 1.3] : [-m.tail, m.big ? -2.5 : -1.8, 0.3, m.big ? 2.5 : 1.8];
+  const { tail, half, tongue } = m.rig;
+  return tongue ? [m.reach - tail + 0.1, -half, tongue + 0.15, half] : [-tail, -half, 0.3, half];
 }
 
 /** Goes up when saved farms from before can no longer be opened. */
@@ -69,6 +70,8 @@ export class Farm {
   readonly tools: Tool[] = [
     new Tool(1, "plow", "Old plow", { x: -57, z: -12, h: 0 }, 0.62), new Tool(2, "plow", "Spare plow", { x: -57, z: -5, h: 0 }, 0.8),
     new Tool(3, "planter", "Planter", { x: -9, z: -21, h: Math.PI }), new Tool(4, "wagon", "Red wagon", { x: -3, z: -2, h: Math.PI }), new Tool(5, "wagon", "Grey wagon", { x: -3, z: 4.5, h: Math.PI }),
+    // Their numbers leave room for whatever was bought on farms from before they came.
+    new Tool(90, "drill", "Old drill", { x: -55.5, z: 0, h: 0 }), new Tool(91, "sprayer", "Old sprayer", { x: -55.5, z: 6, h: 0 }),
   ];
   buildings: Building[] = [
     { id: 1, kind: "shop", x: -38, z: -44, h: Math.PI / 2, fixed: true },
@@ -148,12 +151,14 @@ export class Farm {
     for (const q of [...s.tools, ...s.tractors.flatMap((t) => t.tool ?? [])]) if (q.id && !this.tools.some((x) => x.id === q.id)) this.tools.push(new Tool(q.id, (q.kind as ToolKind | undefined) ?? "plow", q.name, q.pose, q.shares, q.bottoms));
     for (const q of s.tools) this.tools.find((x) => x.id === q.id)?.unpack(q);
     for (const q of s.tractors) this.tractors.find((x) => x.id === q.id)?.unpack(q);
+    // Things that came with the farm since then may find someone on their spot.
+    for (const p of this.tools) if (!s.tools.some((q) => q.id === p.id) && !p.by) { const at = this.clearSpot(p, p.home); if (at) { p.pose = { ...at }; p.home = { ...at }; } }
     // Everyone gets their list before anyone starts, since some jobs need two machines.
     for (const q of s.tractors) {
       const t = this.tractors.find((x) => x.id === q.id), [now, ...later] = q.orders;
       if (!t || !now) continue;
       // Done, and just pulling off the field.
-      if ((now.kind === "plow" || now.kind === "plant") && !this.soil(now.field).share(BEFORE[now.kind])) { t.queue.push(...later); continue; }
+      if (isFieldwork(now) && now.kind !== "harvest" && !this.soil(now.field).left(now.kind)) { t.queue.push(...later); continue; }
       // The field was already cut, and only the last load was left to put away.
       if ((now.kind === "harvest" || now.kind === "haul") && !this.soil(now.field).share(PLANTED)) { if ((t.tool?.grain ?? 0) > 0.5) t.queue.push({ kind: "use", building: this.store(t).id }); } else t.queue.push(now);
       t.queue.push(...later);
@@ -168,7 +173,7 @@ export class Farm {
     return new Tractor(this, id, name, model, at, paint, spec.tankGal, 6, 0, { oil: 1, filter: 1, tires: 1 }, make === "harvester" ? "combine" : "tractor", make);
   }
   /** How many of something you have already. */
-  owned(w: Ware): number { const tool = WARES[w].tool; return tool ? this.tools.filter((p) => p.big && p.kind === tool[0]).length : this.tractors.filter((t) => t.make === w).length; }
+  owned(w: Ware): number { const tool = WARES[w].tool; return tool ? this.tools.filter((p) => p.rig === RIGS[tool]).length : this.tractors.filter((t) => t.make === w).length; }
   /** Why you can't buy one, or null if you can. */
   whyNotBuy(w: Ware): string | null { const { most } = WARES[w]; return this.owned(w) >= most ? `You have ${most === 1 ? "one" : most} already` : this.money < WARES[w].price ? "Not enough money" : null; }
 
@@ -177,7 +182,7 @@ export class Farm {
     const no = this.whyNotBuy(w), { price, called, tool } = WARES[w], from = { x: -30, z: 8, h: 0 };
     if (no) { this.notice(`${no}.`, "warn"); return null; }
     const taken = (n: string): boolean => this.units.some((m) => m.name === n), name = called.find((n) => !taken(n)) ?? called[0]!;
-    const unit: Unit = tool ? new Tool(Math.max(...this.tools.map((p) => p.id)) + 1, tool[0], name, from, 1, tool[1]) : this.newTractor(Math.max(...this.tractors.map((t) => t.id)) + 1, w as Make, name, from);
+    const unit: Unit = tool ? new Tool(Math.max(...this.tools.map((p) => p.id)) + 1, RIGS[tool].kind, name, from, 1, RIGS[tool].does) : this.newTractor(Math.max(...this.tractors.map((t) => t.id)) + 1, w as Make, name, from);
     const at = this.clearSpot(unit, from);
     if (!at) { this.notice("There's no clear ground in the yard to drop it off.", "warn"); return null; }
     unit.pose = { ...at }; unit.home = { ...at }; unit.fade = 0; unit.dirt.clear();
@@ -190,7 +195,7 @@ export class Farm {
   private clearSpot(m: Unit, from: Pose): Pose | null {
     // Whoever hitches up needs room to back in, so leave some in front.
     const roomy = (q: Unit): Box => { const [f0, s0, f1, s1] = footprint(q); return [f0 - 1, s0 - 1, f1 + (q instanceof Tool ? 14 : 3), s1 + 1]; };
-    const box = roomy(m), here = this.units.filter((q) => !(q instanceof Tool && q.by));
+    const box = roomy(m), here = this.units.filter((q) => q !== m && !(q instanceof Tool && q.by));
     for (let r = 0; r <= 60; r += 3) for (let i = 0; i < (r ? 16 : 1); i++) for (const turn of [0, 1, 2, 3]) {
       const at = { x: from.x + Math.cos((i / 8) * Math.PI) * r, z: from.z + Math.sin((i / 8) * Math.PI) * r, h: from.h + (turn * Math.PI) / 2 };
       if (!this.shedAt(at) && !this.whyNotHome(m, at) && !here.some((q) => overlap(at, box, q.pose, roomy(q)) || overlap(at, box, q.home, roomy(q)))) return at;
@@ -207,16 +212,16 @@ export class Farm {
     const soon = this.tractors.flatMap((o) => {
       const end = o.path?.[o.path.length - 1];
       if (o !== t && end && t.combine && o.order?.kind === "haul" && !o.bound && t.server !== o) return [ahead(end, 1), ahead(end, -6)];
-      if (o === t || !o.bound) return []; const s = spotOf(o.bound, o.auger); return o.tool?.kind === "wagon" ? [s, ahead(s, -6)] : [s]; });
-    return [...soon, ...parked.flatMap((o) => o.combine ? [ahead(o.pose, 5.5), ahead(o.pose, 1), ahead(o.pose, -3.5), ...(o.large ? [ahead(o.pose, -6)] : []), ...(o.reach ? [-1, 1].map((s) => ahead({ ...ahead(o.pose, 4.7), h: o.pose.h + (s * Math.PI) / 2 }, 2)) : [])] : [ahead(o.pose, 1)]), ...parked.flatMap((o) => o.tool?.kind === "wagon" ? [o.tool.pose] : []), ...this.tools.filter((p) => !p.by && p !== t.fetching).map((p) => p.kind === "wagon" ? p.pose : ahead(p.pose, -3)), ...this.tools.filter((p) => !p.by && p.big && p !== t.fetching).map((p) => ahead(p.pose, 3 - p.tail))];
+      if (o === t || !o.bound) return []; const s = spotOf(o.bound, o.spout); return o.tool?.kind === "wagon" ? [s, ahead(s, -6)] : [s]; });
+    return [...soon, ...parked.flatMap((o) => o.combine ? [ahead(o.pose, 5.5), ahead(o.pose, 1), ahead(o.pose, -3.5), ...(o.large ? [ahead(o.pose, -6)] : []), ...(o.reach ? [-1, 1].map((s) => ahead({ ...ahead(o.pose, 4.7), h: o.pose.h + (s * Math.PI) / 2 }, 2)) : [])] : [ahead(o.pose, 1)]), ...parked.flatMap((o) => o.tool?.kind === "wagon" ? [o.tool.pose] : []), ...this.tools.filter((p) => !p.by && p !== t.fetching).map((p) => p.kind === "wagon" ? p.pose : ahead(p.pose, -3)), ...this.tools.filter((p) => !p.by && p.long && p !== t.fetching).map((p) => ahead(p.pose, 3 - p.tail))];
   }
 
   route(t: Tractor, to: Pt & { h?: number }): PathPoint[] {
-    // Go round a crop, and round fresh plowing too, unless there's more work to do on it.
-    const kept = this.soils.flatMap((s) => { const mine = t.order !== null && "field" in t.order && t.order.field === s.field.id; return s.share(PLANTED) > 0 ? [{ s, state: PLANTED }] : s.share(PLOWED) > 0.98 && !(mine && t.field === s) && !(mine && t.order!.kind === "plant") ? [{ s, state: PLOWED }] : []; });
+    // Go round a crop, unless it's being sprayed, and round fresh plowing too, unless there's more work to do on it.
+    const kept = this.soils.flatMap((s) => { const mine = t.order !== null && "field" in t.order && t.order.field === s.field.id; return s.share(PLANTED) > 0 && !(mine && t.order!.kind === "spray" && t.field === s) ? [{ s, state: PLANTED }] : s.share(PLOWED) > 0.98 && !(mine && t.field === s) && !(mine && t.order!.kind === "plant") ? [{ s, state: PLOWED }] : []; });
     this.roads.planted = kept.length ? (x, z) => kept.some(({ s, state }) => s.at(x, z) === state) : null;
     this.roads.working = ({ id }) => this.combineOn(id, true) !== null || (t.order?.kind === "haul" && t.order.field === id);
-    return this.roads.plan(t.pose, to, this.others(t), t.radius, t.combine || t.large, t.reach);
+    return this.roads.plan(t.pose, to, this.others(t), t.radius, t.combine || t.large || t.truck, t.reach);
   }
 
   /** The machine right in front of this one, or right behind if it's backing up. */
@@ -239,7 +244,7 @@ export class Farm {
     return this.tractors.find((o) => {
       if (o === t || (!o.busy && this.shedAt(o.pose))) return false;
       const nose = near(ahead(o.pose, 1.2));
-      if (!nose && !((o.combine || o.towing) && near(ahead(o.pose, o.combine && o.large ? -4.6 : -3.5), o.combine && o.large ? 0.9 : 0)) && !(o.tool?.big && near(ahead(o.pose, o.combine ? 4.6 : 3 - o.tool.tail), o.reach)) && !(o.tool?.kind === "wagon" && near(o.tool.pose))) return false;
+      if (!nose && !((o.combine || o.towing) && near(ahead(o.pose, o.combine && o.large ? -4.6 : -3.5), o.combine && o.large ? 0.9 : 0)) && !(o.tool && (o.combine ? o.large : o.tool.long) && near(ahead(o.pose, o.combine ? 4.6 : 3 - o.tool.tail), o.reach)) && !(o.tool?.kind === "wagon" && near(o.tool.pose))) return false;
       // Nose to nose, or each waiting on the other: the first tractor goes.
       const facing = nose && Math.cos(o.pose.h - t.pose.h) < -0.3 && o.busy;
       return !(facing || o.yielding) || o.id < t.id;
@@ -262,6 +267,9 @@ export class Farm {
   freeTool(t: Tractor, kind: ToolKind): Tool | null {
     return this.tools.filter((p) => p.kind === kind && !p.by && t.pulls(p) && !this.tractors.some((o) => o !== t && o.fetching === p)).sort((a, b) => b.bottoms - a.bottoms || far(a.pose, t.pose) - far(b.pose, t.pose))[0] ?? null;
   }
+
+  /** A pickup with nothing to do that could take a machine some fuel. */
+  fuelTruck(t: Tractor): Tractor | null { return this.tractors.find((q) => q.truck && q !== t && !q.busy && !q.driving && !q.stalled && (q.bed > 20 || (this.money > 50 && this.nearest(q, "fuel") !== null))) ?? null; }
 
   /** Tractors carting grain off a field right now. */
   haulers(field: string): Tractor[] { return this.tractors.filter((t) => t.order?.kind === "haul" && t.order.field === field && !t.stalled); }
@@ -360,7 +368,7 @@ export class Farm {
   }
 
   /** The bay a pointer is over, as a home, or null outdoors. */
-  bayFor(m: Unit, p: Pt): Pose | null { const b = this.shedAt(p); return b && bayPose(b, bayAt(b, p), m instanceof Tool && m.kind === "wagon"); }
+  bayFor(m: Unit, p: Pt): Pose | null { const b = this.shedAt(p); return b && bayPose(b, bayAt(b, p), m.deep); }
 
   /** Give a machine a spot of its own. It goes there when it's sent home or put away. */
   setHome(m: Unit, at: Pose): boolean {
@@ -382,7 +390,7 @@ export class Farm {
   }
   freeBay(b: Building, t: Tractor): number | null {
     const free = Array.from({ length: KINDS[b.kind].bays }, (_, i) => i).filter((i) => this.bayFree(b, i, t));
-    return free.sort((i, j) => far(bayPose(b, i), t.pose) - far(bayPose(b, j), t.pose))[0] ?? null;
+    return free.sort((i, j) => far(bayPose(b, i, t.deep), t.pose) - far(bayPose(b, j, t.deep), t.pose))[0] ?? null;
   }
 
   /** The shed over a spot, if there is one. */
@@ -395,6 +403,7 @@ export class Farm {
     if (o.kind === "hitch") return this.tools.find((p) => p.id === o.tool)?.hitch ?? null;
     if (o.kind === "fix" || o.kind === "paint" || o.kind === "swap") { const s = this.buildings.find((b) => b.kind === "shop"); return s ? outOf(s, 10.6, 1.5) : null; }
     if (o.kind === "home") return t.home;
+    if (o.kind === "refill") return this.tractors.find((q) => q.id === o.who)?.pose ?? null;
     if (o.kind === "stow") return t.towing?.home ?? null;
     if (o.kind === "drop") return null;
     const b = this.buildings.find((q) => q.id === (o.kind === "sell" ? o.from : o.building)), k = b && KINDS[b.kind];
@@ -420,8 +429,8 @@ export class Farm {
       const q = KINDS[b.kind];
       if (k.solid.some((s) => overlap(p, s, b, q.area)) || q.solid.some((s) => overlap(p, k.area, b, s))) return `Too close to the ${q.name.toLowerCase()}`;
     }
-    const near = (m: Pose, nose: number, tail: number): boolean => k.solid.some((s) => overlap(p, s, m, [-tail, -1.8, nose, 1.8]));
-    if (this.tractors.some((t) => near(t.pose, t.spec.nose, t.towing && t.towing.kind !== "wagon" ? t.towing.tail : t.spec.tail) || (t.tool?.kind === "wagon" && near(t.tool.pose, 5, 2.8))) || this.tools.some((q) => !q.by && (q.kind === "wagon" ? near(q.pose, 5, 2.8) : near(q.pose, 0, q.tail)))) return "A machine is parked there";
+    const near = (m: Pose, nose: number, tail: number): boolean => k.solid.some((s) => overlap(p, s, m, [-tail, -1.8, nose, 1.8])), on = (q: Tool): boolean => k.solid.some((s) => overlap(p, s, q.pose, footprint(q)));
+    if (this.tractors.some((t) => near(t.pose, t.spec.nose, t.towing && t.towing.kind !== "wagon" ? t.towing.tail : t.spec.tail) || (t.tool?.kind === "wagon" && on(t.tool))) || this.tools.some((q) => !q.by && on(q))) return "A machine is parked there";
     const home = this.units.find((m) => !(moving && this.shedAt(m.home) === moving) && k.solid.some((s) => overlap(p, s, m.home, footprint(m))));
     if (home) return `That's ${home.name}'s spot`;
     return null;
@@ -483,16 +492,23 @@ export class Farm {
       if (!s.isRipe(this.day)) return s.ripe ? `Not ripe until ${dateText(s.ripe + 1)}` : "It won't ripen before winter";
       return up.moisture > tooWet ? `Too wet to cut until ${dateText(fitDay(s.ripe!, s.crop))}` : null;
     }
-    if (op === "plow") return up ? `There's ${s.crop} growing` : this.outOfSeason(op) ?? (s.share(BEFORE.plow) <= 0 ? "Already plowed" : null);
+    if (op === "plow" || op === "disc") return up ? `There's ${s.crop} growing` : this.outOfSeason(op) ?? (s.share(BEFORE.plow) <= 0 ? "Already worked up" : null);
+    if (op === "spray") return !up ? "Nothing's growing" : s.next !== "harvest" ? "Finish planting it first" : s.done("spray") ? "Already sprayed" : this.outOfSeason(op, s.crop, s);
     if (s.next !== "plant") return up ? "Already planted" : "Plow it first";
     return this.outOfSeason(op, crop);
   }
   /** Why it's the wrong time of year for a job, or null. */
-  outOfSeason(op: Op, crop: Crop = "corn"): string | null {
-    if (op === "plow") return this.day < dayOf(3, 10) || this.day > dayOf(12, 8) ? "The ground is frozen" : null;
+  outOfSeason(op: Op, crop: Crop = "corn", s?: SoilGrid): string | null {
+    if (op === "spray" && s) { const { from, to } = this.sprayDays(s); return this.day < from ? `No weeds up until ${dateText(from)}` : this.day > to ? `The ${s.crop} is too tall to spray` : null; }
+    if (op === "plow" || op === "disc") return this.day < dayOf(3, 10) || this.day > dayOf(12, 8) ? "The ground is frozen" : null;
     const { plantFrom, plantTo } = CROPS[crop];
     if (op === "plant") return this.day < plantFrom ? `Too cold for ${crop} until ${dateText(plantFrom)}` : this.day > plantTo ? `Too late for ${crop} this year` : null;
     return null;
+  }
+  /** The first and last day a crop can be sprayed: once weeds are up, and before it's too tall to drive over. */
+  sprayDays(s: SoilGrid): { from: number; to: number } {
+    const { from, to } = CROPS[s.crop].spray, day = (p: number): number => dayAt(s.planted, s.crop, p) ?? 0;
+    return { from: Math.ceil(day(from)), to: Math.floor(day(to)) };
   }
   /** What to plant on a field unless told otherwise: more of the same if it's been started, or else corn, or wheat before it's warm enough for that. */
   cropFor(s: SoilGrid): Crop { return s.share(PLANTED) > 0 ? s.crop : this.day < CORN.plantFrom ? "wheat" : "corn"; }
@@ -505,7 +521,7 @@ export class Farm {
   /** Why the weather won't let a job go on, or null. Once `stopped`, it has to dry out a bit more to start again. */
   tooWet(op: Op, stopped = false): string | null {
     const why = this.weather.tooWet(op, this.year, this.hour, stopped);
-    return why && { raining: "It's raining too hard", snow: "It's under snow", wet: `Too wet to ${op === "harvest" ? "get a combine on" : op}` }[why];
+    return why && { raining: "It's raining too hard", snow: "It's under snow", windy: "Too windy to spray", wet: `Too wet to ${op === "harvest" ? "get a combine on" : OPS[op].name.toLowerCase()}` }[why];
   }
   /** When a job can start again, in words. */
   dryBy(op: Op, stopped = false): string {
@@ -514,7 +530,7 @@ export class Farm {
   }
 
   /** The job a field is ready for, or will be next. */
-  jobFor(s: SoilGrid): Op { return s.isRipe(this.day) ? "harvest" : s.next; }
+  jobFor(s: SoilGrid): Op { return s.isRipe(this.day) ? "harvest" : this.whyNot("spray", s) ? s.next : "spray"; }
 
   // ---- The year -------------------------------------------------------------------
 
@@ -525,7 +541,8 @@ export class Farm {
     add("Tomorrow", 1); add("Next week", 7);
     // The first morning the ground will carry a machine.
     if (this.tooWet("plant", true)) add("When the ground is dry", Math.ceil((this.hour + this.weather.waitFor("plant", this.year, this.hour, true) - DAY_START_MIN / 60) / 24) + 1 - this.day);
-    const up = this.soils.filter((s) => s.stand(this.day));
+    const up = this.soils.filter((s) => s.stand(this.day)), weedy = up.filter((s) => s.next === "harvest" && !s.done("spray")).map((s) => this.sprayDays(s).from);
+    if (weedy.length) add("When weeds are up", until(Math.max(...weedy)), `${dateText(Math.max(...weedy))}, time to spray`);
     for (const { name, plantFrom, fallsFrom, peakDay } of [WHEAT, CORN]) {
       const mine = up.filter((s) => s.crop === name), ripe = mine.flatMap((s) => s.ripe ?? []), dry = Math.min(Math.max(...mine.flatMap((s) => dryDay(s.planted, name) ?? [])), fallsFrom), fit = fitDay(Math.max(...ripe), name);
       if (up.length < this.soils.length && this.day < plantFrom) add(`Time to plant ${name}`, until(plantFrom));
@@ -588,9 +605,9 @@ export class Farm {
     this.day = 1;
     this.year++;
     for (const s of this.soils) if (s.lose()) this.notice(`Winter took the ${s.crop} on the ${s.field.name.toLowerCase()}.`, "warn");
-    // Snow and frost wipe the ground clean, except where it's been plowed.
+    // Snow and frost wipe the ground clean, except where it's been worked up.
     for (const t of this.tractors) t.liftTracks();
-    this.marks.keep((kind, x, z) => kind === CUT && fieldAt(x, z) !== null && this.soils.some((s) => s.field === fieldAt(x, z) && !s.share(BEFORE.plow)));
+    this.marks.keep((kind, x, z) => (kind === CUT || kind === DISCED) && fieldAt(x, z) !== null && this.soils.some((s) => s.field === fieldAt(x, z) && !s.share(BEFORE.plow)));
     this.emit({ type: "newYear" });
   }
 

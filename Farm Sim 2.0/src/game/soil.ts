@@ -1,12 +1,12 @@
 /** What state the ground is in, stubble, plowed or planted: a 0.4 m grid over each field. */
 import { BIG_ROWS, BOTTOMS, HEADLAND_STRIPS, PLOW_WIDTH, ROW } from "./config";
 import type { Op, Pose } from "./config";
-import { ROTATION, bushels, growth, ripeDay, stand } from "./crop";
+import { ROTATION, bushels, growth, ripeDay, stand, weedLoss, weedy } from "./crop";
 import type { Crop, Stand } from "./crop";
 import { wrapPi } from "./dubins";
 import { depthIn, earlierOutline } from "./land";
 import type { Edge, Field, Pt } from "./land";
-import { CUT, SOWN, STRIDE } from "./marks";
+import { CUT, DISCED, SOWN, STRIDE } from "./marks";
 import type { Marks } from "./marks";
 
 const CELL = 0.4;
@@ -15,8 +15,8 @@ const SHAPE = 4;
 /** An open lap is followed this far past its ends, to reach into the corner. */
 const PAST = 12;
 export const STUBBLE = 0, PLOWED = 1, PLANTED = 2;
-/** The ground each job works on, and what it leaves. */
-export const BEFORE: Record<Op, number> = { plow: STUBBLE, plant: PLOWED, harvest: PLANTED }, AFTER: Record<Op, number> = { plow: PLOWED, plant: PLANTED, harvest: STUBBLE };
+/** The ground each job works on, and what it leaves. Spraying leaves the crop as it is, less the weeds. */
+export const BEFORE: Record<Op, number> = { plow: STUBBLE, disc: STUBBLE, plant: PLOWED, spray: PLANTED, harvest: PLANTED }, AFTER: Record<Op, number> = { plow: PLOWED, disc: PLOWED, plant: PLANTED, spray: PLANTED, harvest: STUBBLE };
 
 /** A way round just inside the edge of a field: a line of poses, a meter or so apart. */
 export interface Lap { line: (Pose & { s: number })[]; long: number; closed: boolean }
@@ -73,6 +73,12 @@ export class SoilGrid {
   private readonly zone: Uint8Array;
   private readonly state: Uint8Array;
   private readonly total: number;
+  /** Where the crop has been sprayed, how many squares that is, and how far along it was, on average. */
+  private readonly sprayed: Uint8Array;
+  private clean = 0;
+  private sprayedAt = 0;
+  /** Share of the turned ground that was disced rather than plowed. */
+  rough = 0;
   /** Squares in each state. */
   private count: [number, number, number];
   /** The job the strips are being ticked off for. */
@@ -100,6 +106,7 @@ export class SoilGrid {
     if (!p) plans.set(field.id, p = SoilGrid.survey(field));
     ({ x0: this.x0, z0: this.z0, cols: this.cols, rows: this.rows, zone: this.zone, total: this.total } = p);
     this.state = new Uint8Array(this.cols * this.rows);
+    this.sprayed = new Uint8Array(this.cols * this.rows);
     this.count = [this.total, 0, 0];
     this.strips = p.strips.map((s) => ({ ...s, done: false, by: null, wide: 1 }));
     if (!p.passes) for (const s of this.strips) { const r = this.remaining(s); if (r) { p.passes++; p.length += r.hi - r.lo; } }
@@ -164,12 +171,17 @@ export class SoilGrid {
   get next(): Op { const [bare, plowed, corn] = this.count; return corn ? (plowed && !bare ? "plant" : "harvest") : plowed && !bare ? "plant" : "plow"; }
   /** How much of a job is done, 0 to 1. */
   progress(op: Op): number {
+    if (op === "spray") return this.count[PLANTED] ? this.clean / this.count[PLANTED] : 1;
     if (op === "harvest") return this.count[PLANTED] ? 1 - this.count[PLANTED] / Math.max(this.sown, this.count[PLANTED]) : 1;
     const left = this.count[BEFORE[op]]!, did = this.count[AFTER[op]]!;
     return left ? did / (left + did) : 1;
   }
+  /** Share of the field that still wants a job done. */
+  left(op: Op): number { return op === "spray" ? (this.count[PLANTED] - this.clean) / this.total : this.share(BEFORE[op]); }
   /** Is there nothing left of a job but scraps the machines can't reach? */
-  done(op: Op): boolean { return this.share(BEFORE[op]) <= 0.015; }
+  done(op: Op): boolean { return this.left(op) <= 0.015; }
+  /** Does a square want it? */
+  private needs(op: Op, n: number): boolean { return this.state[n] === BEFORE[op] && !(op === "spray" && this.sprayed[n]); }
 
   /** Turn to a new job: every strip is there to be done again. */
   begin(op: Op): void {
@@ -182,7 +194,7 @@ export class SoilGrid {
   /** Call the scraps done, too. */
   finish(op: Op): void {
     this.follow(op);
-    for (let n = 0; n < this.state.length; n++) if (this.zone[n] && this.state[n] === BEFORE[op]) this.set(n, AFTER[op]);
+    for (let n = 0; n < this.state.length; n++) if (this.zone[n] && this.needs(op, n)) this.did(op, n);
     for (const s of this.strips) s.done = false;
     if (op === "harvest") this.sown = 0;
   }
@@ -193,10 +205,19 @@ export class SoilGrid {
   }
   /** Would a crop follow a different one here? */
   rotates(crop: Crop): boolean { return (this.count[PLANTED] ? this.after : this.grew) !== crop; }
-  private set(n: number, state: number): void { this.count[this.state[n]!]!--; this.state[n] = state; this.count[state]!++; }
+  private set(n: number, state: number): void {
+    if (this.sprayed[n]) { this.sprayed[n] = 0; this.clean--; this.treated++; }
+    this.count[this.state[n]!]!--; this.state[n] = state; this.count[state]!++;
+  }
+  /** Do a job to a square. */
+  private did(op: Op, n: number): void {
+    if (op === "spray") { this.sprayed[n] = 1; this.clean++; this.treated++; return; }
+    this.set(n, AFTER[op]);
+    if (AFTER[op] === PLOWED) this.rough += (Number(op === "disc") - this.rough) / this.count[PLOWED];
+  }
 
   /** Everything worth saving about it. */
-  pack() { const { op, crop, grew, after, planted, sown, picked } = this; return { op, crop, grew, after, planted, sown, picked, state: this.state.slice(), shape: SHAPE }; }
+  pack() { const { op, crop, grew, after, planted, sown, picked, sprayedAt, rough } = this; return { op, crop, grew, after, planted, sown, picked, sprayedAt, rough, state: this.state.slice(), sprayed: this.sprayed.slice(), shape: SHAPE }; }
   unpack(s: ReturnType<SoilGrid["pack"]>): void {
     const { op, planted, sown, picked } = s, state = s.shape === SHAPE ? s.state : this.reshaped(s.state, earlierOutline(this.field, s.shape));
     if (state.length !== this.state.length) return;
@@ -207,6 +228,10 @@ export class SoilGrid {
     // Older saves don't say what grew before. Every farm began with corn.
     this.after = (s.after as Crop | undefined) ?? "corn";
     this.grew = (s.grew as Crop | undefined) ?? (this.count[PLANTED] ? "corn" : this.crop);
+    // Nor do they know of weeds. Whatever was growing then is clean.
+    const kept = s.sprayed as Uint8Array | undefined;
+    this.sprayed.set(kept?.length === state.length ? kept : state.map((v) => Number(v === PLANTED)));
+    this.clean = this.sprayed.reduce((n, v) => n + v, 0); this.sprayedAt = (s.sprayedAt as number | undefined) ?? 0; this.rough = (s.rough as number | undefined) ?? 0;
     for (const t of this.strips) { t.done = false; t.by = null; }
   }
 
@@ -230,7 +255,7 @@ export class SoilGrid {
     for (let i = 0; i < marks.count; i++) {
       const o = i * STRIDE, kind = D[o + 12]!;
       if (kind < CUT) continue;
-      const q = [0, 2, 6, 4].map((k) => ({ x: D[o + k]!, z: D[o + k + 1]! })), xs = q.map((p) => p.x), zs = q.map((p) => p.z), to = kind === CUT ? PLOWED : Math.floor(kind) === SOWN ? PLANTED : STUBBLE;
+      const q = [0, 2, 6, 4].map((k) => ({ x: D[o + k]!, z: D[o + k + 1]! })), xs = q.map((p) => p.x), zs = q.map((p) => p.z), to = kind === CUT || kind === DISCED ? PLOWED : Math.floor(kind) === SOWN ? PLANTED : STUBBLE;
       for (let j = Math.max(0, Math.floor((Math.min(...zs) - this.z0) / CELL)); j <= Math.min(this.rows - 1, (Math.max(...zs) - this.z0) / CELL); j++) for (let c = Math.max(0, Math.floor((Math.min(...xs) - this.x0) / CELL)); c <= Math.min(this.cols - 1, (Math.max(...xs) - this.x0) / CELL); c++) {
         const p = this.cell(c, j), sides = q.map((a, k) => { const b = q[(k + 1) % 4]!; return ((b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x)) / Math.max(0.01, Math.hypot(b.x - a.x, b.z - a.z)); });
         if (sides.every((v) => v > -0.1) || sides.every((v) => v < 0.1)) now[j * this.cols + c] = to;
@@ -241,6 +266,8 @@ export class SoilGrid {
     if (this.share(STUBBLE) > 0.95) { this.finish("harvest"); for (let n = 0; n < this.state.length; n++) if (this.state[n]) this.set(n, STUBBLE); return; }
     for (const op of ["plow", "plant"] as const) if (this.share(BEFORE[op]) < 0.03 && this.share(AFTER[op]) > 0.9) this.finish(op);
     this.planted = day;
+    // No telling whether it was sprayed.
+    if (this.count[PLANTED]) this.finish("spray");
   }
 
   /** The crop standing on it, if there is one. */
@@ -248,11 +275,30 @@ export class SoilGrid {
   get ripe(): number | null { return ripeDay(this.planted, this.crop); }
   isRipe(day: number): boolean { return this.count[PLANTED] > 0 && growth(this.planted, day, this.crop) >= 1; }
   /** Bushels an acre, picked today. */
-  yield(day: number, fortune: number): number { return bushels(this.planted, day, fortune, this.crop) * (this.rotates(this.crop) ? ROTATION : 1); }
+  yield(day: number, fortune: number): number { return bushels(this.planted, day, fortune, this.crop) * (this.rotates(this.crop) ? ROTATION : 1) * (1 - this.weeds(day)); }
+  /** Share of the crop that weeds have taken so far. */
+  weeds(day: number): number {
+    const now = growth(this.planted, day, this.crop), clean = this.progress("spray"), lost = (at: number): number => weedLoss(at, this.crop, this.rough);
+    return this.count[PLANTED] ? clean * lost(Math.min(now, this.sprayedAt)) + (1 - clean) * lost(now) : 0;
+  }
+  /** How far up the weeds are for all to see, from 0 to 1: where nobody has sprayed, and what's left of them where somebody has. */
+  growths(day: number): { green: number; dying: number } {
+    if (!this.count[PLANTED]) return { green: 0, dying: 0 };
+    const now = growth(this.planted, day, this.crop), up = (at: number): number => Math.min(1, weedy(at, this.crop) * (1 + 0.25 * this.rough));
+    return { green: up(now), dying: this.clean ? up(this.sprayedAt) * Math.max(0, 1 - Math.max(0, now - this.sprayedAt) / 0.12) : 0 };
+  }
+  /** Goes up whenever a spot is sprayed, or the crop that was sprayed is gone. */
+  treated = 0;
+  /** Draw where it's been sprayed: `n` by `n` dots, the first at (x, z), so far apart each way. */
+  picture(out: Uint8Array, n: number, x: number, z: number, dx: number, dz: number): void {
+    for (let j = 0; j < n; j++) { const row = Math.floor((z + (j + 0.5) * dz - this.z0) / CELL); for (let i = 0; i < n; i++) { const c = Math.floor((x + (i + 0.5) * dx - this.x0) / CELL); out[j * n + i] = row >= 0 && row < this.rows && c >= 0 && c < this.cols && this.sprayed[row * this.cols + c] ? 255 : 0; } }
+  }
   /** Winter took whatever was still standing. */
   lose(): boolean { if (!this.count[PLANTED]) return false; this.finish("harvest"); return true; }
 
   has(x: number, z: number): boolean { const n = this.index(x, z); return n >= 0 && this.zone[n]! > 0; }
+  /** Does a spot want a job done? */
+  wants(op: Op, x: number, z: number): boolean { const n = this.index(x, z); return n >= 0 && this.zone[n]! > 0 && this.needs(op, n); }
   /** The state of a spot, or -1 off the field. */
   at(x: number, z: number): number { const n = this.index(x, z); return n >= 0 && this.zone[n]! > 0 ? this.state[n]! : -1; }
 
@@ -269,16 +315,19 @@ export class SoilGrid {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const n = j * this.cols + i, was = this.state[n]!, slack = 0.02 + 0.3 * len; // in a bend the far side moves faster
       // A plow will turn standing corn under, too, if you steer it there.
-      if (!this.zone[n] || !(was === BEFORE[op] || (op === "plow" && was === PLANTED))) continue;
+      if (!this.zone[n] || !(this.needs(op, n) || (op === "plow" && was === PLANTED))) continue;
       const p = this.cell(i, j), dx = p.x - from.x, dz = p.z - from.z, a = dx * cos + dz * sin, c = (dz * cos - dx * sin) * side;
       if (a < -slack || a > len + slack || c < -0.02 || c > wide + 0.02) continue;
       if (!did) this.follow(op);
-      this.set(n, AFTER[op]); did++;
+      this.did(op, n); did++;
     }
     return (did / this.total) * this.field.acres;
   }
   /** Note the day some seed went in. */
   sow(acres: number, day: number): void { const all = this.share(PLANTED) * this.field.acres; if (all > 0) this.planted += (day - this.planted) * Math.min(1, acres / all); }
+
+  /** Note how far along the crop was where some spray went on. */
+  spray(acres: number, day: number): void { const all = (this.clean / this.total) * this.field.acres; if (all > 0) this.sprayedAt += (growth(this.planted, day, this.crop) - this.sprayedAt) * Math.min(1, acres / all); }
 
   /** The stretch of a strip still to be done, or null. It's measured from the middle of a row, or from the start of a lap, where it may run on past the end and round again. */
   remaining(s: Strip): { lo: number; hi: number } | null {
@@ -292,7 +341,7 @@ export class SoilGrid {
       let here = 0;
       for (let c = -half + 0.2; c < half; c += CELL) {
         const n = this.index(p.x - sin * c, p.z + cos * c);
-        if (n >= 0 && this.zone[n]! >= zone && this.state[n] === BEFORE[this.op]) here++;
+        if (n >= 0 && this.zone[n]! >= zone && this.needs(this.op, n)) here++;
       }
       if (here < (lap ? 2 : 1)) continue;
       bare += here;

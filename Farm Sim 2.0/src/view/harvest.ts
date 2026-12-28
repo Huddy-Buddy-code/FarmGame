@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { stand } from "./relief";
 import { DUSK, Lamps } from "./lights";
 import type { LampPlan } from "./lights";
-import { AUGER, WAGON } from "../game/config";
+import { AUGER, RIGS } from "../game/config";
 import type { Auger } from "../game/config";
 import type { Crop } from "../game/crop";
 import { smallGrain } from "./grainhead";
@@ -17,7 +17,7 @@ import { wrapPi } from "../game/dubins";
 const lerp = THREE.MathUtils.lerp, ease = (t: number): number => t * t * (3 - 2 * t);
 
 /** Loose grain: shelled corn is gold, wheat a paler brown. Grainy up close. */
-const LOOSE = { corn: new THREE.MeshStandardMaterial({ color: "#c98f2e", roughness: 0.8 }), wheat: new THREE.MeshStandardMaterial({ color: "#bd9460", roughness: 0.85 }) };
+export const LOOSE = { corn: new THREE.MeshStandardMaterial({ color: "#c98f2e", roughness: 0.8 }), wheat: new THREE.MeshStandardMaterial({ color: "#bd9460", roughness: 0.85 }) };
 // Marked as part of a machine up front, as only one of them is on it when it's built.
 for (const m of [LOOSE.corn, LOOSE.wheat]) m.defines = { ...m.defines, STIFF: 1 };
 for (const m of [LOOSE.corn, LOOSE.wheat]) m.onBeforeCompile = (s) => {
@@ -25,7 +25,7 @@ for (const m of [LOOSE.corn, LOOSE.wheat]) m.onBeforeCompile = (s) => {
   s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vP; ${NOISE}`).replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 0.62 + 0.5 * vnoise(vP.xz * 34.0) + 0.25 * vnoise(vP.xz * 6.0);");
 };
 /** A heap filling a box `w` by `d`, highest at (px, pz). */
-function heap(w: number, d: number, px: number, pz: number): THREE.Mesh {
+export function heap(w: number, d: number, px: number, pz: number): THREE.Mesh {
   const g = new THREE.PlaneGeometry(w, d, 14, 10).rotateX(-Math.PI / 2), p = g.attributes.position!;
   for (let i = 0; i < p.count; i++) p.setY(i, 0.42 * Math.exp(-(((p.getX(i) - px) / (w * 0.36)) ** 2 + ((p.getZ(i) - pz) / (d * 0.4)) ** 2)) + 0.015 * Math.sin(i * 7.7));
   g.computeVertexNormals();
@@ -95,7 +95,7 @@ export class PlanterModel {
 /** From the middle of a wagon to each of its axles. */
 const AXLE = 1.35;
 /** Panels between a rim and a smaller floor: the sloped lower half of a hopper. */
-function funnel(top: [number, number, number, number], y1: number, bottom: [number, number, number, number], y0: number): THREE.BufferGeometry {
+export function funnel(top: [number, number, number, number], y1: number, bottom: [number, number, number, number], y0: number): THREE.BufferGeometry {
   const ring = ([x0, z0, x1, z1]: [number, number, number, number], y: number): number[][] => [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], a = ring(top, y1), b = ring(bottom, y0), v: number[] = [];
   for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; for (const q of [a[i]!, b[j]!, b[i]!, a[i]!, a[j]!, b[j]!]) v.push(...q); }
   for (const q of [b[0]!, b[1]!, b[2]!, b[0]!, b[2]!, b[3]!]) v.push(...q);
@@ -113,7 +113,9 @@ export class WagonModel {
   readonly skin: MachineSkin;
   private last: { x: number; z: number } | null = null;
 
-  constructor(readonly unit: Tool, private readonly paint: string) {
+  private readonly paint: string;
+  constructor(readonly unit: Tool) {
+    this.paint = unit.id % 2 ? "#8f989b" : "#a8321f";
     this.skin = new MachineSkin(this.root, unit.dirt);
     const mat = this.skin.material, k = new Kit(23), L = 2.2, W = 1.2, DECK = 1.74, LIP = 2.86;
     // The box: straight sides over a floor that slopes from both ends and one side to a door low on the left.
@@ -142,7 +144,7 @@ export class WagonModel {
     k.tube(0.09, 0.09, L * 2 + 0.1, "#2c3033", { at: [0, LIP + 0.1, W], rot: [0, 0, Math.PI / 2] }, PLASTIC); for (const x of [-1.32, 0, 1.32]) k.bar([x, LIP + 0.04, -W], [x, LIP + 0.04, W], 0.018, "#b4b7b9", STEEL);
     this.root.add(k.build(mat));
     // The front axle steers after the tongue.
-    const f = new Kit(24), reach = WAGON.tongue - AXLE;
+    const f = new Kit(24), reach = RIGS.wagon.tongue! - AXLE;
     f.box(0.15, 0.15, 1.62, CAST, { at: [0, 0.5, 0] }, IRON).box(0.5, 0.1, 0.16, CAST, { at: [reach - 0.12, 0.58, 0] }, IRON).tube(0.05, 0.05, 0.05, CAST, { at: [reach, 0.6, 0] }, IRON);
     for (const s of [1, -1]) f.bar([0.05, 0.5, s * 0.5], [1.15, 0.54, 0], 0.045, CAST, IRON);
     f.box(reach - 1, 0.12, 0.12, CAST, { at: [(reach + 0.8) / 2, 0.56, 0] }, IRON);
@@ -157,7 +159,7 @@ export class WagonModel {
   update(): void {
     const t = this.unit, p = t.pose, full = t.grain / t.room;
     if (this.last) { const d = (p.x - this.last.x) * Math.cos(p.h) + (p.z - this.last.z) * Math.sin(p.h); if (Math.abs(d) < 20) for (const w of this.wheels) w.rotation.z -= d / 0.5; }
-    const t_ = t.by?.pose, tip = t_ && Math.atan2(t_.z - Math.sin(t_.h) * WAGON.pin - p.z - Math.sin(p.h) * AXLE, t_.x - Math.cos(t_.h) * WAGON.pin - p.x - Math.cos(p.h) * AXLE);
+    const t_ = t.by?.pose, tip = t_ && Math.atan2(t_.z - Math.sin(t_.h) * RIGS.wagon.pin! - p.z - Math.sin(p.h) * AXLE, t_.x - Math.cos(t_.h) * RIGS.wagon.pin! - p.x - Math.cos(p.h) * AXLE);
     if (tip !== undefined) this.front.rotation.y = -THREE.MathUtils.clamp(wrapPi(tip - p.h), -1.1, 1.1);
     this.last = { x: p.x, z: p.z };
     stand(this.root, p, 1.8, 1.8, 0.9);

@@ -14,7 +14,7 @@
 import * as THREE from "three";
 import { CUT_WIDTH, HEADLAND_STRIPS, PLOW_WIDTH, ROW } from "../game/config";
 import { LAND } from "../game/land";
-import { CUT, SOWN, STRIDE } from "../game/marks";
+import { CUT, REAPED, SOWN, STRIDE } from "../game/marks";
 import type { Marks } from "../game/marks";
 import { WINTER } from "../game/weather";
 import { NOISE } from "./kit";
@@ -78,6 +78,11 @@ const CUT_FRAG = /* glsl */ `varying vec2 vUv, vP; varying float vT, vSeed, vKin
   void main(){
     // On the map of the whole land a dot is as wide as a furrow. Picking single spots would turn rows into wide bands, so draw what they come to on average.
     if (uDot > 0.5 && vKind < ${SOWN}.5) { gl_FragColor = vKind > ${CUT}.5 ? vec4(0.0, 3.0, 0.0, vT) : vec4(0.047, 1.1, 0.0, vT); return; }
+    if (vKind > ${REAPED}.5) { // Disced: stirred shallow and left half covered in chopped stalks, with a low ridge where each blade threw it.
+      if (uDot > 0.5) { gl_FragColor = vec4(0.0, 1.55, 0.0, vT); return; }
+      float blade = 0.5 + 0.5 * cos((vUv.x * 3.2 + (vnoise(vP * 1.6) - 0.5) * 0.12) * 6.283 / 0.27), n1 = vnoise(vP * 2.1 + 5.0), n2 = vnoise(vP * 8.0), n3 = vnoise(vP * 19.0 + 2.0);
+      gl_FragColor = vec4(-0.02 + 0.045 * (blade - 0.5) * (0.6 + 0.8 * n1) + (n1 - 0.5) * 0.05 + (n2 - 0.5) * 0.06 + (n3 - 0.5) * 0.045, 1.25 + 0.75 * smoothstep(0.3, 0.75, n1 * 0.6 + n2 * 0.4), 0.0, vT); return;
+    }
     if (vKind > ${SOWN}.5) { // Cut over by the combine: back to bare ground and stubble.
       gl_FragColor = vec4((vnoise(vP * 3.0) - 0.5) * 0.02, 0.0, 0.0, vT); return;
     }

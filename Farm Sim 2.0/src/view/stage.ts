@@ -10,7 +10,8 @@ import type { Farm } from "../game/farm";
 import { REACH, depthIn, fieldAt } from "../game/land";
 import type { Field, Pt } from "../game/land";
 import { season } from "../game/crop";
-import { WAGON_REACH } from "../game/config";
+import { RIGS } from "../game/config";
+import type { RigId } from "../game/config";
 import { beside } from "../game/tractor";
 import { Tractor } from "../game/tractor";
 import type { Tool, Unit } from "../game/tractor";
@@ -20,8 +21,12 @@ import { Country } from "./country";
 import { Effects } from "./effects";
 import { Finish } from "./finish";
 import { CombineModel, PlanterModel, WagonModel } from "./harvest";
+import { CartModel, TrailerModel, pickupShape } from "./haulers";
+import { BigSprayerModel, SprayerModel } from "./sprayers";
+import { AirDrillModel, DiscModel, DrillModel } from "./tillage";
 import { BigPlanterModel, HARVESTER } from "./wide";
 import { seeded } from "./kit";
+import type { MachineSkin } from "./kit";
 import { Ground } from "./ground";
 import { shade } from "./looks";
 import type { LookId } from "./looks";
@@ -36,6 +41,11 @@ import { tractorShape } from "./shapes";
 import { BigPlowModel, dualsShape, quadShape } from "./bigrigs";
 import { Ghost, Structures } from "./structures";
 import { TreeShade } from "./treeshade";
+import { Weeds } from "./weeds";
+
+/** How each kind of tool is drawn. */
+interface ToolModel { readonly root: THREE.Group; readonly unit: Tool; readonly skin: MachineSkin; update(dt: number): void }
+const MODELS: Partial<Record<RigId, new (t: Tool) => ToolModel>> = { plow: PlowModel, bigplow: BigPlowModel, disc: DiscModel, planter: PlanterModel, bigplanter: BigPlanterModel, drill: DrillModel, airdrill: AirDrillModel, sprayer: SprayerModel, bigsprayer: BigSprayerModel, wagon: WagonModel, cart: CartModel, trailer: TrailerModel };
 
 /** What's under the pointer, and the spot on the ground there. */
 export interface Target { ground: Pt | null; tractor?: Tractor; tool?: Tool; building?: Building; field?: Field }
@@ -59,8 +69,10 @@ export class Stage {
   readonly structures = new Structures();
   readonly ghost = new Ghost();
   private readonly tractors: Machine[] = [];
-  private readonly tools: (PlowModel | BigPlowModel | BigPlanterModel | PlanterModel | WagonModel)[] = [];
+  private readonly tools: ToolModel[] = [];
+  private readonly pipe = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: "#141516", roughness: 0.6 }));
   private readonly corn: CornField;
+  private readonly weeds = new Weeds(seeded(21));
   /** What the player has picked, for drawing. */
   picked: Tractor[] = [];
   pickedField: Field | null = null;
@@ -113,19 +125,20 @@ export class Stage {
     for (const m of farm.units) this.bringOn(m);
     farm.on((e) => { if (e.type === "delivered") this.bringOn(e.unit); });
     farm.on((e) => { if (e.type === "built") { this.structures.raise(e.building); this.effects.thump(e.building.x, e.building.z, KINDS[e.building.kind].w / 2 + 1.5); } });
+    stiffen(this.pipe); this.pipe.castShadow = true;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(3072, 3072);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.05;
     this.sun.shadow.radius = 2.5;
-    this.scene.add(this.country.group, this.ground.group, this.scenery.group, this.clutter.group, this.structures.group, this.corn.group, this.overlay.group, this.ghost.group, this.effects.group, this.sun, this.sun.target, this.sky);
+    this.scene.add(this.country.group, this.ground.group, this.scenery.group, this.clutter.group, this.structures.group, this.corn.group, this.weeds.mesh, this.pipe, this.overlay.group, this.ghost.group, this.effects.group, this.sun, this.sun.target, this.sky);
     this.resize();
   }
 
   /** Put a machine in the scene. */
   private bringOn(m: Unit): void {
-    if (m instanceof Tractor) this.tractors.push(m.combine ? new CombineModel(m, m.make === "harvester" ? HARVESTER : undefined) : new TractorModel(m, { row: tractorShape, duals: dualsShape, quad: quadShape, harvester: tractorShape }[m.make]));
-    else this.tools.push(m.kind === "wagon" ? new WagonModel(m, m.id % 2 ? "#8f989b" : "#a8321f") : m.kind === "planter" ? (m.big ? new BigPlanterModel(m) : new PlanterModel(m)) : m.big ? new BigPlowModel(m) : new PlowModel(m));
+    if (m instanceof Tractor) this.tractors.push(m.combine ? new CombineModel(m, m.make === "harvester" ? HARVESTER : undefined) : new TractorModel(m, { row: tractorShape, duals: dualsShape, quad: quadShape, harvester: tractorShape, pickup: pickupShape }[m.make]));
+    else this.tools.push(new MODELS[(Object.keys(RIGS) as RigId[]).find((k) => RIGS[k] === m.rig)!]!(m));
     const { root } = [...this.tractors, ...this.tools].find((q) => q.unit === m)!;
     stiffen(root); this.scene.add(root);
   }
@@ -226,14 +239,14 @@ export class Stage {
   /** What's under the pointer. Machines get a little slack, so they're easy to hit from up high. */
   pick(px: number, py: number): Target {
     const ground = this.groundAt(px, py), slack = Math.max(17, 2.6 * this.scale);
-    const near = <T extends { pose: { x: number; z: number; h: number } }>(all: T[], ahead: number): T | undefined => {
+    const near = <T extends { pose: { x: number; z: number; h: number } }>(all: T[], middle: (o: T) => number): T | undefined => {
       let best: T | undefined, bestD = slack;
-      for (const o of all) { const s = this.toScreen(new THREE.Vector3(o.pose.x + Math.cos(o.pose.h) * ahead, 1.1, o.pose.z + Math.sin(o.pose.h) * ahead)), d = Math.hypot(s.x - px, s.y - py); if (d < bestD) { best = o; bestD = d; } }
+      for (const o of all) { const ahead = middle(o), s = this.toScreen(new THREE.Vector3(o.pose.x + Math.cos(o.pose.h) * ahead, 1.1, o.pose.z + Math.sin(o.pose.h) * ahead)), d = Math.hypot(s.x - px, s.y - py); if (d < bestD) { best = o; bestD = d; } }
       return best;
     };
-    const tractor = near(this.farm.tractors, 1.2);
+    const tractor = near(this.farm.tractors, (t) => (t.truck ? 2.4 : 1.2));
     if (tractor) return { ground, tractor };
-    const free = this.farm.tools.filter((p) => !p.by), tool = this.zoom < 200 ? near(free.filter((p) => p.kind !== "wagon"), -2.9) ?? near(free.filter((p) => p.big), -6) ?? near(free.filter((p) => p.kind === "wagon"), 0) : undefined;
+    const tool = this.zoom < 200 ? near(this.farm.tools.filter((p) => !p.by), (p) => p.middle) : undefined;
     if (tool) return { ground, tool };
     const hit = this.ray.intersectObjects(this.structures.pickers, false)[0]?.object.userData.building as Building | undefined;
     const building = hit ?? (ground ? this.farm.buildings.find((b) => KINDS[b.kind].service && depthInBox(b, KINDS[b.kind].area, ground.x, ground.z) > 0) : undefined);
@@ -246,20 +259,32 @@ export class Stage {
     return this.farm.tractors.filter((t) => { const s = this.toScreen(new THREE.Vector3(t.pose.x, 1, t.pose.z)); return s.x > x0 && s.x < x1 && s.y > y0 && s.y < y1; });
   }
 
-  /** Water, hose and sparks for whatever's being worked on. */
+  /** The hose from a pickup's pump to whatever it's filling. */
+  private hose(): void {
+    const from = this.tractors.find((m) => m.unit.truck && m.unit.work?.kind === "fuel" && !m.unit.at), who = from?.unit.order?.kind === "refill" ? from.unit.order.who : 0, to = who ? this.tractors.find((m) => m.unit.id === who) : undefined;
+    this.pipe.visible = to !== undefined;
+    if (!from || !to || this.pipe.userData.who === who) { if (!to) this.pipe.userData.who = 0; return; }
+    const left = to.root.worldToLocal(from.root.getWorldPosition(new THREE.Vector3())).z > 0 ? 1 : -1;
+    const a = from.root.localToWorld(new THREE.Vector3(0.72, 1.6, 0.3)), b = to.root.localToWorld(new THREE.Vector3(0.95, 0.95, left * 0.62)), m = a.clone().lerp(b, 0.5); m.y = high(m.x, m.z) + 0.1;
+    const over = a.clone().lerp(b, 0.12); over.y = a.y + 0.12;
+    this.pipe.geometry.dispose(); this.pipe.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a, over, m, b]), 28, 0.03, 7); this.pipe.userData.who = who;
+  }
+
+  /** Water and sparks for whatever's being worked on. */
   private service(real: number): void {
+    this.hose();
     for (const m of this.tractors) {
       const t = m.unit, w = t.work;
       if (t.pouring && Math.hypot(t.pose.x - this.focus.x, t.pose.z - this.focus.z) < this.zoom * 1.6 + 20) {
         // From the combine's spout, or the wagon's chute, or down out of a bin.
         if (t.combine) { const p = beside(t.pose, t.auger!.ahead, t.auger!.side); this.effects.grain(t.tool!.crop, p.x, p.z, t.large ? 3.7 : 3.1, t.at ? 0.5 : 2.4, real); }
-        else if (w?.label === "Loading") { const p = beside(t.pose, -WAGON_REACH, 0); this.effects.grain(t.tool!.crop, p.x, p.z, 3.6, 2.4, real); }
-        else if (t.tool) { const p = beside(t.tool.pose, 0, 1.72); this.effects.grain(t.tool!.crop, p.x, p.z, 0.85, 0.2, real); }
+        else if (w?.label === "Loading") { const p = beside(t.pose, -t.tool!.reach, 0); this.effects.grain(t.tool!.crop, p.x, p.z, 3.9, t.tool!.big ? 3 : 2.4, real); }
+        else if (t.tool?.rig.spout) { const { rig, pose, reach, crop, big } = t.tool, s = rig.spout!, p = beside(pose, s.ahead + reach, s.side); this.effects.grain(crop, p.x, p.z, big ? 3.6 : 0.85, 0.2, real); }
       }
       if (!w || !t.at) continue;
       if (w.kind === "wash") {
         // The jet sweeps from the nose back, up and down as it goes.
-        const long = t.combine ? 8 : t.tool?.big ? 11 : t.towing ? 6.6 : 4, x = (t.large ? 4 : 2.9) - w.done * long, a = this.time * 5;
+        const from = t.truck ? 5.8 : t.large ? 4 : 2.9, long = t.combine ? 8 : from + (t.tool?.tail ?? (t.truck ? 1.4 : 1.1)), x = from - w.done * long, a = this.time * 5;
         const to = m.root.localToWorld(new THREE.Vector3(x + Math.sin(a * 0.7) * 0.25, 1.4 + Math.sin(a) * 0.45, 0.7 * Math.sin(a * 0.43))), n = outOf(t.at, 1.7, 0.5);
         to.y -= high(to.x, to.z);
         this.effects.spray(new THREE.Vector3(n.x, 3.4, n.z), to, true, real);
@@ -290,7 +315,7 @@ export class Stage {
     // Snow settles on machines left out, and shakes off the ones at work.
     const snow = this.skies.snow;
     for (const m of [...this.tractors, ...this.tools]) { const by = m.unit instanceof Tractor ? m.unit : m.unit.by; m.skin.frost = snow < 0.01 || by?.engineOn || farm.shedAt((by ?? m.unit).pose) ? 0 : snow; }
-    this.corn.update(farm, this.zoom); this.country.thin(this.zoom);
+    this.corn.update(farm, this.zoom); this.weeds.update(farm, this.zoom, real); this.country.thin(this.zoom);
     // Loose clods are costly, and only show on turned ground that isn't under tall corn.
     this.scenery.clods.visible = this.skies.snow < 0.5 && farm.soils.some((s) => (s.share(1) > 0 || (s.stand(farm.day)?.height ?? 9) < 1.2) && depthIn(s.field, this.focus) > -70);
     this.structures.update(farm, this.picked, real);

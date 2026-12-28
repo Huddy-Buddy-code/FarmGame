@@ -85,7 +85,7 @@ describe("the big tractors and plow", () => {
     for (const t of old.tractors) drop(t, "make");
     for (const p of old.tools) drop(p, "bottoms", "name");
     const g = new Farm(); g.unpack(old); run(g, 5);
-    expect(g.tractors.length).toBe(3); expect(g.tools.length).toBe(5);
+    expect(g.tractors.length).toBe(3); expect(g.tools.length).toBe(7);
     expect(g.tools.map((p) => p.name)).toEqual(f.tools.map((p) => p.name));
   });
 

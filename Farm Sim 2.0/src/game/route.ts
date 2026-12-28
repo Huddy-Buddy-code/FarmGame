@@ -13,6 +13,8 @@ import type { Field, Pt } from "./land";
 
 const BODY_CLEARANCE = 1.6;
 const NOSE = 3.4;
+/** As tight as anything's wheels will go, in a pinch. */
+const TIGHTEST = 4.8;
 const CELL = 2.5;
 const W = Math.round((REACH.x1 - REACH.x0) / CELL), H = Math.round((REACH.z1 - REACH.z0) / CELL);
 const GRID_PAD = 3.4;
@@ -265,7 +267,9 @@ export class Roads {
         tryFor(this.thread(through(), [0, 0.5, -0.5, 1.1, -1.1]));
       }
     }
-    // Boxed in: take the shortest way regardless, rather than refuse to move.
+    // Boxed in: something long can shuffle round tighter than it likes to turn.
+    if (!best && !direct && this.radius > TIGHTEST) { this.radius *= 0.85; return this.search(from, to); }
+    // Still boxed in: take the shortest way regardless, rather than refuse to move.
     return best ?? direct ?? dubinsPaths(from, end, this.radius)[0]!;
   }
 

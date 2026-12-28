@@ -29,9 +29,11 @@ export interface Called { kind: Kind; at: number; long: number }
 interface Spell extends Called { much: number; called?: boolean }
 
 /** Too wet to work above this, and dry enough to start again below the second. */
-const LIMIT: Record<Op, [number, number]> = { plow: [0.6, 0.5], plant: [0.54, 0.44], harvest: [0.66, 0.56] };
+const LIMIT: Record<Op, [number, number]> = { plow: [0.6, 0.5], disc: [0.57, 0.47], spray: [0.68, 0.58], plant: [0.54, 0.44], harvest: [0.66, 0.56] };
 /** Inches an hour that sends everyone in, and snow too deep to work in. */
-const POURING = 0.045, BURIED: Record<Op, number> = { plow: 1.5, plant: 1, harvest: 4 };
+const POURING = 0.045, BURIED: Record<Op, number> = { plow: 1.5, disc: 1, plant: 1, spray: 0.3, harvest: 4 };
+/** Spray washes off in much less rain, and blows about in a strong wind. */
+const DAMP = 0.012, GUSTY = 0.47;
 /** Ground frozen this hard carries a combine, however wet it was. */
 const HARD = 28;
 /** Rain corn wants from June through August. */
@@ -163,11 +165,13 @@ export class Weather {
   }
 
   /** Why a job can't go on this hour, or null. Once `stopped`, it takes a bit drier to start again. */
-  tooWet(op: Op, year: number, hour: number, stopped = false): "raining" | "wet" | "snow" | null {
+  tooWet(op: Op, year: number, hour: number, stopped = false): "raining" | "windy" | "wet" | "snow" | null {
     if (this.off) return null;
     const h = Math.floor(hour);
     if (this.read("snow", year, h) > BURIED[op] * (stopped ? 0.6 : 1)) return "snow";
-    if (this.read("rain", year, h) > (stopped ? POURING * 0.3 : POURING)) return "raining";
+    const most = op === "spray" ? DAMP : POURING;
+    if (this.read("rain", year, h) > (stopped ? most * 0.3 : most)) return "raining";
+    if (op === "spray" && this.read("wind", year, h) > GUSTY * (stopped ? 0.92 : 1)) return "windy";
     if (op === "harvest" && this.read("temp", year, h) < HARD) return null;
     return this.read("wet", year, h) > LIMIT[op][stopped ? 1 : 0] ? "wet" : null;
   }

@@ -3,6 +3,8 @@
  * sums on the day of the year, so skipping ahead lands in the same place as
  * waiting.
  */
+import type { Op } from "./config";
+
 export const YEAR = 365;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], LENGTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
@@ -20,6 +22,8 @@ interface Rules {
   name: Crop; /** What a combine wears to cut it. */ head: string;
   seedPerAcre: number; bushelsPerAcre: number; plantFrom: number; bestFrom: number; bestTo: number; plantTo: number; latePerDay: number;
   wet: number; dryPerDay: number; dry: number; tooWet: number; shrink: number; fallsFrom: number; fallsPerDay: number;
+  /** Weeds: how far along the crop is when they're up and when it's too tall to drive over, what spraying costs an acre, and the most they can take. */
+  spray: { from: number; to: number; cost: number; worst: number };
   price: number; peak: number; peakDay: number; /** Growing weather it takes to ripen, and meters tall. */ need: number; tall: number;
 }
 export const CORN: Rules = {
@@ -37,6 +41,7 @@ export const CORN: Rules = {
   shrink: 0.02,
   /** Stalks start going down after this. */
   fallsFrom: dayOf(11, 5), fallsPerDay: 0.012,
+  spray: { from: 0.05, to: 0.33, cost: 19, worst: 0.2 },
   /** A bushel at harvest. It climbs through winter to a peak in early July. */
   price: 4.4, peak: 0.12, peakDay: dayOf(7, 5),
 };
@@ -48,6 +53,7 @@ export const WHEAT: Rules = {
   wet: 24, dryPerDay: 1, dry: 13.5, tooWet: 20, shrink: 0.02,
   /** Left too long, the heads shatter and spill. */
   fallsFrom: dayOf(8, 31), fallsPerDay: 0.012,
+  spray: { from: 0.05, to: 0.5, cost: 12, worst: 0.14 },
   price: 6.4, peak: 0.12, peakDay: dayOf(2, 10),
 };
 export const CROPS: Record<Crop, Rules> = { corn: CORN, wheat: WHEAT };
@@ -59,11 +65,13 @@ const angle = (day: number): number => (Math.PI * Math.min(SPAN, Math.max(0, day
 /** How far along a crop is: 0 when planted, 1 when ripe. */
 export const growth = (planted: number, day: number, crop: Crop = "corn"): number => day <= planted ? 0 : ((Math.cos(angle(planted)) - Math.cos(angle(day))) * SPAN) / Math.PI / CROPS[crop].need;
 
-/** The day it ripens, or null if winter comes first. */
-export function ripeDay(planted: number, crop: Crop = "corn"): number | null {
-  const c = Math.cos(angle(planted)) - (CROPS[crop].need * Math.PI) / SPAN;
+/** The day it gets so far along, or null if winter comes first. */
+export function dayAt(planted: number, crop: Crop, progress: number): number | null {
+  const c = Math.cos(angle(planted)) - (progress * CROPS[crop].need * Math.PI) / SPAN;
   return c < -1 ? null : FIRST + (Math.acos(c) * SPAN) / Math.PI;
 }
+/** The day it ripens, or null if winter comes first. */
+export const ripeDay = (planted: number, crop: Crop = "corn"): number | null => dayAt(planted, crop, 1);
 /** The day it's dry enough to sell without losing any. */
 export const dryDay = (planted: number, crop: Crop = "corn"): number | null => { const r = ripeDay(planted, crop), c = CROPS[crop]; return r && r + (c.wet - c.dry) / c.dryPerDay; };
 /** The day after it ripens that it's fit to cut. */
@@ -103,6 +111,13 @@ export const afterDrying = (moisture: number, crop: Crop = "corn"): number => 1 
 
 /** Dry bushels an acre, picked on this day. `fortune` is what the year's weather did for it, as a share of a normal crop. */
 export const bushels = (planted: number, day: number, fortune: number, crop: Crop = "corn"): number => CROPS[crop].bushelsPerAcre * timely(planted, crop) * fortune * upright(day, crop) * afterDrying(stand(planted, day, crop).moisture, crop);
+
+/** What a job puts on the ground, in dollars an acre: seed and fertilizer, or spray. */
+export const inputCost = (op: Op, crop: Crop): number => op === "plant" ? CROPS[crop].seedPerAcre : op === "spray" ? CROPS[crop].spray.cost : 0;
+/** How thick weeds stand in a crop this far along, 0 to 1, if nobody sprays them. */
+export const weedy = (progress: number, crop: Crop): number => { const { from, to } = CROPS[crop].spray; return smooth(from * 0.6, to * 1.15, progress); };
+/** Share of a crop that weeds have taken by the time it's this far along. Early on they do little harm. `rough` is how much of the ground was disced, which leaves more of them. */
+export const weedLoss = (progress: number, crop: Crop, rough: number): number => { const { to, worst } = CROPS[crop].spray; return worst * (1 + 0.6 * rough) * smooth(to * 0.45, to * 1.9, progress); };
 
 /** What a crop yields when it follows a different one, as a share of what it would after itself. */
 export const ROTATION = 1.2;

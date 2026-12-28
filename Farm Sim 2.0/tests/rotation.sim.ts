@@ -6,9 +6,9 @@ import type { SoilGrid } from "../src/game/soil";
 import { farm, runUntil } from "./help";
 
 /** A year on a field: in, up, and off again. */
-const sow = (s: SoilGrid, crop: Crop): void => { s.begin("plow"); s.finish("plow"); s.crop = crop; s.begin("plant"); s.finish("plant"); s.planted = dayOf(crop === "corn" ? 5 : 4, 1); };
+const sow = (s: SoilGrid, crop: Crop): void => { s.begin("plow"); s.finish("plow"); s.crop = crop; s.begin("plant"); s.finish("plant"); s.finish("spray"); s.planted = dayOf(crop === "corn" ? 5 : 4, 1); };
 const reap = (s: SoilGrid): void => { s.begin("harvest"); s.finish("harvest"); };
-const gain = (s: SoilGrid): number => { const day = Math.ceil(dryDay(s.planted, s.crop)!); return s.yield(day, 1) / bushels(s.planted, day, 1, s.crop); };
+const gain = (s: SoilGrid): number => { const day = Math.ceil(dryDay(s.planted, s.crop)!); return s.yield(day, 1) / bushels(s.planted, day, 1, s.crop) / (1 - s.weeds(day)); };
 
 describe("rotation", () => {
   it("pays extra for a different crop, and takes nothing off for the same one", () => {

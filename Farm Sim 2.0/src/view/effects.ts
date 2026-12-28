@@ -28,7 +28,7 @@ export class Effects {
   dust = 1;
   private readonly clods = new THREE.InstancedMesh(clodGeometry(4, 0), new THREE.MeshStandardMaterial({ color: "#38271b", roughness: 0.95 }), 320);
   private readonly thrown: { at: THREE.Vector3; v: THREE.Vector3; spin: THREE.Euler; size: number }[] = [];
-  private due = { smoke: 0, dust: 0, soil: 0, haze: 0, water: 0, husk: 0, grain: 0, splash: 0, powder: 0 };
+  private due = { smoke: 0, dust: 0, soil: 0, haze: 0, water: 0, husk: 0, grain: 0, splash: 0, powder: 0, mist: 0 };
 
   constructor() {
     const g = new THREE.BufferGeometry();
@@ -157,6 +157,22 @@ export class Effects {
       for (let i = this.count("haze", 26 * this.dust * few, dt); i > 0; i--) {
         const [x, z] = Math.random() < 0.5 ? world(rand(2.6, 4.4) + (t.large ? 0.7 : 0), rand(-0.53, 0.53) * t.width) : world(-rand(5, 6.5), rand(-1, 1));
         this.emit({ x, y: rand(0.3, 1.4), z, vx: rand(0.4, 1.5), vy: rand(0.2, 0.7), vz: rand(-0.8, 0.1), size: rand(0.6, 1.4), grow: rand(0.8, 1.7), life: rand(1, 3), color: DUST, alpha: rand(0.03, 0.07), drag: 0.7 });
+      }
+    }
+    if (t.cutting === "disc" || t.cutting === "plant") {
+      // Dust boils up along the whole width, behind the blades or the openers.
+      const q = t.toolPose, qc = Math.cos(q.h), qs = Math.sin(q.h), hard = t.cutting === "disc" ? 1 : 0.35, w = t.width / 2, back = t.how.back;
+      for (let i = this.count("haze", 5.5 * t.width * hard * this.dust * few, dt); i > 0; i--) {
+        const on = -back - rand(0, 1.8) - Math.random() * gone, z = rand(-w, w);
+        this.emit({ x: q.x + qc * on - qs * z, y: rand(0.1, 0.5), z: q.z + qs * on + qc * z, vx: rand(0.3, 1.5), vy: rand(0.15, 0.7), vz: rand(-0.8, 0.1), size: rand(0.6, 1.3), grow: rand(0.8, 1.8), life: rand(1, 3.2), color: DUST, alpha: rand(0.02, 0.05), drag: 0.7 });
+      }
+    }
+    if (t.cutting === "spray") {
+      // A fan of fine drops under every nozzle, and a little that hangs in the air.
+      const q = t.toolPose, qc = Math.cos(q.h), qs = Math.sin(q.h), w = t.width / 2, back = t.how.back;
+      for (let i = this.count("mist", 110 * t.width * few, dt); i > 0; i--) {
+        const on = -back - Math.random() * gone, z = Math.round(rand(-w, w) / 0.5) * 0.5, drift = Math.random() < 0.12;
+        this.emit({ x: q.x + qc * on - qs * z, y: 1.0, z: q.z + qs * on + qc * z, vx: rand(-0.5, 0.5) - qc * 0.8, vy: -rand(1.8, 3), vz: rand(-0.5, 0.5) - qs * 0.8, size: drift ? 0.3 : 0.09, grow: drift ? 0.9 : 0.5, life: drift ? rand(0.6, 1.3) : rand(0.25, 0.42), color: WATER, alpha: drift ? 0.13 : 0.5, drag: drift ? 2.4 : 0.6 });
       }
     }
     if (t.cutting === "plow") {

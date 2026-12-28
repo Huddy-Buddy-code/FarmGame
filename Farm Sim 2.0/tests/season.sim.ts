@@ -88,6 +88,7 @@ describe("a season", () => {
     expect(f.stored).toBeCloseTo(corn(f), 0);
 
     const before = f.money, stored = f.stored;
+    a.fuel = a.spec.tankGal; // or a fill-up on the way comes out of it
     a.give({ kind: "sell", from: 4 });
     const plan = forecast(a), sold = runUntil(f, idle(a), 20000);
     console.log(`sell: guessed ${(plan.seconds / sold * 100).toFixed(0)}% of ${(sold / 60).toFixed(0)} min`);

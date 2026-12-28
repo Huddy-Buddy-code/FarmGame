@@ -3,7 +3,7 @@
  * out of the front, `s` to its right, both from the middle, so a building
  * works the same whichever way it faces.
  */
-import { TOOLS, WAGON_REACH } from "./config";
+import { RIGS, TOOLS } from "./config";
 import type { Auger, Pose } from "./config";
 import type { Crop } from "./crop";
 import type { Pt } from "./land";
@@ -76,14 +76,14 @@ export const corners = (b: Pose, box: Box): Pt[] => [outOf(b, box[0], box[1]), o
 export function spotOf(b: Building, auger: Auger | null = null): Pose {
   const s = KINDS[b.kind].spot!, at = { ...outOf(b, s.f, s.s), h: b.h + s.h };
   if (KINDS[b.kind].service !== "grain") return at;
-  const along = auger ? -auger.ahead : WAGON_REACH, off = auger ? auger.side : 1.75;
+  const { ahead, side: off } = auger ?? RIGS.wagon.spout!, along = -ahead;
   return { x: at.x + Math.cos(at.h) * along - Math.sin(at.h) * off, z: at.z + Math.sin(at.h) * along + Math.cos(at.h) * off, h: at.h };
 }
 
-/** Where a machine stands in a bay: nose to the front, tail (and plow) clear of the back wall. A wagon stands on its own axle. */
-export function bayPose(b: Building, bay: number, wagon = false): Pose {
+/** Where a machine stands in a bay: nose to the front, tail (and plow) clear of the back wall. A wagon stands on its own axle, and goes in `deep`. */
+export function bayPose(b: Building, bay: number, deep = false): Pose {
   const k = KINDS[b.kind];
-  return { ...outOf(b, -k.d / 2 + (wagon ? 2.8 : TOOLS.plow.tail) + 0.8, (bay - (k.bays - 1) / 2) * BAY.w), h: b.h };
+  return { ...outOf(b, -k.d / 2 + (deep ? 2.8 : TOOLS.plow.tail) + 0.8, (bay - (k.bays - 1) / 2) * BAY.w), h: b.h };
 }
 /** The bay a spot under the roof is in. */
 export const bayAt = (b: Building, p: Pt): number => { const n = KINDS[b.kind].bays; return Math.min(n - 1, Math.max(0, Math.floor(into(b, p.x, p.z).s / BAY.w + n / 2))); };

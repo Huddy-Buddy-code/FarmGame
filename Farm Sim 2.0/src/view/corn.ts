@@ -248,13 +248,13 @@ export class CornField {
     card.setAttribute("position", new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3)); card.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); card.setIndex([0, 1, 2, 0, 2, 3]);
     /** Upright cards along every row. `round` has the ones that follow the edges of the fields: where they stand and how wide they are. */
     const cards = (size: number, long: number, apart: number, shows: string, round?: Bit[], between = false): THREE.Mesh => {
-      const cols = Math.round(size / long), rows = Math.round(size / apart), varying = "varying vec3 vRow; varying vec2 vRoot, vSide; varying float vKind;", wide = round ? "aSpot.z" : f1(long);
+      const cols = Math.round(size / long), rows = Math.round(size / apart), varying = "varying vec3 vRow; varying vec2 vRoot, vSide; varying float vKind, vOdd;", wide = round ? "aSpot.z" : f1(long);
       return scatter({
         across: size, count: round?.length ?? cols * rows, shape: card, upright: true, fade: "", shadow: true, noShadow: between ? "true" : round ? "aMore.y > 0.5" : `mod(floor(root.y / ${f1(apart)}), 2.0) > 0.5`, uniforms: { ...cornIs, tRow: photo, tUp: photoUp },
         head: `${varying} ${CORN_GL}`, fragmentHead: `${varying} uniform sampler2D tRow, tUp; uniform vec3 uAt; ${NOISE} ${CORN_GL} ${LEVELS}`,
         place: (i) => round?.[i] ?? bit(((i % cols) + 0.5) * long, (Math.floor(i / cols) + (between ? 1 : 0.5)) * apart),
         vertex: /* glsl */ `vec4 corn = cornAt(root);
-          keep = step(0.03, corn.x)${between ? " * wheaty" : ""}; vKind = wheaty;
+          keep = step(0.03, corn.x)${between ? " * wheaty" : ""}; vKind = wheaty; vOdd = aMore.y;
           float size = corn.x / ${FULL} * (0.94 + 0.16 * vnoise(root * 0.06) + 0.05 * tone);
           p = vec3(position.x * ${wide}, mix(${LOW.toFixed(2)}, ${HIGH.toFixed(2)}, position.y) * size, (tone - 0.5) * 0.1);
           vSide = vec2(position.x, ${wide});
@@ -286,7 +286,7 @@ export class CornField {
     const cell = "hash21(floor(vRoot * vec2(5.0, 1.25)))", clump = "hash21(floor(vRoot * vec2(1.0, 1.25)) + 3.0)";
     this.rows = cards(ROWS, ROW_LONG, 0.8, `0.02 + 0.96 * ${cell} < nearOnly(vRoot) * (1.0 - vKind) || 0.02 + 0.96 * ${clump} > rowsHere(vRoot)`);
     this.wide = cards(WIDE, 6.4, 1.6, `0.02 + 0.96 * ${clump} < rowsOnly(vRoot)`);
-    this.edges = cards(1e5, 1, 0.8, `0.02 + 0.96 * ${cell} < nearOnly(vRoot) * (1.0 - vKind)`, edgeRows(bit));
+    this.edges = cards(1e5, 1, 0.8, `0.02 + 0.96 * ${cell} < nearOnly(vRoot) * (1.0 - vKind) || (vOdd > 0.5 && 0.02 + 0.96 * ${clump} > rowsHere(vRoot))`, edgeRows(bit));
     // Wheat stands closer than corn, so it has another card between each two rows.
     this.between = [cards(ROWS, ROW_LONG, 0.8, `0.02 + 0.96 * ${clump} > rowsHere(vRoot)`, undefined, true), cards(1e5, 1, 0.8, "false", edgeRows(bit, 1), true)];
     this.group.add(...this.between, this.near, this.stems, this.rows, this.wide, this.edges);

@@ -8,8 +8,8 @@ A ground-up rebuild. The old game in the parent folder is reference only; nothin
 A 2.5D farm you run like a strategy game, on real land at true size. Fixed camera angle, real 3D machines. Pick tractors, right-click to send them, queue up jobs, and place buildings. Take the wheel when you feel like it. Services happen on their own once a tractor arrives; you wait, you don't hold a button.
 
 ## What's in it so far
-A yard and four real fields (about 58 acres). Two tractors, a combine, two plows, a planter and two grain wagons. Two crops, corn and spring wheat, each through a full year: plow, plant, watch it grow, harvest with wagons hauling, then store or sell. Every machine and tool has a home to go back to, in the yard or in a shed or barn bay. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
-The farm saves itself. Not yet: sound, weeds and spraying, cattle, hired hands, selling or trading in machines.
+A yard and four real fields (about 58 acres). Two tractors, a combine, two plows, a planter, a drill, a sprayer and two grain wagons, with bigger ones and a pickup to buy. Two crops, corn and spring wheat, each through a full year: plow or disc, plant, spray, watch it grow, harvest with wagons hauling, then store or sell. Every machine and tool has a home to go back to, in the yard or in a shed or barn bay. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
+The farm saves itself. Not yet: sound, cattle, hired hands, selling or trading in machines.
 
 ## The corn year
 - The game starts April 18. Plant April 15 to June 5; April 20 to May 10 yields best.
@@ -82,7 +82,7 @@ Everything is true size, and 1x is real time (a 10-acre field is close to two ho
 Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`). `trees.ts` grows them: limbs that fork and taper, with leaf clusters at the ends, and drooping tiers for spruces. The woods use a lighter version (`far`) of the same trees. The breeze is measured in real meters and is meant to be barely there.
 
 ## Big machines
-Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to `most` of each: the 380 Dually, the 640 Quad (it bends in the middle to steer), the 8-bottom plow, the 16-row planter and the 880 Harvester. `MAKES` holds what each machine can do. The models are in `bigrigs.ts` and `wide.ts`.
+Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to `most` of each: the 380 Dually, the 640 Quad (it bends in the middle to steer), the 8-bottom plow, the 16-row planter, the 880 Harvester, and the tools below. `MAKES` holds what each machine can do. The models are in `bigrigs.ts` and `wide.ts`.
 
 - Only the big tractors can pull the big plow and planter (`Tractor.pulls`). They can pull everything else too.
 - Big tools fold for the road (`Tool.open`, `Tractor.fold`), standing still at the field to do it. They're too tall for a roof (`fits`), so they live outdoors, and so does the harvester.
@@ -91,6 +91,17 @@ Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to `most` of e
 - `CombinePlan` in `harvest.ts` is what sets one combine apart from another. Its corn head is a separate `Head`, with its own fold, and the grain header (`grainhead.ts`) goes on in its place.
 - `Tractor.auger` is where the spout reaches. Everything about unloading works from it.
 - Each tractor adds four lights to the scene, which every surface pays for. That's the reason for the limits; time panning before raising it.
+
+## The rest of the line
+`RIGS` in `config.ts` has every tool: what it does, its size, how it hitches and what its work takes. `MODELS` in `stage.ts` says which model draws it (`tillage.ts`, `sprayers.ts`, `haulers.ts`).
+
+- **Disc:** a quicker way than plowing to get stubble ready. It leaves more weeds (`Soil.rough`).
+- **Drills:** wheat needs one, corn needs a planter (`toolFor`). Every farm has an old drill; the air drill does four times as much.
+- **Spraying:** weeds come up with every crop. They hardly matter early and take up to 20% of corn or 14% of wheat by the time the crop is tall, more on disced ground (`weedLoss` in `crop.ts`). There's a window: after the weeds are up, before the crop is too tall to drive over. It needs a dry, calm day. Crops that were up before there were weeds count as clean.
+- `weeds.ts` draws the weeds near the camera, and `soilart.ts` tints the ground between the rows from afar. Sprayed strips turn yellow over a few days.
+- **Grain cart:** 1,000 bushels with its own auger, behind a big tractor. **Gooseneck trailer:** 460 bushels at road speed, behind the pickup only (`truck`).
+- **Pickup:** carries fuel to machines that run low in the field, by itself when it's idle (`Tractor.refill`). It's nobody's real model; keep it, and every machine, free of real names and badges.
+- Shiny metal (roughness 0.2 or less) is left out of the worn-iron photo in `kit.ts`, so chrome and aluminum stay bright.
 
 ## Photo textures
 Gravel, stony dirt, peeling paint, corrugated tin, galvanized iron, straw and concrete come from photographs (`src/view/photos.ts`; sources and license in `src/view/photos/README.md`). Everything else is still drawn by the game.

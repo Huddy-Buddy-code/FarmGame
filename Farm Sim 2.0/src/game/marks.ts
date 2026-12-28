@@ -9,14 +9,14 @@
  * seed below zero: -1 less the inches that had fallen by then.
  */
 export const STRIDE = 14;
-export const TIRE_REAR = 0, TIRE_FRONT = 1, CUT = 2, SOWN = 3, REAPED = 4;
+export const TIRE_REAR = 0, TIRE_FRONT = 1, CUT = 2, SOWN = 3, REAPED = 4, DISCED = 5;
 /** Added to a tire's kind while it rolls over standing corn. Only then is the corn knocked down: driving over seed does it no harm. */
 export const FLATTENS = 0.25;
 /** Added to a planted strip's kind for wheat, which goes in at four times as many rows. */
 export const NARROW = 0.25;
 const BIN = 16, LONGEST = 40, MOST = 90000;
 
-/** One wheel, one plow bottom, or the full width of a planter or corn head, as it goes along. */
+/** One wheel, one plow bottom, or four rows of any wider tool, as it goes along. */
 export interface Track { kind: number; seed: number; d: number; last: [number, number, number, number, number] | null; open: number }
 export const track = (kind: number): Track => ({ kind, seed: 0, d: 0, last: null, open: -1 });
 

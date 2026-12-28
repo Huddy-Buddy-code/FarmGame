@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import { BIG_BOTTOMS, BOTTOMS, FURROW } from "../game/config";
 import { CORN_GL, cornIs } from "./corn";
+import { WEED_GL, weedsAre } from "./weeds";
 import { NOISE } from "./kit";
 import { shade } from "./looks";
 import { SNOW_GL, lying } from "./snow";
@@ -130,7 +131,7 @@ function sheet(): THREE.BufferGeometry {
 export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.Mesh {
   const m = new THREE.MeshStandardMaterial({ roughness: 1 });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, traced, cornIs, lying, { uMid: at, tSoil: { value: maps.soil }, uNow: maps.now, uWet: shade.uWet, uSnow: shade.uSnow, uSun: shade.uSun, uDay: shade.uDay });
+    Object.assign(s.uniforms, traced, cornIs, weedsAre, lying, { uMid: at, tSoil: { value: maps.soil }, uNow: maps.now, uWet: shade.uWet, uSnow: shade.uSnow, uSun: shade.uSun, uDay: shade.uDay });
     s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nvarying vec3 vW; varying vec2 vTip; uniform vec2 uMid; ${TRACE} ${FIELD_HEIGHT}`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         // Toward a ring's outer edge, in-between corners slide onto the next ring's, so no cracks open.
@@ -141,7 +142,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         transformed = vec3(at.x, 0.012 + ground(at, 1.0 + position.y) * smoothstep(0.6, 1.2, landAt(at).r) * flat_ - 0.3 * step(${RINGS.toFixed(1)} + 0.5, position.y), at.y);
         vW = transformed + vec3(0.0, highAt(at), 0.0); vTip = tipAt(at);`);
     s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-      varying vec3 vW; varying vec2 vTip; uniform sampler2D tSoil; uniform vec3 uSun; uniform float uDay, uSnow; ${NOISE} ${TRACE} ${FIELD_HEIGHT} ${EARTH} ${CORN_GL} ${SNOW_GL}
+      varying vec3 vW; varying vec2 vTip; uniform sampler2D tSoil; uniform vec3 uSun; uniform float uDay, uSnow; ${NOISE} ${TRACE} ${FIELD_HEIGHT} ${EARTH} ${CORN_GL} ${WEED_GL} ${SNOW_GL}
       const mat2 TURN = mat2(0.8, -0.6, 0.6, 0.8);
       float lodS; float amp;
       // Two layers of the same square, one turned and shrunk, so the repeat never shows.
@@ -200,6 +201,9 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         mat_ *= (0.8 + 0.35 * broad) * (1.0 + 0.07 * band * (1.0 - ends) - 0.05 * ends) * (1.0 - 0.22 * f.b) * (1.0 - 0.3 * uWet);
         float lip = 1.0 - smoothstep(0.3, 2.2, inside + (patchy - 0.5) * 2.0);
         mat_ = mix(mat_, crust, lip * 0.7);
+        // Weeds between the rows, once they're too small to see one by one.
+        vec2 weed = weedAt(p); if (bed > 0.0 && weed.x + weed.y > 0.0) { float much = weed.x + weed.y, tuft = vnoise(p * 0.13) * 0.22 + vnoise(p * 1.1 + 4.0) * 0.43 + vnoise(p * 3.7) * 0.35;
+          soil = mix(soil, weedColor(tone, weed.y / much) * 0.82, bed * (1.0 - 0.5 * press) * smoothstep(0.02, 0.09, px) * clamp(much * smoothstep(0.72 - 0.45 * much, 0.85 - 0.3 * much, tuft + 0.12) * 0.9 + 0.12 * much, 0.0, 0.8)); }
         // Under corn it's shaded; from high up, the corn is painted on.
         float up_ = closes(corn.x), shut = smoothstep(0.3, 1.7, up_); roofed = bed * max(smoothstep(0.3, 1.0, up_), smoothstep(0.05, 0.2, up_) * smoothstep(0.06, 0.2, px)); float line = 0.5 + 0.5 * cos((run_.y - 0.4) * often), thin = 1.0 - smoothstep(0.1 * blur, 0.35 * blur, px);
         line = mix(mix(0.4, 0.7, wheaty), pow(line, 3.0 - 2.0 * wheaty), thin);

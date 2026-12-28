@@ -153,7 +153,7 @@ export class TractorModel implements Machine {
     for (const s of [1, -1]) a.bar([0, 0, s * 0.16], [-0.75, 0, s * 0.36], 0.035, CAST, IRON).bar([-0.4, 0, s * 0.27], [-0.1, 0.5, s * 0.24], 0.02, "#77797a", STEEL);
     this.arms.add(a.build(mat));
     this.arms.position.set(-0.32, 0.56, 0);
-    this.root.add(this.arms);
+    this.root.add(this.arms); this.arms.visible = !unit.truck;
   }
 
   update(dt: number, real: number, time: number, night: number): void {
