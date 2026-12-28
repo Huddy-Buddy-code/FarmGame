@@ -6,6 +6,7 @@ import "@fontsource/barlow-condensed/700-italic.css";
 import "./ui/style.css";
 import { dateText } from "./game/crops/crop";
 import { Farm } from "./game/farm";
+import { Sound, volumeSliders } from "./sound/sound";
 import { Controls } from "./ui/controls";
 import { Hud } from "./ui/hud";
 import { erase, read, setAside, write, writeNow } from "./ui/store";
@@ -24,8 +25,10 @@ async function start(): Promise<void> {
     catch (e) { console.error(e); farm = new Farm(); await setAside(saved); trouble = "Your saved farm is from an older version and couldn't be opened. It's been kept, and this is a new one."; }
   }
   const stage = new Stage(canvas, farm), ctl = new Controls(farm, stage), hud = new Hud(document.querySelector<HTMLElement>("#ui")!, farm, stage, ctl);
+  const sound = new Sound(farm, stage, ctl);
+  volumeSliders(document.querySelector<HTMLElement>("#ui [data-r=sound]")!, sound);
   loadShots().catch((e: unknown) => { console.error(e); }); // plain colors stand in until then
-  if (import.meta.env.DEV) Object.assign(window, { __farm: { farm, stage, ctl, hud } });
+  if (import.meta.env.DEV) Object.assign(window, { __farm: { farm, stage, ctl, hud, sound } });
 
   /** False once this window should leave the saved farm alone. */
   let saving = !(trouble && !saved);
@@ -128,6 +131,7 @@ async function start(): Promise<void> {
     stage.homes = ctl.homes; stage.pickedTool = ctl.tool; stage.structures.peekAll = ctl.placing?.who != null;
     stage.update(ctl.rushing ? 0 : real * ctl.speed, real);
     hud.update(real);
+    sound.update(real);
 
     hover += real;
     if (hover > 0.06) {
