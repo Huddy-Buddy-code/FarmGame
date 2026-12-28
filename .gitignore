@@ -4,5 +4,6 @@ dist
 *.local
 .DS_Store
 
-# Kept on this computer only
+# Never uploaded: things kept just in case, and things that can be cleared any time
 Archive-gitignore/
+Temp-gitignore/

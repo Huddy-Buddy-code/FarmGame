@@ -29,6 +29,8 @@ The farm saves itself. There's a beef herd to feed, grow, buy and sell. You can 
 | `tests/` | Automatic checks that the rules still work |
 | `docs/` | [How it plays](docs/how-it-plays.md) and [how it's built](docs/how-its-built.md) |
 
+Two more stay on your own computer and never go to GitHub: `Archive-gitignore/` for things kept just in case, and `Temp-gitignore/` for screenshots, demos and scraps, which you can empty at any time.
+
 ## For working on it
 
 - `npm run dev` runs the game, `npm run typecheck` and `npm test` check it, `npm run build` makes the website.

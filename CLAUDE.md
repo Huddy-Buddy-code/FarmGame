@@ -27,6 +27,19 @@ Keep those two up to date as part of any change they describe.
   `docs/how-its-built.md` says.
 - Old saves must keep opening. New saved data has to be optional, or raise `VERSION`.
 
+## The two side folders
+
+Both sit at the top of the project and git ignores them. Make them if they're missing.
+
+- **`Archive-gitignore/`**: things nobody needs now but you'd hesitate to delete. Never
+  clear it. Git has no copy of what's in it, so it's only as safe as the computer it's on.
+- **`Temp-gitignore/`**: everything made along the way: screenshots, demos, mock-ups, search
+  results, test scripts, copies to try things in. Hudson can clear it at any time.
+- The game, its tests and its build must never read from either one. If something in there
+  turns out to be needed, move it into the project properly first.
+- Working in a cloud copy, neither folder reaches GitHub or Hudson's computer. Before
+  archiving something git has no copy of, tell Hudson.
+
 ## Commits
 
 - One local commit per finished round, once typecheck and all tests pass, with a
