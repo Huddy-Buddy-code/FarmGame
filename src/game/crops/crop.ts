@@ -24,12 +24,14 @@ interface Rules {
   wet: number; dryPerDay: number; dry: number; tooWet: number; shrink: number; fallsFrom: number; fallsPerDay: number;
   /** Weeds: how far along the crop is when they're up and when it's too tall to drive over, what spraying costs an acre, and the most they can take. */
   spray: { from: number; to: number; cost: number; worst: number };
+  /** Pounds of nitrogen an acre it takes to do its best. */
+  feed: number;
   price: number; peak: number; peakDay: number; /** Growing weather it takes to ripen, and meters tall. */ need: number; tall: number;
 }
 export const CORN: Rules = {
   name: "corn", head: "corn header", need: 110, tall: 2.65,
-  /** Seed and fertilizer, for each acre planted. */
-  seedPerAcre: 230,
+  /** Seed, for each acre planted. */
+  seedPerAcre: 140, feed: 180,
   bushelsPerAcre: 200,
   /** The soil is warm enough from here, and past the end it won't ripen before winter. */
   plantFrom: dayOf(4, 15), bestFrom: dayOf(4, 20), bestTo: dayOf(5, 10), plantTo: dayOf(6, 5),
@@ -48,7 +50,7 @@ export const CORN: Rules = {
 /** Spring wheat. It goes in while it's still cold and comes off in early August. It costs less to grow than corn, and brings in less. */
 export const WHEAT: Rules = {
   name: "wheat", head: "grain header", need: 88, tall: 0.92,
-  seedPerAcre: 120, bushelsPerAcre: 80,
+  seedPerAcre: 80, feed: 110, bushelsPerAcre: 80,
   plantFrom: dayOf(3, 20), bestFrom: dayOf(3, 25), bestTo: dayOf(4, 25), plantTo: dayOf(5, 15), latePerDay: 0.012,
   wet: 24, dryPerDay: 1, dry: 13.5, tooWet: 20, shrink: 0.02,
   /** Left too long, the heads shatter and spill. */
@@ -103,7 +105,7 @@ export const luck = (year: number): number => { const r = Math.abs(Math.sin(year
 export const luckText = (year: number): string => { const v = luck(year); return v < 0.92 ? "a dry summer" : v < 1.04 ? "a fair summer" : "good rains"; };
 
 /** Share of a full crop, from when it was planted. */
-const timely = (planted: number, crop: Crop = "corn"): number => { const c = CROPS[crop]; return Math.max(0.4, 1 - Math.max(0, planted - c.bestTo) * c.latePerDay - Math.max(0, c.bestFrom - planted) * 0.01); };
+export const timely = (planted: number, crop: Crop = "corn"): number => { const c = CROPS[crop]; return Math.max(0.4, 1 - Math.max(0, planted - c.bestTo) * c.latePerDay - Math.max(0, c.bestFrom - planted) * 0.01); };
 /** Share still on the stalk this late in the year. */
 export const upright = (day: number, crop: Crop = "corn"): number => Math.max(0.3, 1 - Math.max(0, day - CROPS[crop].fallsFrom) * CROPS[crop].fallsPerDay);
 /** Share of the weight that's worth anything after drying. */
@@ -112,8 +114,18 @@ const afterDrying = (moisture: number, crop: Crop = "corn"): number => 1 - Math.
 /** Dry bushels an acre, picked on this day. `fortune` is what the year's weather did for it, as a share of a normal crop. */
 export const bushels = (planted: number, day: number, fortune: number, crop: Crop = "corn"): number => CROPS[crop].bushelsPerAcre * timely(planted, crop) * fortune * upright(day, crop) * afterDrying(stand(planted, day, crop).moisture, crop);
 
-/** What a job puts on the ground, in dollars an acre: seed and fertilizer, or spray. */
-export const inputCost = (op: Op, crop: Crop): number => op === "plant" ? CROPS[crop].seedPerAcre : op === "spray" ? CROPS[crop].spray.cost : 0;
+/**
+ * Nitrogen, in pounds an acre. A field has `start` of its own each spring, less
+ * if last year's crop went hungry, and some of what was left over.
+ */
+export const FEED = { start: 55, least: 30, most: 180, perLb: 0.72 };
+/** Share of a full crop from so much of the nitrogen it wants. The first pounds do the most good. */
+export const fedYield = (share: number): number => 1 - 0.5 * (1 - Math.min(1, Math.max(0, share))) ** 2;
+/** What's in the ground for the next crop. */
+export const leftOver = (had: number, wanted: number): number => Math.min(FEED.most, FEED.least + (FEED.start - FEED.least) * Math.min(1, had / wanted) + 0.5 * Math.max(0, had - wanted));
+
+/** What a job puts on the ground, in dollars an acre: seed, spray, or so many pounds of fertilizer. */
+export const inputCost = (op: Op, crop: Crop, pounds: number): number => op === "plant" ? CROPS[crop].seedPerAcre : op === "spray" ? CROPS[crop].spray.cost : op === "feed" ? pounds * FEED.perLb : 0;
 /** How thick weeds stand in a crop this far along, 0 to 1, if nobody sprays them. */
 export const weedy = (progress: number, crop: Crop): number => { const { from, to } = CROPS[crop].spray; return smooth(from * 0.6, to * 1.15, progress); };
 /** Share of a crop that weeds have taken by the time it's this far along. Early on they do little harm. `rough` is how much of the ground was disced, which leaves more of them. */

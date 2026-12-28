@@ -39,8 +39,10 @@ export const DAY_START_MIN = 7.5 * 60;
 export const ROW = 0.8;
 
 /** Jobs on a field. A disc works stubble up in one shallow pass, instead of plowing it. */
-export type Op = "plow" | "disc" | "plant" | "spray" | "harvest";
-export type ToolKind = "plow" | "disc" | "planter" | "drill" | "sprayer" | "wagon" | "stock" | "head";
+export type Op = "plow" | "disc" | "feed" | "plant" | "spray" | "harvest";
+/** Jobs that go over whatever is there and leave it standing: fertilizing and spraying. */
+export const goesOver = (op: string | undefined): boolean => op === "feed" || op === "spray";
+export type ToolKind = "plow" | "disc" | "spreader" | "planter" | "drill" | "sprayer" | "wagon" | "stock" | "head";
 /** How fast a job goes and what it burns, with one kind of tool. */
 export interface Work {
   speed: number; fuel: number;
@@ -52,14 +54,15 @@ export interface Work {
 export const OPS: Record<Op, { name: string; doing: string; past: string }> = {
   plow: { name: "Plow", doing: "Plowing", past: "plowed" },
   disc: { name: "Disc", doing: "Discing", past: "disced" },
+  feed: { name: "Fertilize", doing: "Fertilizing", past: "fertilized" },
   plant: { name: "Plant", doing: "Planting", past: "planted" },
   spray: { name: "Spray", doing: "Spraying", past: "sprayed" },
   harvest: { name: "Harvest", doing: "Harvesting", past: "harvested" },
 };
 /** The job each kind of tool does. */
-export const JOBS: Record<ToolKind, Op | null> = { plow: "plow", disc: "disc", planter: "plant", drill: "plant", sprayer: "spray", head: "harvest", wagon: null, stock: null };
+export const JOBS: Record<ToolKind, Op | null> = { plow: "plow", disc: "disc", spreader: "feed", planter: "plant", drill: "plant", sprayer: "spray", head: "harvest", wagon: null, stock: null };
 
-export type RigId = "plow" | "bigplow" | "disc" | "planter" | "bigplanter" | "drill" | "airdrill" | "sprayer" | "bigsprayer" | "wagon" | "cart" | "trailer" | "stock" | "head" | "bighead";
+export type RigId = "plow" | "bigplow" | "disc" | "spreader" | "bigspreader" | "planter" | "bigplanter" | "drill" | "airdrill" | "sprayer" | "bigsprayer" | "wagon" | "cart" | "trailer" | "stock" | "head" | "bighead";
 /** Something a tractor pulls, or a combine's header: how big it is and how it behaves. */
 export interface Rig {
   kind: ToolKind; name: string;
@@ -94,6 +97,8 @@ export const RIGS: Record<RigId, Rig> = {
   bigplanter: { kind: "planter", name: "planter", does: BIG_ROWS, tail: 8.2, half: 2.5, heavy: true, folds: true, pin: 2.7, box: [-6, -0.2, -2.4, -0.7, 3.6, 2.4], work: { ...WIDE, speed: 2.9, fuel: 16, back: 5.4 } },
   drill: { kind: "drill", name: "drill", does: BOTTOMS, tail: 4.5, half: 1.8, fits: true, box: [-3.8, -0.2, -1.4, -0.7, 2, 1.4], work: { ...row, speed: 2.7, fuel: 5.5, back: 3.1 } },
   airdrill: { kind: "drill", name: "drill", does: BIG_ROWS, tail: 8.8, half: 2.3, heavy: true, folds: true, pin: 2.9, box: [-8.6, -0.2, -2.2, -0.7, 3.8, 2.2], work: { ...WIDE, speed: 3.2, fuel: 17, back: 5.8 } },
+  spreader: { kind: "spreader", name: "spreader", does: 8, tail: 3.2, half: 1.4, fits: true, box: [-2.6, -0.2, -1.2, -0.7, 2, 1.2], work: { ...row, speed: 3.3, fuel: 5 } },
+  bigspreader: { kind: "spreader", name: "spreader", does: 16, tail: 7, half: 1.7, pin: 2.7, box: [-6.8, -0.2, -1.6, -0.7, 2.9, 1.6], work: { ...WIDE, speed: 4.5, fuel: 8, back: 5.4 } },
   sprayer: { kind: "sprayer", name: "sprayer", does: 8, tail: 3.6, half: 1.8, folds: true, fits: true, box: [-2.8, -0.2, -1.4, -0.7, 2.4, 1.4], work: { ...row, speed: 3.4, fuel: 5, back: 2.9 } },
   bigsprayer: { kind: "sprayer", name: "sprayer", does: 16, tail: 7.8, half: 1.8, folds: true, pin: 2.9, box: [-7.4, -0.2, -1.7, -0.7, 3.2, 1.7], work: { ...WIDE, speed: 4.6, fuel: 8, back: 5.8 } },
   wagon: { kind: "wagon", name: "wagon", does: 0, tail: 9.2, half: 1.3, fits: true, pin: 1.45, tongue: 4.85, room: 480, spout: { ahead: -6.3, side: 1.75 }, dump: 4, turn: 5, box: [-2, 0, -1.2, 2, 2.4, 1.2] },
@@ -105,13 +110,13 @@ export const RIGS: Record<RigId, Rig> = {
 };
 export const rigOf = (kind: ToolKind, does: number): Rig => Object.values(RIGS).find((r) => r.kind === kind && r.does === does)!;
 /** What a job needs on the back. Wheat goes in with a drill. */
-export const toolFor = (op: Op, crop: Crop = "corn"): ToolKind => op === "harvest" ? "head" : op === "spray" ? "sprayer" : op === "plant" ? (crop === "wheat" ? "drill" : "planter") : op;
+export const toolFor = (op: Op, crop: Crop = "corn"): ToolKind => op === "harvest" ? "head" : op === "spray" ? "sprayer" : op === "feed" ? "spreader" : op === "plant" ? (crop === "wheat" ? "drill" : "planter") : op;
 /** What a job takes with a tool, or with the ordinary one for it. */
 export const workOf = (op: Op, rig: Rig | null = null): Work => (rig && JOBS[rig.kind] === op ? rig : RIGS[toolFor(op) as RigId]).work!;
 /** Seconds a big tool takes to fold up for the road, or out again. */
 export const FOLD_SECONDS = 9;
 /** Tools by kind: what to call one, and how far the ordinary one reaches. */
-export const TOOLS = Object.fromEntries((["plow", "disc", "planter", "drill", "sprayer", "wagon", "stock", "head"] as const).map((k) => [k, RIGS[k]])) as Record<ToolKind, Rig>;
+export const TOOLS = Object.fromEntries((["plow", "disc", "spreader", "planter", "drill", "sprayer", "wagon", "stock", "head"] as const).map((k) => [k, RIGS[k]])) as Record<ToolKind, Rig>;
 /** From the tractor's axle to the middle of the ordinary wagon. */
 export const PLOW_PIN = RIGS.bigplow.pin!, PLANTER_PIN = RIGS.bigplanter.pin!;
 /** Where the combine's auger lets grain fall: ahead of its axle, and off its left side. */
@@ -197,7 +202,7 @@ export const MAKES: Record<Make, { model: string; spec: typeof TRACTOR; tires: T
   harvester: { model: "Harlan 880 8-row", spec: HARVESTER, tires: [...[1, -1].flatMap((s) => [1.22, 1.98].map((z) => ({ dx: 0, dz: s * z, w: 0.6, rear: true }))), ...[1, -1].map((s) => ({ dx: -4.7, dz: s * 1.25, w: 0.5, rear: false }))], paint: "#e2a100" },
 };
 /** Machines you can buy new, up to `most` of each. */
-export type Ware = "pickup" | "duals" | "quad" | "harvester" | "disc" | "bigplow" | "bigplanter" | "airdrill" | "bigsprayer" | "cart" | "trailer";
+export type Ware = "pickup" | "duals" | "quad" | "harvester" | "disc" | "bigplow" | "bigplanter" | "airdrill" | "bigspreader" | "bigsprayer" | "cart" | "trailer";
 export const WARES: Record<Ware, { name: string; blurb: string; price: number; most: number; called: string[]; /** What it is, if it's a tool. */ tool?: RigId }> = {
   pickup: { name: "One-ton pickup", blurb: "Takes fuel out to tractors in the field, and pulls the grain trailer.", price: 39000, most: 2, called: ["Buck", "Dusty"] },
   duals: { name: "380 Dually", blurb: "380 horsepower on dual rear tires. Pulls the big tools.", price: 68000, most: 2, called: ["Brutus", "Duke"] },
@@ -207,6 +212,7 @@ export const WARES: Record<Ware, { name: string; blurb: string; price: number; m
   bigplow: { name: "8-bottom plow", blurb: "Turns twice the ground on every pass. Needs a big tractor.", price: 26000, most: 2, called: ["Big plow", "Second big plow"], tool: "bigplow" },
   bigplanter: { name: "16-row planter", blurb: "Plants four times the corn on every pass. Needs a big tractor.", price: 58000, most: 2, called: ["Big planter", "Second big planter"], tool: "bigplanter" },
   airdrill: { name: "42-foot air drill", blurb: "Drills four times the wheat on every pass. Needs a big tractor.", price: 54000, most: 2, called: ["Air drill", "Second air drill"], tool: "airdrill" },
+  bigspreader: { name: "5-ton spreader", blurb: "Throws fertilizer twice as wide, and faster. Any tractor can pull it.", price: 17500, most: 2, called: ["Big spreader", "Second big spreader"], tool: "bigspreader" },
   bigsprayer: { name: "42-foot sprayer", blurb: "Covers twice the crop, and faster. Any tractor can pull it.", price: 21000, most: 2, called: ["Big sprayer", "Second big sprayer"], tool: "bigsprayer" },
   cart: { name: "Grain cart", blurb: "Holds 1,000 bushels and empties itself fast. Needs a big tractor.", price: 36000, most: 2, called: ["Grain cart", "Second cart"], tool: "cart" },
   trailer: { name: "Gooseneck grain trailer", blurb: "Hauls 460 bushels to the elevator behind the pickup, at road speed.", price: 14500, most: 2, called: ["Gooseneck", "Second gooseneck"], tool: "trailer" },

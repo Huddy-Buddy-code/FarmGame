@@ -10,7 +10,7 @@ import { clodGeometry } from "./land/soilart";
 const MAX = 2400;
 interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; grow: number; life: number; color: THREE.Color; alpha: number; gravity: number; drag: number; hard: number }
 
-const WATER = new THREE.Color("#dceaf0"), SPARK = new THREE.Color(6, 3.2, 0.9), DUST = new THREE.Color("#a8916f"), SOIL = new THREE.Color("#3f2c20"), HUSK = new THREE.Color("#cbb27c"), GRAIN = { corn: new THREE.Color("#dba53a"), wheat: new THREE.Color("#c79c63") }, CHAFF = new THREE.Color("#e0c078"), POWDER = new THREE.Color("#e9f0f7");
+const PRILL = new THREE.Color("#e6e3d8"), WATER = new THREE.Color("#dceaf0"), SPARK = new THREE.Color(6, 3.2, 0.9), DUST = new THREE.Color("#a8916f"), SOIL = new THREE.Color("#3f2c20"), HUSK = new THREE.Color("#cbb27c"), GRAIN = { corn: new THREE.Color("#dba53a"), wheat: new THREE.Color("#c79c63") }, CHAFF = new THREE.Color("#e0c078"), POWDER = new THREE.Color("#e9f0f7");
 const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 
 export class Effects {
@@ -28,7 +28,7 @@ export class Effects {
   dust = 1;
   private readonly clods = new THREE.InstancedMesh(clodGeometry(4, 0), new THREE.MeshStandardMaterial({ color: "#38271b", roughness: 0.95 }), 320);
   private readonly thrown: { at: THREE.Vector3; v: THREE.Vector3; spin: THREE.Euler; size: number }[] = [];
-  private due = { smoke: 0, dust: 0, soil: 0, haze: 0, water: 0, husk: 0, grain: 0, splash: 0, powder: 0, mist: 0 };
+  private due = { smoke: 0, dust: 0, soil: 0, haze: 0, water: 0, husk: 0, grain: 0, splash: 0, powder: 0, mist: 0, prill: 0 };
 
   constructor() {
     const g = new THREE.BufferGeometry();
@@ -165,6 +165,14 @@ export class Effects {
       for (let i = this.count("haze", 5.5 * t.width * hard * this.dust * few, dt); i > 0; i--) {
         const on = -back - rand(0, 1.8) - Math.random() * gone, z = rand(-w, w);
         this.emit({ x: q.x + qc * on - qs * z, y: rand(0.1, 0.5), z: q.z + qs * on + qc * z, vx: rand(0.3, 1.5), vy: rand(0.15, 0.7), vz: rand(-0.8, 0.1), size: rand(0.6, 1.3), grow: rand(0.8, 1.8), life: rand(1, 3.2), color: DUST, alpha: rand(0.02, 0.05), drag: 0.7 });
+      }
+    }
+    if (t.cutting === "feed") {
+      // Granules flung out to both sides in a wide fan, and a little dust off them.
+      const q = t.toolPose, qc = Math.cos(q.h), qs = Math.sin(q.h), w = t.width / 2, back = t.how.back;
+      for (let i = this.count("prill", 60 * t.width * few, dt); i > 0; i--) {
+        const a = Math.PI + rand(-1.25, 1.25), v = w * rand(0.8, 1.9), dusty = Math.random() < 0.06, on = -back - Math.random() * gone, z = rand(-0.4, 0.4), out = Math.sin(a) * v, off = Math.cos(a) * v * 0.5;
+        this.emit({ x: q.x + qc * on - qs * z, y: 0.85, z: q.z + qs * on + qc * z, vx: qc * off - qs * out, vy: rand(0.5, 1.5), vz: qs * off + qc * out, size: dusty ? 0.35 : rand(0.035, 0.06), grow: dusty ? 1.2 : 0, life: dusty ? rand(0.5, 1.1) : rand(0.45, 0.75), color: PRILL, alpha: dusty ? 0.08 : 0.95, gravity: dusty ? 0.3 : 4.5, drag: dusty ? 1.6 : 0.5, hard: dusty ? 0 : 0.8 });
       }
     }
     if (t.cutting === "spray") {

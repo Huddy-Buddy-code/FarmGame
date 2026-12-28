@@ -29,9 +29,9 @@ interface Called { kind: Kind; at: number; long: number }
 interface Spell extends Called { much: number; called?: boolean }
 
 /** Too wet to work above this, and dry enough to start again below the second. */
-const LIMIT: Record<Op, [number, number]> = { plow: [0.6, 0.5], disc: [0.57, 0.47], spray: [0.68, 0.58], plant: [0.54, 0.44], harvest: [0.66, 0.56] };
+const LIMIT: Record<Op, [number, number]> = { plow: [0.6, 0.5], disc: [0.57, 0.47], spray: [0.68, 0.58], feed: [0.64, 0.54], plant: [0.54, 0.44], harvest: [0.66, 0.56] };
 /** Inches an hour that sends everyone in, and snow too deep to work in. */
-const POURING = 0.045, BURIED: Record<Op, number> = { plow: 1.5, disc: 1, plant: 1, spray: 0.3, harvest: 4 };
+const POURING = 0.045, BURIED: Record<Op, number> = { plow: 1.5, disc: 1, plant: 1, spray: 0.3, feed: 0.5, harvest: 4 };
 /** Spray washes off in much less rain, and blows about in a strong wind. */
 const DAMP = 0.012, GUSTY = 0.47;
 /** Ground frozen this hard carries a combine, however wet it was. */

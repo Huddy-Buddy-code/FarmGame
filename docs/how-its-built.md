@@ -17,7 +17,7 @@ Everything in `src/game/` is rules: no graphics, fully tested. Everything in `sr
 | `src/view/` | `stage.ts` is the camera and light, and draws the rest. `kit.ts` has the shared materials and shapes, `structures.ts` the buildings, `overlay.ts` rings and routes, `effects.ts` dust and smoke, `seen.ts` what's in view. |
 | `src/view/land/` | Ground, soil, grass, snow, the yard, and the countryside around it. |
 | `src/view/plants/` | Crops, weeds, trees, and what's scattered on the ground. |
-| `src/view/machines/` | `machines.ts` is the small tractors and plow, `bigrigs.ts` the big tractors, `harvest.ts` the planter, wagon and combine, `wide.ts` the big planter and harvester. Then tillage, sprayers, haulers and lights. |
+| `src/view/machines/` | `machines.ts` is the small tractors and plow, `bigrigs.ts` the big tractors, `harvest.ts` the planter, wagon and combine, `wide.ts` the big planter and harvester. Then tillage, sprayers, spreaders, haulers and lights. |
 | `src/view/cattle/`, `sky/`, `photos/` | The cows; weather, light and the finishing pass; and the photo textures. |
 | `src/ui/` | `controls.ts` turns clicks and keys into orders, `hud.ts` is the panels, `minimap.ts` the corner map, `store.ts` saving. |
 | `tests/` | One file per subject, helpers in `tests/help/`. Long field runs have a file each so they run at once. |

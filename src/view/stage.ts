@@ -25,6 +25,7 @@ import { Finish } from "./sky/finish";
 import { CombineModel, PlanterModel, WagonModel } from "./machines/harvest";
 import { CartModel, StockModel, TrailerModel, pickupShape } from "./machines/haulers";
 import { BigSprayerModel, SprayerModel } from "./machines/sprayers";
+import { BigSpreaderModel, SpreaderModel } from "./machines/spreaders";
 import { AirDrillModel, DiscModel, DrillModel } from "./machines/tillage";
 import { BigPlanterModel, HARVESTER } from "./machines/wide";
 import { sift } from "./plants/scatter";
@@ -50,7 +51,7 @@ import { Weeds } from "./plants/weeds";
 
 /** How each kind of tool is drawn. */
 interface ToolModel { readonly root: THREE.Group; readonly unit: Tool; readonly skin: MachineSkin; update(dt: number): void }
-const MODELS: Partial<Record<RigId, new (t: Tool) => ToolModel>> = { plow: PlowModel, bigplow: BigPlowModel, disc: DiscModel, planter: PlanterModel, bigplanter: BigPlanterModel, drill: DrillModel, airdrill: AirDrillModel, sprayer: SprayerModel, bigsprayer: BigSprayerModel, wagon: WagonModel, cart: CartModel, trailer: TrailerModel, stock: StockModel };
+const MODELS: Partial<Record<RigId, new (t: Tool) => ToolModel>> = { plow: PlowModel, bigplow: BigPlowModel, disc: DiscModel, planter: PlanterModel, bigplanter: BigPlanterModel, drill: DrillModel, airdrill: AirDrillModel, spreader: SpreaderModel, bigspreader: BigSpreaderModel, sprayer: SprayerModel, bigsprayer: BigSprayerModel, wagon: WagonModel, cart: CartModel, trailer: TrailerModel, stock: StockModel };
 
 /** What's under the pointer, and the spot on the ground there. */
 export interface Target { ground: Pt | null; tractor?: Tractor; tool?: Tool; building?: Building; field?: Field; /** The cows' pasture. */ herd?: boolean }

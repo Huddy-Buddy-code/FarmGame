@@ -66,10 +66,11 @@ Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `mo
 
 ## The rest of the line
 
-`RIGS` in `config.ts` has every tool: what it does, its size, how it hitches and what its work takes. `MODELS` in `stage.ts` says which model draws it (`tillage.ts`, `sprayers.ts`, `haulers.ts`).
+`RIGS` in `config.ts` has every tool: what it does, its size, how it hitches and what its work takes. `MODELS` in `stage.ts` says which model draws it (`tillage.ts`, `sprayers.ts`, `spreaders.ts`, `haulers.ts`).
 
 - **Disc:** a quicker way than plowing to get stubble ready. It leaves more weeds (`Soil.rough`).
 - **Drills:** wheat needs one, corn needs a planter (`toolFor`). Every farm has an old drill; the air drill does four times as much.
+- **Fertilizing:** corn wants 180 pounds of nitrogen an acre, wheat 110, and ground that's had none has 55 (`FEED` in `crop.ts`). A field left at 55 still makes about 76% of its corn, or 88% of its wheat. It goes on once the ground is worked up, or on a crop that's still short enough to drive over. Fed what it wants, a crop leaves the ground at 55 again; half of anything unused washes out over winter. Seed and fertilizer used to be one price, and still add up to the same. Crops that were up before there was fertilizer count as fed.
 - **Spraying:** weeds come up with every crop. They hardly matter early and take up to 20% of corn or 14% of wheat by the time the crop is tall, more on disced ground (`weedLoss` in `crop.ts`). There's a window: after the weeds are up, before the crop is too tall to drive over. It needs a dry, calm day. Crops that were up before there were weeds count as clean.
 - `weeds.ts` draws the weeds near the camera, and `soilart.ts` tints the ground between the rows from afar. Sprayed strips turn yellow over a few days.
 - **Grain cart:** 1,000 bushels with its own auger, behind a big tractor. **Gooseneck trailer:** 460 bushels at road speed, behind the pickup only (`truck`).
@@ -80,7 +81,9 @@ Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `mo
 
 - **The bar:** date (skip ahead), weather, speed, **Next day**, money, **Buy**, **Menu**. One panel opens at a time, under the bar, and `Esc` closes it.
 - **Buy** has a tab each for buildings, machines, tools and cattle. **Menu** has saving, the list of keys (`HELP` in `hud.ts`: keep it true) and how the farm looks.
-- **The card** (bottom left) is whatever's picked. It should always offer what you'd want to do next: a tank, wash pad or shop lists who needs it, and a field has its next job.
+- **The card** (bottom left) is whatever's picked. It should always offer what you'd want to do next: a tank, wash pad or shop lists who needs it, and a field has its jobs.
+- **A field's card** says how the crop, nitrogen, weeds and ground are doing, then lists its jobs with the best next one marked. Clicking a job opens the choice of tractor and tool (combine and wagons for a harvest), with the best free pair already picked (`Controls.setUp`, `Plan`). To do rows open the same thing; Shift+click on one skips the choosing. An order that names a tool (`tool` in `Order`) waits for that one.
+- **History**, under it, has what's been done this season (`soil.when`) and up to 12 past seasons (`soil.past`), with yield, profit, and what held it back.
 - Say only what's true today: a crop that isn't ripe is "on course for" its bushels.
 - The bar is close to its limit. After adding to it, check it against To Do at every width in the `@media` rules.
 

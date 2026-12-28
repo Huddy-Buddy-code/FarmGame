@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Crop } from "../src/game/crops/crop";
-import { CROPS, ROTATION, bushels, dayOf, dryDay, price } from "../src/game/crops/crop";
+import { CROPS, FEED, ROTATION, bushels, dayOf, dryDay, price } from "../src/game/crops/crop";
 import { Farm } from "../src/game/farm";
 import type { SoilGrid } from "../src/game/land/soil";
 import { farm, runUntil } from "./help/help";
@@ -8,7 +8,7 @@ import { farm, runUntil } from "./help/help";
 /** A year on a field: in, up, and off again. */
 const sow = (s: SoilGrid, crop: Crop): void => { s.begin("plow"); s.finish("plow"); s.crop = crop; s.begin("plant"); s.finish("plant"); s.finish("spray"); s.planted = dayOf(crop === "corn" ? 5 : 4, 1); };
 const reap = (s: SoilGrid): void => { s.begin("harvest"); s.finish("harvest"); };
-const gain = (s: SoilGrid): number => { const day = Math.ceil(dryDay(s.planted, s.crop)!); return s.yield(day, 1) / bushels(s.planted, day, 1, s.crop) / (1 - s.weeds(day)); };
+const gain = (s: SoilGrid): number => { const day = Math.ceil(dryDay(s.planted, s.crop)!); return s.yield(day, 1) / bushels(s.planted, day, 1, s.crop) / (1 - s.weeds(day)) / s.feeds(); };
 
 describe("rotation", () => {
   it("pays extra for a different crop, and takes nothing off for the same one", () => {
@@ -19,7 +19,7 @@ describe("rotation", () => {
   });
 
   it("makes wheat then corn worth more than corn twice, but not by much", () => {
-    const net = (crop: Crop, share: number): number => { const p = dayOf(crop === "corn" ? 5 : 4, 1), day = Math.ceil(dryDay(p, crop)!); return bushels(p, day, 1, crop) * share * price(day, crop) - CROPS[crop].seedPerAcre; };
+    const net = (crop: Crop, share: number): number => { const p = dayOf(crop === "corn" ? 5 : 4, 1), day = Math.ceil(dryDay(p, crop)!); return bushels(p, day, 1, crop) * share * price(day, crop) - CROPS[crop].seedPerAcre - (CROPS[crop].feed - FEED.start) * FEED.perLb; };
     const same = net("corn", 1) * 2, turns = net("wheat", ROTATION) + net("corn", ROTATION);
     console.log(`ROTATION two years an acre: corn twice $${same.toFixed(0)}, wheat then corn $${turns.toFixed(0)}`);
     expect(turns).toBeGreaterThan(same);

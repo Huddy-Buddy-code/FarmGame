@@ -169,7 +169,7 @@ describe("hauling and fuel", () => {
     const old = f.pack(); old.tools = old.tools.filter((p) => p.id < 90); a.home = { x: -55.5, z: 0, h: 0 };
     old.tools[0]!.pose = { ...old.tools[0]!.pose, z: 0 }; old.tools[0]!.home = { x: -55.5, z: 0, h: 0 };
     const g = new Farm(); g.unpack(old);
-    expect(g.tools.length).toBe(8);
+    expect(g.tools.length).toBe(9);
     const drill = g.tools.find((p) => p.kind === "drill")!; expect(gap(drill.pose, g.tools[0]!.pose)).toBeGreaterThan(3); expect(g.whyNotHome(drill, drill.home)).toBeNull();
     expect(WHEAT.spray.cost).toBeGreaterThan(0);
   });

@@ -17,8 +17,8 @@ export const furrows = (m: Marks): string => { const out: number[] = []; for (le
 export const rolled = (m: Marks): number => { let d = 0; for (let i = 0; i < m.count; i++) { const o = i * STRIDE; if (m.data[o + 12] !== CUT) d += m.data[o + 9]! - m.data[o + 8]!; } return d; };
 /** A farm with plenty of everything, always fair weather, and both tractors handed over. */
 export const farm = (): { f: Farm; a: Tractor; b: Tractor } => { const f = new Farm(), [a, b] = f.tractors as [Tractor, Tractor]; f.setWeather(false); f.money = 1e5; a.fuel = b.fuel = TRACTOR.tankGal; return { f, a, b }; };
-/** Put a field straight to corn, sown on `day`, with no weeds in it. */
-export const plantNow = (f: Farm, id: string, day: number): void => { const s = f.soil(id); s.begin("plow"); s.finish("plow"); s.begin("plant"); s.finish("plant"); s.finish("spray"); s.planted = day; };
+/** Put a field straight to corn, sown on `day`, with no weeds in it and all the nitrogen it wants. */
+export const plantNow = (f: Farm, id: string, day: number): void => { const s = f.soil(id); s.begin("plow"); s.finish("plow"); s.begin("plant"); s.finish("plant"); s.finish("spray"); s.feedFor("corn"); s.finish("feed"); s.planted = day; };
 /** Somewhere open to build, facing the viewer. */
 export const OPEN: Pose = { x: -25, z: 24, h: Math.PI / 2 };
 /** Let real seconds go by, for skipping days. */

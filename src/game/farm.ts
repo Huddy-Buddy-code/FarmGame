@@ -5,7 +5,7 @@
  */
 import { BAY, KINDS, bayAt, bayPose, depthInBox, into, outOf, overlap, saleStop, spotOf } from "./buildings";
 import type { Box, Building, BuildKind, Placed, Service } from "./buildings";
-import { DAY_START_MIN, MAKES, OBSTACLES, OPS, PROPS, RIGS, WARES, WEATHERING, YARD, YARD_TREES } from "./config";
+import { DAY_START_MIN, MAKES, OBSTACLES, OPS, PROPS, RIGS, WARES, WEATHERING, YARD, YARD_TREES, goesOver } from "./config";
 import type { Make, Op, Pose, ToolKind, Ware } from "./config";
 import { CORN, CROPS, WHEAT, YEAR, dateText, dayAt, dayOf, dryDay, fitDay, luck, luckText, season } from "./crops/crop";
 import type { Crop } from "./crops/crop";
@@ -84,7 +84,7 @@ export class Farm {
     new Tool(1, "plow", "Old plow", { x: -57, z: -12, h: 0 }, 0.62), new Tool(2, "plow", "Spare plow", { x: -57, z: -5, h: 0 }, 0.8),
     new Tool(3, "planter", "Planter", { x: -9, z: -21, h: Math.PI }), new Tool(4, "wagon", "Red wagon", { x: -3, z: -2, h: Math.PI }), new Tool(5, "wagon", "Grey wagon", { x: -3, z: 4.5, h: Math.PI }),
     // Their numbers leave room for whatever was bought on farms from before they came.
-    new Tool(90, "drill", "Old drill", { x: -55.5, z: 0, h: 0 }), new Tool(91, "sprayer", "Old sprayer", { x: -55.5, z: 6, h: 0 }),
+    new Tool(90, "drill", "Old drill", { x: -55.5, z: 0, h: 0 }), new Tool(91, "sprayer", "Old sprayer", { x: -55.5, z: 6, h: 0 }), new Tool(93, "spreader", "Old spreader", { x: -55.5, z: 12, h: 0 }),
     new Tool(92, "stock", "Stock trailer", { x: -67.5, z: 3, h: -Math.PI / 2 }),
   ];
   buildings: Building[] = [
@@ -273,8 +273,8 @@ export class Farm {
   }
   /** `route`, a bit at a time. */
   routing(t: Tractor, to: Pt & { h?: number }, also: Tractor | null = null, from: Pose | null = null): Generator<void, PathPoint[], void> {
-    // Go round a crop, unless it's being sprayed, and round fresh plowing too, unless there's more work to do on it.
-    const kept = this.soils.flatMap((s) => { const mine = t.order !== null && "field" in t.order && t.order.field === s.field.id; return s.share(PLANTED) > 0 && !(mine && t.order!.kind === "spray" && t.field === s) ? [{ s, state: PLANTED }] : s.share(PLOWED) > 0.98 && !(mine && t.field === s) && !(mine && t.order!.kind === "plant") ? [{ s, state: PLOWED }] : []; });
+    // Go round a crop, unless it's being sprayed or fed, and round fresh plowing too, unless there's more work to do on it.
+    const kept = this.soils.flatMap((s) => { const mine = t.order !== null && "field" in t.order && t.order.field === s.field.id; return s.share(PLANTED) > 0 && !(mine && goesOver(t.order!.kind) && t.field === s) ? [{ s, state: PLANTED }] : s.share(PLOWED) > 0.98 && !(mine && t.field === s) && !(mine && t.order!.kind === "plant") ? [{ s, state: PLOWED }] : []; });
     this.roads.planted = kept.length ? (x, z) => kept.some(({ s, state }) => s.at(x, z) === state) : null;
     this.roads.working = ({ id }) => this.combineOn(id, true) !== null || (t.order?.kind === "haul" && t.order.field === id);
     const { shape } = t;
@@ -335,8 +335,9 @@ export class Farm {
     return over;
   }
 
-  freeTool(t: Tractor, kind: ToolKind): Tool | null {
-    return this.tools.filter((p) => p.kind === kind && !p.by && t.pulls(p) && !this.tractors.some((o) => o !== t && o.fetching === p)).sort((a, b) => b.bottoms - a.bottoms || far(a.pose, t.pose) - far(b.pose, t.pose))[0] ?? null;
+  /** The best tool of a kind nobody has, or the one asked for, by number, if nobody has that. */
+  freeTool(t: Tractor, kind: ToolKind, want?: number): Tool | null {
+    return this.tools.filter((p) => p.kind === kind && (want === undefined || p.id === want) && !p.by && t.pulls(p) && !this.tractors.some((o) => o !== t && o.fetching === p)).sort((a, b) => b.bottoms - a.bottoms || far(a.pose, t.pose) - far(b.pose, t.pose))[0] ?? null;
   }
 
   /** A pickup with nothing to do that could take a machine some fuel. */
@@ -607,13 +608,16 @@ export class Farm {
     }
     if (op === "plow" || op === "disc") return up ? `There's ${s.crop} growing` : this.outOfSeason(op) ?? (s.share(BEFORE.plow) <= 0 ? "Already worked up" : null);
     if (op === "spray") return !up ? "Nothing's growing" : s.next !== "harvest" ? "Finish planting it first" : s.done("spray") ? "Already sprayed" : this.outOfSeason(op, s.crop, s);
+    if (op === "feed") return up && s.next !== "harvest" ? "Finish planting it first" : s.unfed(crop) <= 0.015 ? "It has all it needs" : this.outOfSeason(op, crop, s);
     if (s.next !== "plant") return up ? "Already planted" : "Plow it first";
     return this.outOfSeason(op, crop);
   }
   /** Why it's the wrong time of year for a job, or null. */
   outOfSeason(op: Op, crop: Crop = "corn", s?: SoilGrid): string | null {
     if (op === "spray" && s) { const { from, to } = this.sprayDays(s); return this.day < from ? `No weeds up until ${dateText(from)}` : this.day > to ? `The ${s.crop} is too tall to spray` : null; }
-    if (op === "plow" || op === "disc") return this.day < dayOf(3, 10) || this.day > dayOf(12, 8) ? "The ground is frozen" : null;
+    // A spreader can't get over a crop any later than a sprayer can.
+    if (op === "feed" && s?.stand(this.day) && this.day > this.sprayDays(s).to) return `The ${s.crop} is too tall to drive over`;
+    if (op === "plow" || op === "disc" || op === "feed") return this.day < dayOf(3, 10) || this.day > dayOf(12, 8) ? "The ground is frozen" : null;
     const { plantFrom, plantTo } = CROPS[crop];
     if (op === "plant") return this.day < plantFrom ? `Too cold for ${crop} until ${dateText(plantFrom)}` : this.day > plantTo ? `Too late for ${crop} this year` : null;
     return null;
@@ -626,8 +630,10 @@ export class Farm {
   /** What to plant on a field unless told otherwise: more of the same if it's been started, or else corn, or wheat before it's warm enough for that. */
   cropFor(s: SoilGrid): Crop { return s.share(PLANTED) > 0 ? s.crop : this.day < CORN.plantFrom ? "wheat" : "corn"; }
 
-  /** Dry bushels an acre on a field if it were picked today, after what the summer and any storms did to it. */
-  yield(s: SoilGrid): number { return s.yield(this.day, this.weather.off ? luck(this.year) : this.weather.luck(this.year, s.crop === "wheat" ? Math.min(this.day, s.ripe ?? this.day) : this.day)) * (1 - this.flattened(s)); }
+  /** Dry bushels an acre on a field if it were picked today, or on some later `day`, after what the summer and any storms have done to it so far. */
+  yield(s: SoilGrid, day = this.day): number { return s.yield(day, this.weather.off ? luck(this.year) : this.weather.luck(this.year, s.crop === "wheat" ? Math.min(this.day, s.ripe ?? this.day) : this.day)) * (1 - this.flattened(s)); }
+  /** The same for a crop that's still growing, once it has ripened and dried as things stand now. */
+  onCourse(s: SoilGrid): number { return this.yield(s, Math.min(dryDay(s.planted, s.crop) ?? YEAR, CROPS[s.crop].fallsFrom)); }
   /** Share of a field's ripe crop that storms have laid flat. */
   flattened(s: SoilGrid): number { const c = s.stand(this.day); return c && c.progress >= 1 && s.ripe ? this.weather.flattened(this.year, s.ripe, this.hour / 24 + 1) : 0; }
 
@@ -718,7 +724,7 @@ export class Farm {
     this.day = 1;
     this.year++;
     this.feed();
-    for (const s of this.soils) if (s.lose()) this.notice(`Winter took the ${s.crop} on the ${s.field.name.toLowerCase()}.`, "warn");
+    for (const s of this.soils) if (s.lose(this.year - 1)) this.notice(`Winter took the ${s.crop} on the ${s.field.name.toLowerCase()}.`, "warn");
     // Snow and frost wipe the ground clean, except where it's been worked up.
     for (const t of this.tractors) t.liftTracks();
     this.marks.keep((kind, x, z) => (kind === CUT || kind === DISCED) && fieldAt(x, z) !== null && this.soils.some((s) => s.field === fieldAt(x, z) && !s.share(BEFORE.plow)));
