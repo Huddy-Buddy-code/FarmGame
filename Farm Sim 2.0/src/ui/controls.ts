@@ -223,7 +223,7 @@ export class Controls {
     const able = this.picked.filter((t) => t.can(o)), who = o.kind === "hitch" ? able.slice(0, 1) : able;
     if (!who.length) { const p = o.kind === "hitch" ? this.farm.tools.find((q) => q.id === o.tool) : undefined; this.say(p && this.picked.some((t) => !t.combine) ? needs(p) : `${this.picked[0]!.name} can't do that.`, "warn"); return false; }
     if (o.kind === "move") {
-      const ok = who.map((_, i) => this.farm.roads.standable(...this.spread(o, i, who.length)));
+      const ok = who.map((t, i) => this.farm.openSpot(t, ...this.spread(o, i, who.length)));
       if (!ok[0]) { this.say("Can't drive there.", "warn"); if (at) this.stage.overlay.ping(at.x, at.z, false); return false; }
       who.forEach((t, i) => { const p = ok[i]; if (p) t.give({ kind: "move", ...p }, later); });
     } else {

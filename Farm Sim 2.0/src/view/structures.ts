@@ -165,7 +165,7 @@ function saleBarn(k: Kit): void {
   };
   const L = -15, G0 = -12.45, G1 = -7.55;
   rail(L, Z0, X0, Z0); rail(L, Z0, L, 7); rail(L, 7, G0, 7); rail(G1, 7, X0, 7); rail(L, 0.6, G0, 0.6); rail(G1, 0.6, X0, 0.6); rail(-10, Z0, -10, -1.4);
-  const g = "#a9b0ae"; for (const y of [0.3, 0.55, 0.8, 1.05, 1.3]) k.bar([G0, y, 7.1], [G0 - 0.5, y, 11.6], 0.024, g, GALV, 7); for (const t of [0.02, 0.5, 1]) k.bar([G0 - 0.5 * t, 0.3, 7.1 + 4.5 * t], [G0 - 0.5 * t, 1.3, 7.1 + 4.5 * t], 0.024, g, GALV, 7);
+  const g = "#a9b0ae"; for (const y of [0.3, 0.55, 0.8, 1.05, 1.3]) k.bar([G0, y, 6.9], [G0 - 0.5, y, 2.4], 0.024, g, GALV, 7); for (const t of [0.02, 0.5, 1]) k.bar([G0 - 0.5 * t, 0.3, 6.9 - 4.5 * t], [G0 - 0.5 * t, 1.3, 6.9 - 4.5 * t], 0.024, g, GALV, 7);
   k.box(2, 0.45, 0.6, "#8d9594", { at: [-14.4, 0.3, -3], rot: [0, Math.PI / 2, 0] }, GALV).box(1.8, 0.02, 0.45, "#1b2622", { at: [-14.4, 0.5, -3], rot: [0, Math.PI / 2, 0] }, { rough: 0.06 });
 }
 

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { YARD, YARD_TREES } from "../game/config";
 import { FIELDS } from "../game/land";
+import { HEDGE, POLES, POLE_Z, STRAW } from "../game/solid";
 import { Kit, propMaterial, seeded } from "./kit";
 import type { Finish } from "./kit";
 import { GRASS } from "./grass";
@@ -181,16 +182,15 @@ export class Scenery {
     fence(p, [[-79, 34], [-54, 34], [-54, 30]], rnd);
     // Round bales lined up across the lane from the bins.
     for (const [x, z, a] of [[10.6, -49.5, 0.1], [13, -49.7, 0.05], [15.4, -49.5, 0.12], [17.8, -49.8, 0.02], [14.2, -46.7, 1.4]] as const) roundBale(p, x, z, a);
-    for (let i = 0; i < 9; i++) squareBale(p, -50.5 + (i % 3) * 1.15 - (i > 5 ? 0.5 : 0), 0.25 + Math.floor(i / 3) * 0.5, -40.5 + (i % 2) * 0.1, (rnd() - 0.5) * 0.15);
+    for (let i = 0; i < 9; i++) squareBale(p, STRAW.x - 1.1 + (i % 3) * 1.15 - (i > 5 ? 0.5 : 0), 0.25 + Math.floor(i / 3) * 0.5, STRAW.z + (i % 2) * 0.1, (rnd() - 0.5) * 0.15);
     // Mailbox, poles and wire along the road.
     p.box(0.12, 1.1, 0.12, "#6d5a43", { at: [-45.6, 0.55, -53] }); p.round(0.3, 0.3, 0.6, 0.12, "#8b9191", { at: [-45.6, 1.2, -53] }, STEEL); p.box(0.03, 0.2, 0.12, "#b5412c", { at: [-45.42, 1.38, -52.9] });
-    const poles = [-190, -152, -114, -76, -38, 0, 38, 76, 114, 152, 190];
-    poles.forEach((x, i) => {
-      p.tube(0.11, 0.15, 8.5, "#5b4a39", { at: [x, 4.2, -52.8] }, WOOD, 8); p.box(0.12, 0.14, 1.9, "#5b4a39", { at: [x, 7.9, -52.8] }, WOOD);
-      const nx = poles[i + 1];
+    POLES.forEach((x, i) => {
+      p.tube(0.11, 0.15, 8.5, "#5b4a39", { at: [x, 4.2, POLE_Z] }, WOOD, 8); p.box(0.12, 0.14, 1.9, "#5b4a39", { at: [x, 7.9, POLE_Z] }, WOOD);
+      const nx = POLES[i + 1];
       if (nx !== undefined) for (const dz of [-0.8, 0.8]) for (let j = 0; j < 8; j++) {
         const y = (t: number): number => 8.05 - 4 * t * (1 - t) * 1.1, a = j / 8, b = (j + 1) / 8;
-        p.bar([x + (nx - x) * a, y(a), -52.8 + dz], [x + (nx - x) * b, y(b), -52.8 + dz], 0.02, "#2b2b2b", {}, 3);
+        p.bar([x + (nx - x) * a, y(a), POLE_Z + dz], [x + (nx - x) * b, y(b), POLE_Z + dz], 0.02, "#2b2b2b", {}, 3);
       }
     });
     // Windmill tower and stock tank.
@@ -204,10 +204,7 @@ export class Scenery {
     const trunks = new Kit(14), grove = new Grove(trunks, rnd);
     const leaves = { maple: ["#c4622b", "#d58a34", "#b5482a", "#cf7a2e"], gold: ["#d3a63f", "#c08c34", "#dcb95a"], oak: ["#8d7a35", "#a5803a", "#7a7236", "#b08a3e"], fir: ["#3d5438", "#4a6140", "#344a34"] };
     for (const [x, z, size, kind] of YARD_TREES) grove.tree(x, z, size, leaves[kind], kind);
-    for (let i = 0; i < 15; i++) { // hedgerow brush on the outer edges, in clumps
-      const t = rnd(), [x, z] = i % 3 ? [-80 + t * 84, 48.5] : [-82, -50 + t * 96];
-      for (let j = 0; j < 3; j++) grove.shrub(x + (rnd() - 0.5) * (i % 3 ? 5 : 1.4), z + (rnd() - 0.5) * (i % 3 ? 1.4 : 5), 1.1 + rnd() * 1.1, (i + j) % 4 ? leaves.oak : leaves.maple);
-    }
+    for (const [x, z, h, maple] of HEDGE) grove.shrub(x, z, h, maple ? leaves.maple : leaves.oak);
     for (let i = 0; i < 12; i++) grove.shrub(-66.5 + (i < 6 ? -4.6 + i * 0.62 : 1.5 + (i - 6) * 0.62), 27.75, 0.7 + rnd() * 0.25, i % 3 === 2 ? leaves.maple : leaves.oak); // along the porch
     const crowns = grove.build(), wood = trunks.build(mat);
     wood.castShadow = false;
@@ -225,19 +222,19 @@ export class Scenery {
     this.yardLight = new THREE.PointLight("#ffd9a0", 0, 48, 1.5); this.yardLight.position.set(-50.5, 8, -35.2);
     this.group.add(this.shopLight, this.yardLight);
 
-    this.group.add(this.weeds(poles), this.banks());
+    this.group.add(this.weeds(), this.banks());
     this.plants(ground, rnd);
   }
 
   /** Weeds round everything that came with the farm. The buildings you put up bring their own. */
-  private weeds(poles: number[]): THREE.Mesh {
+  private weeds(): THREE.Mesh {
     const w: Weed[] = [], r = seeded(88);
     weedLine(w, -45.4, -48.4, -30.6, -48.4, 0, -1, r); weedLine(w, -45.4, -48.4, -45.4, -40.6, -1, 0, r); weedLine(w, -30.6, -48.4, -30.6, -40.6, 1, 0, r); // workshop
     weedRing(w, -21.8, -44, 3.65, r, 1, true); weedRing(w, -15, -44.6, 2.75, r, 1, true);
     weedLine(w, -71.7, 17.9, -61.3, 17.9, 0, -1, r, 0.6); weedLine(w, -61.3, 18, -61.3, 25, 1, 0, r, 0.5); weedLine(w, -71.7, 18, -71.7, 25, -1, 0, r, 0.8); // house
     for (const [x0, z0, x1, z1] of [[-82, -52, -54, -52], [-44, -52, -6, -52], [-79, 34, -54, 34]] as const) { weedLine(w, x0, z0, x1, z1, 0, 1, r, 1.1); weedLine(w, x0, z0, x1, z1, 0, -1, r, 1.1); }
     weedLine(w, -54, 34, -54, 30, 1, 0, r);
-    for (const x of poles) weedRing(w, x, -52.8, 0.16, r, 3);
+    for (const x of POLES) weedRing(w, x, POLE_Z, 0.16, r, 3);
     for (const sx of [1, -1]) for (const sz of [1, -1]) weedRing(w, -75 + sx * 1.3, -13 + sz * 1.3, 0.12, r, 4);
     weedRing(w, -76, -8.4, 1.42, r, 0.9); weedRing(w, -45.6, -53, 0.1, r, 4);
     weedLine(w, -60.4, 17.2, -57.4, 17.2, 0, 1, r, 0.6); weedLine(w, -60.4, 16, -57.4, 16, 0, -1, r);

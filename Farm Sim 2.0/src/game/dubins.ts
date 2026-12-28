@@ -12,6 +12,8 @@ export interface PathPoint extends Pose {
   s: number;
   /** Curvature, 1/m. Positive turns toward increasing heading. */
   k: number;
+  /** Getting to this point is done backing up. */
+  back?: boolean;
 }
 
 const TAU = Math.PI * 2;

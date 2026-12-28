@@ -139,6 +139,16 @@ Eight cows and their calves to start with, in a fenced pasture west of the house
 - They move at their own pace however fast the clock runs (`Cattle.update`), and only cows near the view are posed.
 - Tests: `cattle.sim.ts`, `market.sim.ts`.
 
+## Getting around
+
+Nothing drives through anything: walls, trees, brush, poles, fences, bales, clutter, the woods, or another machine.
+
+- **What's solid:** `src/game/solid.ts`. Add anything new that stands on the ground to `SCENERY` (or `CLUTTER`), or give a building `walls`. The views draw from the same lists, so what you see is what you hit.
+- **Finding a way:** `route.ts`. A map of how far it is to the nearest solid thing makes checking a spot one look. It first tries a direct curve, then a quick way along the map, and only if a machine and what it tows won't fit does it search with real steering, backing up included.
+- **Other machines:** parked ones are routed round. Moving ones are watched for as far as it takes to stop (`Tractor.coming`, `Farm.inTheWay`). Blocked for a few seconds, a machine finds another way, and asks idle ones to move over.
+- **Homes:** `whyNotHome` refuses spots a tractor couldn't hitch up in, or that block the pump, wash pad or shop.
+- Tests: `collide.sim.ts`, which checks every outline all through a run (`bumps.ts`).
+
 ## Wheat
 
 - Rules for each crop are in `CROPS` (`crop.ts`): `CORN` and `WHEAT`. Wheat goes in from March 20, is ripe around the start of August and shatters from September. It costs less to plant than corn and earns less.

@@ -4,7 +4,8 @@ import { PRICES, TOOLS, TRACTOR } from "../src/game/config";
 import type { Pose } from "../src/game/config";
 import { Dirt } from "../src/game/dirt";
 import { dubinsPaths, wrapPi } from "../src/game/dubins";
-import { Farm } from "../src/game/farm";
+import { Farm, outline } from "../src/game/farm";
+import { hits } from "../src/game/solid";
 import { FIELDS } from "../src/game/land";
 import { dayOf } from "../src/game/crop";
 import { OPEN, farm, gap, idle, plowed, run, runReal, runUntil } from "./help";
@@ -92,7 +93,7 @@ describe("driving by hand", () => {
       a.pose = { x, z, h };
       a.takeWheel();
       a.input.throttle = 1;
-      run(f, 30, () => expect(f.roads.poseBlocked(a.pose, 1.25, true)).toBe(false));
+      run(f, 30, () => expect(f.standing.some((s) => outline(a).some((o) => hits(o, s)))).toBe(false));
     }
     const { f, a } = farm(), shed = f.build("leanto", OPEN)!;
     a.pose = { x: OPEN.x, z: OPEN.z + 16, h: -Math.PI / 2 };

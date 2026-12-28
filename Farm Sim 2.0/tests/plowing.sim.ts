@@ -69,15 +69,15 @@ describe("plowing", () => {
   });
 
   it("a shared field isn't finished until the last tractor is, so its strip can't be left behind", () => {
-    const { f, a, b } = farm(), s = f.soil("front");
-    for (const t of [a, b]) t.give({ kind: "plow", field: "front" });
+    const { f, a, b } = farm(), s = f.soil("corner");
+    for (const t of [a, b]) t.give({ kind: "plow", field: "corner" });
     runUntil(f, () => s.share(1) > 0.9 && (a.field !== s || b.field !== s), 30000);
     const last = a.field === s ? a : b;
     expect(last.field).toBe(s);
     last.stop();
     expect(s.share(0)).toBeGreaterThan(0.005);
     expect(f.whyNot("plow", s)).toBeNull();
-    last.give({ kind: "plow", field: "front" });
+    last.give({ kind: "plow", field: "corner" });
     runUntil(f, idle(last), 9000);
     expect(s.share(0)).toBe(0);
   });

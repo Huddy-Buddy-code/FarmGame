@@ -22,7 +22,7 @@ it.each(["corner", "front", "middle", "back"])("plants the %s field without driv
 }, 60_000);
 
 it("goes round planted fields on the way somewhere else", () => {
-  const { f, a } = farm(), spots = [{ x: 0, z: 0 }, ...Object.values(LANDINGS).map((v) => v[0]!), { x: 200, z: 130 }, { x: 200, z: -245 }];
+  const { f, a } = farm(), spots = [{ x: 6, z: 0 }, ...Object.values(LANDINGS).map((v) => v[0]!), { x: 200, z: 130 }, { x: 200, z: -245 }];
   for (const s of f.soils) plantNow(f, s.field.id, dayOf(5, 1));
   f.day = dayOf(5, 2);
   for (const from of spots) for (const to of spots) if (from !== to) {

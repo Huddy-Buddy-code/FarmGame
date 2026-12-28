@@ -6,7 +6,8 @@
  * Photos: USDA NAIP, served by the USGS National Map (public domain).
  */
 import * as THREE from "three";
-import { FIELDS, LAND, PIXEL, at, depthIn, depthInRoad, wooded } from "../game/land";
+import { LAND, PIXEL, at } from "../game/land";
+import { woodTrees } from "../game/solid";
 import { Kit, seeded } from "./kit";
 import { shade } from "./looks";
 import { Grove } from "./trees";
@@ -69,12 +70,7 @@ export class Country {
   private readonly bulk = { value: 1 };
 
   constructor() {
-    const rnd = seeded(5), spots: [number, number][] = [], APART = 9;
-    for (let z = LAND.z0; z < LAND.z0 + LAND.size; z += APART) for (let x = LAND.x0; x < LAND.x0 + LAND.size; x += APART) {
-      const p = { x: x + (rnd() - 0.5) * 8, z: z + (rnd() - 0.5) * 8 };
-      if (wooded(p.x, p.z) && depthInRoad(p) < -5 && !FIELDS.some((f) => depthIn(f, p) > -4)) spots.push([p.x, p.z]);
-    }
-    this.woods = this.plant(spots, this.group);
+    this.woods = this.plant(woodTrees().map((p) => [p.x, p.z]), this.group);
     this.group.add(this.beyond);
   }
 

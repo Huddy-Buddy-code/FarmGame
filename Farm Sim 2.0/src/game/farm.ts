@@ -6,15 +6,18 @@
 import { BAY, KINDS, bayAt, bayPose, depthInBox, into, outOf, overlap, saleStop, spotOf } from "./buildings";
 import type { Box, Building, BuildKind, Placed, Service } from "./buildings";
 import { DAY_START_MIN, MAKES, OBSTACLES, OPS, PROPS, RIGS, WARES, WEATHERING, YARD, YARD_TREES } from "./config";
-import type { Make, Op, Pose, Rect, ToolKind, Ware } from "./config";
+import type { Make, Op, Pose, ToolKind, Ware } from "./config";
 import { CORN, CROPS, WHEAT, YEAR, dateText, dayAt, dayOf, dryDay, fitDay, luck, luckText, season } from "./crop";
 import type { Crop } from "./crop";
+import { straight } from "./dubins";
 import type { PathPoint } from "./dubins";
 import { Herd, inRect, openPasture } from "./herd";
 import { FIELDS, LANDINGS, LINE_UP, REACH, depthIn, depthInRoad, fieldAt, wooded } from "./land";
 import type { Pt } from "./land";
 import { CUT, DISCED, Marks, STRIDE } from "./marks";
 import { Roads } from "./route";
+import { CLUTTER, SCENERY, TRUNKS, buildingSolids, clutter, fenced, hits, shapeOf, solid, straightBehind } from "./solid";
+import type { Solid } from "./solid";
 import { CATTLE } from "./stock";
 import { BEFORE, PLANTED, PLOWED, SoilGrid } from "./soil";
 import { Tool, Tractor, ahead, isFieldwork } from "./tractor";
@@ -38,6 +41,14 @@ export function footprint(m: Unit): Box {
   if (m instanceof Tractor) { const w = m.spec.half; return [-m.spec.tail, -w, m.spec.nose, w]; }
   const { tail, half, tongue } = m.rig;
   return tongue ? [m.reach - tail + 0.1, -half, tongue + 0.15, half] : [-tail, -half, 0.3, half];
+}
+
+/** What a machine and anything on it fills right now, to the inch. A wagon's tongue is only a bar. */
+export function outline(m: Unit, at: Pose = m.pose): Solid[] {
+  const box = (p: Pose, b: Box): Solid => solid(p.x, p.z, p.h, b, m.name);
+  if (m instanceof Tractor) return [box(at, footprint(m)), ...(m.reach ? [box(at, [m.spec.nose - 1.6, -3.3, m.spec.nose, 3.3])] : []), ...(m.tool && !m.combine ? outline(m.tool, m.tool.trails ? m.tool.pose : m.toolPose) : [])];
+  const { tail, half, tongue } = m.rig;
+  return tongue ? [box(at, [m.reach - tail + 0.1, -half, m.rig.box[3], half]), box(at, [m.rig.box[3], -0.2, tongue, 0.2])] : [box(at, [-tail, -half, -1.2, half])];
 }
 
 /** Goes up when saved farms from before can no longer be opened. */
@@ -110,10 +121,20 @@ export class Farm {
   private turnOut(saved?: ReturnType<Herd["pack"]>): void {
     const land = openPasture(this, saved?.land);
     this.herd = land && (saved ? Herd.unpack(saved, land, this) : new Herd(land, this));
-    this.roads.setBuildings(this.buildings, this.fenced);
+    this.lay();
   }
-  /** Ground nobody drives on: the pasture, and the hay stacked beside it. */
-  private get fenced(): Rect[] { return this.herd ? [this.herd.land, this.herd.stack] : []; }
+  /** Which piles of clutter are still there: not where you've built, or given a machine a home. */
+  get cluttered(): boolean[] { return CLUTTER.map((c) => !this.buildings.some((b) => !b.fixed && overlap(c, c.box, b, KINDS[b.kind].area)) && !this.units.some((m) => !this.shedAt(m.home) && overlap(c, c.box, m.home, footprint(m)))); }
+  /** Everything that stays put, to the inch. Sheds count as their walls. */
+  standing: Solid[] = [];
+  /** Call when anything that stays put goes up, moves or is cleared away. */
+  private lay(): void {
+    const rest = [...SCENERY, ...this.cluttered.flatMap((here, i) => here ? [clutter(i)] : []), ...(this.herd ? [fenced(this.herd.land, "pasture"), fenced(this.herd.stack, "hay")] : [])];
+    this.standing = [...rest, ...buildingSolids(this.buildings, false)];
+    // Nobody plans a way through a shed.
+    this.roads.room.set([...rest, ...buildingSolids(this.buildings, true)]);
+  }
+
 
   on(fn: (e: FarmEvent) => void): void { this.listeners.push(fn); }
   emit(e: FarmEvent): void { for (const fn of this.listeners) fn(e); }
@@ -150,7 +171,7 @@ export class Farm {
     this.look();
     // Whatever has come with the farm since it was saved is there now, too.
     this.buildings = [...buildings, ...this.buildings.filter((b) => b.fixed && !buildings.some((q) => q.id === b.id))];
-    this.roads.setBuildings(this.buildings);
+    this.lay();
     this.built++;
     this.marks.load(s.marks, s.first);
     for (const q of s.soils) {
@@ -204,6 +225,7 @@ export class Farm {
     unit.pose = { ...at }; unit.home = { ...at }; unit.fade = 0; unit.dirt.clear();
     this.money -= price;
     if (unit instanceof Tractor) { this.tractors.push(unit); unit.write("Delivered new from the dealer."); } else this.tools.push(unit);
+    this.lay();
     this.emit({ type: "delivered", unit });
     return unit;
   }
@@ -221,30 +243,44 @@ export class Farm {
 
   // ---- Machines ---------------------------------------------------------------
 
-  /** Everything parked or standing that isn't `t` or on it. */
-  others(t: Tractor): Pt[] {
-    const parked = this.tractors.filter((o) => o !== t && !o.driving && (!o.busy || (!o.path && (o.at !== null || o.rained || o.calling || (o.combine && o.waiting !== null) || (o.order?.kind === "haul" && o.waiting !== null)))));
+  /** Everything parked or standing that isn't `t` or on it, and `also` if someone's in the way. */
+  others(t: Tractor, also: Tractor | null = null): Solid[] {
+    const parked = this.tractors.filter((o) => o !== t && (o === also || (!o.driving && (!o.busy || (!o.path && (o.at !== null || o.rained || o.calling || (o.combine && o.waiting !== null) || (o.order?.kind === "haul" && o.waiting !== null)))))));
     // Someone about to pull up to a station, or onto a landing to wait, is as good as there.
+    const there = (o: Tractor, at: Pose): Solid[] => { const { nose, tail, half } = o.spec; return [solid(at.x, at.z, at.h, [-(o.tool?.trails ? o.tool.tail : tail), -half, nose, half], o.name)]; };
     const soon = this.tractors.flatMap((o) => {
+      if (o === t || o === also) return [];
       const end = o.path?.[o.path.length - 1];
-      if (o !== t && end && t.combine && o.order?.kind === "haul" && !o.bound && t.server !== o) return [ahead(end, 1), ahead(end, -6)];
-      if (o === t || !o.bound) return []; const s = spotOf(o.bound, o.spout); return o.tool?.trails ? [s, ahead(s, -6)] : [s]; });
-    return [...soon, ...parked.flatMap((o) => o.combine ? [ahead(o.pose, 5.5), ahead(o.pose, 1), ahead(o.pose, -3.5), ...(o.large ? [ahead(o.pose, -6)] : []), ...(o.reach ? [-1, 1].map((s) => ahead({ ...ahead(o.pose, 4.7), h: o.pose.h + (s * Math.PI) / 2 }, 2)) : [])] : [ahead(o.pose, 1)]), ...parked.flatMap((o) => o.tool?.trails ? [o.tool.pose] : []), ...this.tools.filter((p) => !p.by && p !== t.fetching).map((p) => p.kind === "wagon" ? p.pose : ahead(p.pose, -3)), ...this.tools.filter((p) => !p.by && p.long && p !== t.fetching).map((p) => ahead(p.pose, 3 - p.tail))];
+      if (end && t.combine && o.order?.kind === "haul" && !o.bound && t.server !== o) return there(o, end);
+      return o.bound ? there(o, spotOf(o.bound, o.spout)) : [];
+    });
+    return [...soon, ...parked.flatMap((o) => outline(o)), ...this.tools.filter((p) => !p.by && p !== t.fetching).flatMap((p) => outline(p))];
   }
 
-  route(t: Tractor, to: Pt & { h?: number }): PathPoint[] {
+  /** Would `at` have it in something it isn't in already? */
+  bumps(t: Tractor, at: Pose): boolean {
+    const into = (p: Pose): boolean => {
+      const me = [solid(p.x, p.z, p.h, footprint(t), t.name), ...(t.tool && !t.combine ? outline(t.tool, t.tool.trails ? t.trailed(p) : p) : [])];
+      const near = [...this.standing, ...TRUNKS(), ...this.units.flatMap((m) => m === t || (m instanceof Tool && m.by) ? [] : outline(m))];
+      return near.some((o) => me.some((s) => hits(s, o)));
+    };
+    return into(at) && !into(t.pose);
+  }
+
+  route(t: Tractor, to: Pt & { h?: number }, also: Tractor | null = null, from: Pose | null = null): PathPoint[] {
     // Go round a crop, unless it's being sprayed, and round fresh plowing too, unless there's more work to do on it.
     const kept = this.soils.flatMap((s) => { const mine = t.order !== null && "field" in t.order && t.order.field === s.field.id; return s.share(PLANTED) > 0 && !(mine && t.order!.kind === "spray" && t.field === s) ? [{ s, state: PLANTED }] : s.share(PLOWED) > 0.98 && !(mine && t.field === s) && !(mine && t.order!.kind === "plant") ? [{ s, state: PLOWED }] : []; });
     this.roads.planted = kept.length ? (x, z) => kept.some(({ s, state }) => s.at(x, z) === state) : null;
     this.roads.working = ({ id }) => this.combineOn(id, true) !== null || (t.order?.kind === "haul" && t.order.field === id);
-    return this.roads.plan(t.pose, to, this.others(t), t.radius, t.combine || t.large || t.truck, t.reach);
+    const { shape } = t;
+    return this.roads.plan(from ?? t.pose, to, this.others(t, also), t.radius, from && shape.tow ? { ...shape, tow: { ...shape.tow, now: null } } : shape);
   }
+  /** The nearest spot to a point where a machine could stop, clear of any that are parked. */
+  openSpot(t: Tractor, x: number, z: number): Pt | null { return this.roads.room.among(this.others(t), () => this.roads.standable(x, z, t.shape)); }
 
   /** The machine right in front of this one, or right behind if it's backing up. */
   inTheWay(t: Tractor, reverse: boolean): Tractor | null {
-    // Everything between its nose and where it would stop, not just the far end, or it misses someone crossing.
-    const { x, z, h } = t.pose, a0 = reverse ? -4.5 : t.spec.nose + 0.5, a1 = reverse ? -4.5 : t.spec.nose + 2.7 + Math.abs(t.speed) * 0.6;
-    const broad = t.reach, near = (p: Pt, wide = 0): boolean => { const dx = p.x - x, dz = p.z - z, on = dx * Math.cos(h) + dz * Math.sin(h); return Math.hypot(on - Math.min(a1, Math.max(a0, on)), dz * Math.cos(h) - dx * Math.sin(h)) <= 2.9 + Math.max(broad, wide); };
+    const { x, z, h } = t.pose;
     // A combine swings wide when it turns or backs up, and can't stop short for someone crossing its row. Keep well back, unless already in front of it.
     const c = t.combine || reverse ? undefined : this.tractors.find((o) => {
       if (!o.combine || !o.field || !o.path || (o.server === t && (t.ready || o.calling))) return false;
@@ -257,13 +293,21 @@ export class Farm {
       return by(q, 7 + w) || (crossing && (by(next, 17 + w) || (turning && by(turn, 14 + w)))) || (!o.cutting && by(o.pose, 15 + w));
     });
     if (c) return c;
+    let mine: Solid[] | null = null, tight: Solid[] | null = null, me: Solid[] | null = null;
     return this.tractors.find((o) => {
-      if (o === t || (!o.busy && this.shedAt(o.pose))) return false;
-      const nose = near(ahead(o.pose, 1.2));
-      if (!nose && !((o.combine || o.towing) && near(ahead(o.pose, o.combine && o.large ? -4.6 : -3.5), o.combine && o.large ? 0.9 : 0)) && !(o.tool && (o.combine ? o.large : o.tool.long) && near(ahead(o.pose, o.combine ? 4.6 : 3 - o.tool.tail), o.reach)) && !(o.tool?.trails && near(o.tool.pose))) return false;
-      // Nose to nose, or each waiting on the other: the first tractor goes.
-      const facing = nose && Math.cos(o.pose.h - t.pose.h) < -0.3 && o.busy;
-      return !(facing || o.yielding) || o.id < t.id;
+      const dx = o.pose.x - x, dz = o.pose.z - z;
+      if (o === t || dx * dx + dz * dz > 1000) return false;
+      // The way was planned to clear anything parked, however closely.
+      const close = o.busy || o.driving ? (mine ??= t.coming(reverse)) : (tight ??= t.coming(reverse, 0));
+      me ??= outline(t);
+      const it = outline(o), meets = (a: Solid[], b: Solid[]): boolean => a.some((s) => b.some((q) => hits(s, q)));
+      if (meets(close, it)) {
+        // Already touching, it's free to go. Already close, it only matters if this would bring them together.
+        if (meets(me, it)) return false;
+        return !meets(close.slice(0, t.reach ? 2 : 1), it) || meets(tight ??= t.coming(reverse, 0), it);
+      }
+      // About to cross: the one at work goes first, or else the first tractor.
+      return o.path !== null && Math.abs(o.speed) > (o.yielding ? 0.3 : 0.05) && (Number(o.pass !== null) - Number(t.pass !== null) || t.id - o.id) > 0 && meets(close, o.coming(o.speed < 0));
     }) ?? null;
   }
 
@@ -274,8 +318,9 @@ export class Farm {
     for (const o of this.tractors) {
       if (o === t || !o.busy || Math.abs(o.speed) < 0.5) continue;
       const it = o.lane ?? o.pose, dx = it.x - me.x, dz = it.z - me.z, on = dx * cos + dz * sin, side = dz * cos - dx * sin;
-      // Four meters apart will do, each giving half, or all of it for one working a row.
-      if (Math.cos(it.h - me.h) < -0.5 && on > -10 && on < 55 && Math.abs(side) < 4) over = Math.max(over, (4 + side) * (o.pass ? 1 : 0.5));
+      // Each gives half the space they need, or all of it for one working a row.
+      const wide = t.shape.half + o.shape.half + 0.9;
+      if (Math.cos(it.h - me.h) < -0.5 && on > -10 && on < 55 && Math.abs(side) < wide) over = Math.max(over, (wide + side) * (o.pass ? 1 : 0.5));
     }
     return over;
   }
@@ -310,7 +355,10 @@ export class Farm {
   /** On the landing by a field's entrance or, if that's taken, off its nearest corner. Clear of where machines turn and of anyone else standing or headed there. */
   waitingSpot(t: Tractor, soil: SoilGrid): (Pt & { h?: number }) | null {
     const { corners, center } = soil.field, taken = this.tractors.filter((o) => o !== t).flatMap((o) => [o.pose, ...(o.tool?.trails ? [o.tool.pose] : []), ...(o.path ? [o.path[o.path.length - 1]!] : [])]);
-    const landings = LANDINGS[soil.field.id]!, free = landings.filter((p) => !this.roads.blocked(p.x, p.z, 2) && !taken.some((q) => far(q, p) < 11));
+    const { shape } = t, others = this.others(t);
+    // There has to be space for the whole outfit.
+    const fits = (p: Pt, h: number): boolean => { const at = ahead({ ...p, h }, 6); return this.roads.slack(shape, at, shape.tow && straightBehind(shape.tow, at)) > 0.2; };
+    const landings = LANDINGS[soil.field.id]!, free = this.roads.room.among(others, () => landings.filter((p) => !taken.some((q) => far(q, p) < 11) && (fits(p, 0) || fits(p, Math.PI))));
     // Leave it to the wagons if any are using it: there's no room to get past.
     if (free[0] && (t.tool?.kind === "wagon" || free.length === landings.length)) {
       // Face whichever way is quicker to pull into.
@@ -376,13 +424,19 @@ export class Farm {
       if ([...OBSTACLES, ...PROPS].some((o) => x > o.x0 - 0.3 && x < o.x1 + 0.3 && z > o.z0 - 0.3 && z < o.z1 + 0.3)) return "Something's already there";
     }
     if (YARD_TREES.some(([x, z]) => depthInBox(at, box, x, z) > -1)) return "Trees in the way";
+    const here = solid(at.x, at.z, at.h, box, "");
+    if (SCENERY.some((o) => hits(here, o))) return "Something's already there";
     // Clear of the ground in front of buildings, too, where others pull up.
     const b = this.buildings.find((q) => overlap(at, box, q, KINDS[q.kind].area));
     if (b) return `Too close to the ${KINDS[b.kind].name.toLowerCase()}`;
+    // Nor where they line up for a pump, a bin or the shop.
+    const lane = this.buildings.find((q) => KINDS[q.kind].service && overlap(at, box, spotOf(q), [-11, -4.2, 6.5, 4.2]));
+    if (lane) return `In the way of the ${KINDS[lane.kind].name.toLowerCase()}`;
     const o = this.units.find((q) => q !== m && !this.shedAt(q.home) && overlap(at, box, q.home, footprint(q)));
     if (o) return `That's ${o.name}'s spot`;
-    const wagon = m instanceof Tool && m.trails;
-    return this.roads.poseBlocked(ahead(at, wagon ? 12 : 7.5)) ? "No room to pull out in front" : null;
+    // Whatever hitches up to it needs to get in there and out again.
+    const puller = shapeOf(m instanceof Tractor ? m.spec : MAKES[m.big ? "quad" : m.rig.truck ? "pickup" : "row"].spec, null), start = m instanceof Tool ? ahead(at, m.trails ? m.reach : 0) : at;
+    return this.roads.fits(puller, straight(start, 5), 0) ? null : "No room to pull out in front";
   }
 
   /** The bay a pointer is over, as a home, or null outdoors. */
@@ -393,6 +447,7 @@ export class Farm {
     const no = this.whyNotHome(m, at);
     if (no) { this.notice(`${no}.`, "warn"); return false; }
     m.home = { x: at.x, z: at.z, h: at.h };
+    this.lay();
     return true;
   }
 
@@ -470,6 +525,8 @@ export class Farm {
       if ([...OBSTACLES, ...PROPS].some((o) => x > o.x0 - 0.6 && x < o.x1 + 0.6 && z > o.z0 - 0.6 && z < o.z1 + 0.6)) return "Something's already there";
     }
     if (YARD_TREES.some(([x, z]) => depthInBox(p, k.area, x, z) > -1.5)) return "Trees in the way";
+    const here = solid(p.x, p.z, p.h, k.area, "");
+    if (SCENERY.some((o) => hits(here, o))) return "Something's already there";
     for (const b of this.buildings) {
       if (b === moving) continue;
       const q = KINDS[b.kind];
@@ -523,7 +580,7 @@ export class Farm {
   }
 
   private changed(b?: Building): void {
-    this.roads.setBuildings(this.buildings, this.fenced);
+    this.lay();
     this.built++;
     if (b) this.emit({ type: "built", building: b });
   }
