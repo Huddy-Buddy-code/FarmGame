@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import { NOISE } from "./kit";
 import { shade } from "./looks";
+import { lying } from "./snow";
 import { TRACE, traced } from "./trace";
 import { soften } from "./treeshade";
 
@@ -49,9 +50,9 @@ export function scatter(o: Options): THREE.Mesh {
   g.instanceCount = spot.length / 4;
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, side: o.upright ? THREE.DoubleSide : THREE.FrontSide });
   const shape = (s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }): void => {
-    Object.assign(s.uniforms, traced, { uAt: scatterAt, uWind: wind, uSnow: shade.uSnow }, o.uniforms);
+    Object.assign(s.uniforms, traced, { uAt: scatterAt, uWind: wind, uSnow: shade.uSnow, uDeep: lying.uDeep }, o.uniforms);
     s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>
-        attribute vec4 aSpot, aMore; uniform vec3 uAt; uniform float uWind, uSnow; varying vec3 vTint; varying vec4 vMore; ${NOISE} ${TRACE} ${o.head ?? ""}`)
+        attribute vec4 aSpot, aMore; uniform vec3 uAt; uniform float uWind, uSnow, uDeep; varying vec3 vTint; varying vec4 vMore; ${NOISE} ${TRACE} ${o.head ?? ""}`)
       .replace("#include <beginnormal_vertex>", o.upright ? "vec3 objectNormal = vec3(0.0, 1.0, 0.0);" : "vec3 objectNormal = vec3(cos(aSpot.z) * normal.x + sin(aSpot.z) * normal.z, normal.y, cos(aSpot.z) * normal.z - sin(aSpot.z) * normal.x);")
       .replace("#include <begin_vertex>", /* glsl */ `
         vec2 root = aSpot.xy + ${o.across.toFixed(1)} * floor((uAt.xy - aSpot.xy) / ${o.across.toFixed(1)} + 0.5), off = abs(root - uAt.xy);

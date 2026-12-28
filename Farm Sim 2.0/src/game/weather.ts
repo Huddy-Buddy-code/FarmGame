@@ -19,6 +19,7 @@ export interface Sky {
   /** Degrees Fahrenheit. */ temp: number;
   /** Water in the top of the soil: 0 is dusty, 1 is soaked. */ wet: number;
   /** Inches lying on the ground. */ snow: number;
+  /** Inches that have come down since the start of last December, plus WINTER for each winter before it. */ fell: number;
 }
 export interface Daily { day: number; kind: Kind; high: number; low: number; rain: number; snow: number; windy: boolean }
 /** Weather called up by hand: it takes over from whatever was coming. Hours count from the first New Year. */
@@ -64,9 +65,11 @@ function spells(year: number): Spell[] {
   return out;
 }
 
-const KEYS = ["cloud", "rain", "flakes", "fog", "wind", "storm", "temp", "wet", "snow"] as const;
+/** Added to `fell` each December, so a track always tells which winter it's from. */
+export const WINTER = 1000;
+const KEYS = ["cloud", "rain", "flakes", "fog", "wind", "storm", "temp", "wet", "snow", "fell"] as const;
 type Table = Record<(typeof KEYS)[number], Float32Array> & { spells: Spell[] };
-const FAIR = { cloud: 0.15, rain: 0, flakes: 0, fog: 0, wind: 0.3, storm: 0, wet: 0, snow: 0 };
+const FAIR = { cloud: 0.15, rain: 0, flakes: 0, fog: 0, wind: 0.3, storm: 0, wet: 0, snow: 0, fell: 0 };
 const NORMAL: Record<Exclude<Kind, "clear" | "cloudy" | "fog">, { much: number; long: number }> = { rain: { much: 0.7, long: 8 }, storm: { much: 1.1, long: 3 }, snow: { much: 0.6, long: 9 } };
 
 export class Weather {
@@ -95,8 +98,9 @@ export class Weather {
     const mine: Spell[] = this.called.map((c) => ({ ...c, much: c.kind in NORMAL ? NORMAL[c.kind as "rain"].much : 0, called: true }));
     const natural = [...spells(year - 1), ...spells(year)].filter((s) => !this.called.some((c) => s.at < c.at + c.long + 5 && s.at + s.long > c.at));
     const all = t.spells = [...natural, ...mine].sort((a, b) => a.at - b.at);
-    let wet = 0.3, snow = 0, first = 0;
+    let wet = 0.3, snow = 0, fell = 0, first = 0;
     for (let h = -LEAD; h < HOURS; h++) {
+      if (h === HOURS - LEAD) fell = 0;
       const a = start + h, day = Math.floor(a / 24), hour = ((a % 24) + 24) % 24, date = (((day % YEAR) + YEAR) % YEAR) + 1;
       while (first < all.length && all[first]!.at + all[first]!.long < a - 40) first++;
       let cloud = clamp(drift(a / 11, 1) * 0.95 - 0.28, 0, 0.6), water = 0, storm = 0, wind = 0.12 + 0.5 * drift(a / 17, 2), cold = 0, forced: Kind | null = null, fog = 0;
@@ -118,11 +122,11 @@ export class Weather {
       const dawn = hash(day + 9000) < 0.1 + 0.35 * clamp((wet - 0.25) * 2, 0, 1) + (date > 240 && date < 310 ? 0.12 : 0) && temp > 28 ? clamp(Math.min(hour - 2.5, 9.2 - hour) / 2, 0, 1) * (0.45 + 0.55 * hash(day + 700)) : 0;
       if (forced === null && wind < 0.45 && !water) fog = Math.max(fog, dawn);
       const melt = temp > 32 ? Math.min(snow, (temp - 32) * 0.013 + rain * 2) : Math.min(snow, 0.002);
-      snow = Math.min(16, snow + flakes - melt);
+      snow = Math.min(16, snow + flakes - melt); fell += flakes;
       const sun = daylight(hour) * (1 - 0.75 * cloud) * (snow > 0.5 ? 0.15 : 1);
       wet = clamp(wet + rain * 0.7 + melt * 0.05 - (0.003 + 0.052 * sun) * clamp((temp - 22) / 48, 0.08, 1.15) * (0.75 + 0.6 * wind) * (0.5 + 0.65 * wet), 0, 1);
       if (h < 0) continue;
-      t.cloud[h] = cloud; t.rain[h] = rain; t.flakes[h] = flakes; t.fog[h] = fog; t.wind[h] = wind; t.storm[h] = storm; t.temp[h] = temp; t.wet[h] = wet; t.snow[h] = snow;
+      t.cloud[h] = cloud; t.rain[h] = rain; t.flakes[h] = flakes; t.fog[h] = fog; t.wind[h] = wind; t.storm[h] = storm; t.temp[h] = temp; t.wet[h] = wet; t.snow[h] = snow; t.fell[h] = fell + WINTER * (h < HOURS - LEAD ? year - 1 : year);
     }
     return t;
   }
@@ -139,6 +143,7 @@ export class Weather {
     if (this.off) return { ...FAIR, temp: usual(day) + 8.5 * Math.sin((((hour % 24) - 9) / 24) * Math.PI * 2) };
     const out = {} as Sky;
     for (const k of KEYS) out[k] = this.read(k, year, h) * (1 - f) + this.read(k, year, h + 1) * f;
+    if (this.read("fell", year, h + 1) - this.read("fell", year, h) > WINTER / 2) out.fell = this.read("fell", year, h);
     return out;
   }
 

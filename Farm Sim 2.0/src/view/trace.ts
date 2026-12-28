@@ -16,7 +16,9 @@ import { CUT_WIDTH, HEADLAND_STRIPS, PLOW_WIDTH, ROW } from "../game/config";
 import { LAND } from "../game/land";
 import { CUT, SOWN, STRIDE } from "../game/marks";
 import type { Marks } from "../game/marks";
+import { WINTER } from "../game/weather";
 import { NOISE } from "./kit";
+import { SNOW_DOTS, SNOW_MAPS, lying } from "./snow";
 
 const TILES = 16, BATCH = 4096;
 /** Width in meters and in dots of each map, finest first. */
@@ -25,7 +27,7 @@ const MAPS = [[76.8, 3072], [204.8, 2048], [640, 2048], [LAND.size, 2048]] as co
 const none = (): THREE.Texture => new THREE.Texture();
 /** The maps, for any material that needs to know what's underfoot. */
 export const traced = {
-  tG0: { value: none() }, tG1: { value: none() }, tG2: { value: none() }, tG3: { value: none() }, tLand: { value: none() },
+  tG0: { value: none() }, tG1: { value: none() }, tG2: { value: none() }, tG3: { value: none() }, tLand: { value: new THREE.DataArrayTexture() as THREE.Texture },
   /** Center x, center z, and size of the maps that move. */
   uG0: { value: new THREE.Vector3(0, 0, 1) }, uG1: { value: new THREE.Vector3(0, 0, 1) }, uG2: { value: new THREE.Vector3(0, 0, 1) },
 };
@@ -34,7 +36,7 @@ const f1 = (v: number): string => v.toFixed(2);
 /** How many times smaller a coarser map's copies need to be than the finest map's. */
 const coarser = (i: number): string => f1(Math.log2((MAPS[i]![0] / MAPS[i]![1]) / (MAPS[0][0] / MAPS[0][1])));
 /** `aim(w)` picks the finest maps covering a spot; the rest read from them. */
-export const TRACE = /* glsl */ `uniform sampler2D tG0, tG1, tG2, tG3, tLand; uniform vec3 uG0, uG1, uG2; float k0 = 0.0, k1 = 0.0, k2 = 0.0;
+export const TRACE = /* glsl */ `uniform sampler2D tG0, tG1, tG2, tG3; uniform sampler2DArray tLand; uniform vec3 uG0, uG1, uG2; float k0 = 0.0, k1 = 0.0, k2 = 0.0;
   float within(vec2 w, vec3 g){ vec2 a = abs(w - g.xy) / g.z; return 1.0 - smoothstep(0.37, 0.44, max(a.x, a.y)); }
   void aim(vec2 w){ k0 = within(w, uG0); k1 = k0 < 1.0 ? within(w, uG1) : 1.0; k2 = k1 < 1.0 ? within(w, uG2) : 1.0; }
   vec4 trace(vec2 w, float lod){ vec4 c = vec4(0.0);
@@ -48,7 +50,9 @@ export const TRACE = /* glsl */ `uniform sampler2D tG0, tG1, tG2, tG3, tLand; un
     if (k0 < 1.0 && k1 > 0.0) c = mix(c, textureGrad(tG1, w / uG1.z, dx / uG1.z, dy / uG1.z), k1);
     if (k0 > 0.0) c = mix(c, textureGrad(tG0, w / uG0.z, dx / uG0.z, dy / uG0.z), k0); return c; }
   // r = meters inside a field, g = meters inside a road, b = woods, a = meters inside a building's ground; negative is outside.
-  vec4 landAt(vec2 w){ return textureLod(tLand, (w - vec2(${f1(LAND.x0)}, ${f1(LAND.z0)})) / ${f1(LAND.size)}, 0.0); }`;
+  vec4 landAt(vec2 w){ return textureLod(tLand, vec3((w - vec2(${f1(LAND.x0)}, ${f1(LAND.z0)})) / ${f1(LAND.size)}, 0.0), 0.0); }
+  // r = meters from the middle of the nearest road, g = its half width, b = how near a crossing.
+  vec4 roadAt(vec2 w){ return textureLod(tLand, vec3((w - vec2(${f1(LAND.x0)}, ${f1(LAND.z0)})) / ${f1(LAND.size)}, 1.0), 0.0); }`;
 
 /** How deep the laps round the edge of a field go. Rows there bend with the edge; further in, they run straight. */
 export const BEND = HEADLAND_STRIPS * PLOW_WIDTH;
@@ -108,6 +112,14 @@ const TIRE_FRAG = /* glsl */ `varying vec2 vUv, vP; varying float vKind; ${NOISE
     gl_FragColor = vec4(-9.0, -9.0, v, -9.0); // keeps the larger value, so only "packed" changes
   }`;
 
+/** The same tires in snow: a trough pressed flat, barred by the lugs. */
+const SNOW_FRAG = /* glsl */ `varying vec2 vUv, vP; varying float vSeed, vKind; ${NOISE}
+  void main(){
+    float side = abs(vUv.x - 0.5) * 2.0, lug = vKind < 0.5 ? step(0.45, fract(vUv.y * 2.6 + side * 0.55 + step(0.5, vUv.x) * 0.5)) : step(0.4, fract(vUv.x * 3.0));
+    float v = (1.0 - smoothstep(0.72, 1.0, side + (vnoise(vP * 5.0) - 0.5) * 0.3)) * (0.62 + 0.38 * lug) * (0.8 + 0.2 * vnoise(vP * 2.0));
+    gl_FragColor = vec4(v, v * mod(-1.0 - vSeed, ${f1(WINTER)}), 0.0, 1.0);
+  }`;
+
 /** Draws a batch of marks in one go, one box per mark. */
 class Brush {
   private readonly buffer = new THREE.InstancedInterleavedBuffer(new Float32Array(BATCH * STRIDE), STRIDE);
@@ -115,12 +127,13 @@ class Brush {
   private readonly shape = new THREE.InstancedBufferGeometry();
   readonly u = { uRect: { value: new THREE.Vector4() }, uNow: { value: 0 }, uFirst: { value: 0 }, uDot: { value: 0 } };
 
-  constructor(cut: boolean) {
+  constructor(frag: string) {
+    const cut = frag === CUT_FRAG;
     this.buffer.setUsage(THREE.DynamicDrawUsage);
     this.shape.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0], 3));
     this.shape.setIndex([0, 1, 2, 1, 3, 2]);
     ([["a", 4, 0], ["b", 4, 4], ["c", 4, 8], ["k", 2, 12]] as const).forEach(([name, size, at]) => this.shape.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, size, at)));
-    const m = new THREE.ShaderMaterial({ uniforms: this.u, vertexShader: VERT, fragmentShader: cut ? CUT_FRAG : TIRE_FRAG, side: THREE.DoubleSide, depthTest: true, depthWrite: cut, depthFunc: THREE.LessEqualDepth });
+    const m = new THREE.ShaderMaterial({ uniforms: this.u, vertexShader: VERT, fragmentShader: frag, side: THREE.DoubleSide, depthTest: true, depthWrite: cut, depthFunc: THREE.LessEqualDepth });
     if (cut) m.blending = THREE.NoBlending;
     else Object.assign(m, { transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
     const mesh = new THREE.Mesh(this.shape, m);
@@ -196,18 +209,27 @@ class Level {
   }
 
   /** Point the target at the part of the map that holds a block of the world. */
-  open(rect: THREE.Vector4): void {
-    const k = this.texels / this.size, x = Math.round(mod(rect.x, this.size) * k) % this.texels, y = Math.round(mod(rect.y, this.size) * k) % this.texels;
-    this.target.viewport.set(x, y, Math.round(rect.z * k), Math.round(rect.w * k));
-    this.target.scissor.copy(this.target.viewport);
-    this.target.scissorTest = true;
+  open(rect: THREE.Vector4, target: THREE.WebGLRenderTarget = this.target): void {
+    const n = target.width, k = n / this.size, x = Math.round(mod(rect.x, this.size) * k) % n, y = Math.round(mod(rect.y, this.size) * k) % n;
+    target.viewport.set(x, y, Math.round(rect.z * k), Math.round(rect.w * k));
+    target.scissor.copy(target.viewport);
+    target.scissorTest = true;
   }
 }
 
 export class Traces {
   private readonly levels = MAPS.map(([size, texels]) => new Level(size, texels));
-  private readonly cut = new Brush(true);
-  private readonly tire = new Brush(false);
+  private readonly cut = new Brush(CUT_FRAG);
+  private readonly tire = new Brush(TIRE_FRAG);
+  private readonly print = new Brush(SNOW_FRAG);
+  /** Tracks in snow, one layer for each map. Left alone until there are any. */
+  private readonly snow = new THREE.WebGLArrayRenderTarget(SNOW_DOTS, SNOW_DOTS, SNOW_MAPS, {
+    format: THREE.RGFormat, type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+    wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4,
+  });
+  private printed = false;
+  private winter = 0;
+  private stale = false;
   private readonly empty = new THREE.Scene();
   private readonly cam = new THREE.Camera();
   private version = -1;
@@ -217,7 +239,20 @@ export class Traces {
     // Get both brushes ready now, so the first furrow doesn't stutter.
     r.setRenderTarget(this.levels[0]!.target);
     for (const b of [this.cut, this.tire]) b.draw(r, this.cam, new Float32Array(STRIDE), [0]);
+    lying.tSnow.value = this.snow.texture;
+    this.sweep();
+    this.print.draw(r, this.cam, new Float32Array(STRIDE), [0]);
     r.setRenderTarget(null);
+  }
+
+  /** Wipe the snow clean of tracks. */
+  private sweep(): void {
+    const s = this.snow, r = this.r, color = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();
+    s.scissorTest = false; s.viewport.set(0, 0, SNOW_DOTS, SNOW_DOTS);
+    r.setClearColor(0x000000, 0);
+    for (let i = 0; i < SNOW_MAPS; i++) { r.setRenderTarget(s, i); r.clear(true, false, false); }
+    r.setClearColor(color, alpha);
+    this.printed = false; this.stale = true; lying.uTracked.value = 0;
   }
 
   private paint(level: Level, rect: THREE.Vector4, data: ArrayLike<number>, at: number[], wipe: boolean): void {
@@ -231,6 +266,14 @@ export class Traces {
     this.cut.draw(this.r, this.cam, data, cuts);
     this.tire.draw(this.r, this.cam, data, tires);
     level.stale = true;
+    const prints = tires.filter((o) => data[o + 13]! < 0 && Math.floor((-1 - data[o + 13]!) / WINTER) === lying.winter);
+    if (!prints.length && !(wipe && this.printed)) return;
+    level.open(rect, this.snow);
+    this.r.setRenderTarget(this.snow, this.levels.indexOf(level));
+    if (wipe && this.printed) this.r.clear(true, false, false);
+    this.print.u.uRect.value.copy(rect);
+    this.print.draw(this.r, this.cam, data, prints);
+    this.stale = true; if (prints.length) { this.printed = true; lying.uTracked.value = 1; }
   }
 
   /** Catch up with the farm, for a camera looking at (x, z). */
@@ -238,9 +281,10 @@ export class Traces {
     const r = this.r, auto = r.autoClear, color = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();
     r.autoClear = false;
     r.setClearColor(0x000000, 0);
-    this.cut.u.uNow.value = this.tire.u.uNow.value = now;
-    this.cut.u.uFirst.value = this.tire.u.uFirst.value = marks.first;
-    if (marks.version !== this.version) { this.version = marks.version; marks.fresh = []; for (const l of this.levels) l.forget(); }
+    this.cut.u.uNow.value = this.tire.u.uNow.value = this.print.u.uNow.value = now;
+    this.cut.u.uFirst.value = this.tire.u.uFirst.value = this.print.u.uFirst.value = marks.first;
+    this.snow.texture.generateMipmaps = false;
+    if (marks.version !== this.version || lying.winter !== this.winter) { this.winter = lying.winter; if (this.printed) this.sweep(); this.version = marks.version; marks.fresh = []; for (const l of this.levels) l.forget(); }
     const f = marks.fresh, fresh: number[] = [];
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let o = 0; o < f.length; o += STRIDE) {
@@ -258,6 +302,8 @@ export class Traces {
       r.setRenderTarget(l.target);
       r.render(this.empty, this.cam); // drawing nothing still refreshes the smaller copies used from afar
     });
+    this.snow.texture.generateMipmaps = true;
+    if (this.stale) { this.stale = false; r.setRenderTarget(this.snow, 0); r.render(this.empty, this.cam); }
     [traced.uG0, traced.uG1, traced.uG2].forEach((u, i) => u.value.set(x, z, MAPS[i]![0]));
     marks.fresh = [];
     r.setRenderTarget(null);

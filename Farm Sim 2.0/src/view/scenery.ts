@@ -11,6 +11,7 @@ import { Grove } from "./trees";
 import { scatter, scatterAt, thin, wind } from "./scatter";
 import type { Bit } from "./scatter";
 import { looseClods } from "./soilart";
+import { bank, bankMesh, banks } from "./banks";
 import { YARD_GL, roughGrass, weedLine, weedMesh, weedRing, yarded } from "./yard";
 import type { Weed } from "./yard";
 
@@ -199,7 +200,7 @@ export class Scenery {
     this.yardLight = new THREE.PointLight("#ffd9a0", 0, 48, 1.5); this.yardLight.position.set(-50.5, 8, -35.2);
     this.group.add(this.shopLight, this.yardLight);
 
-    this.group.add(this.weeds(poles));
+    this.group.add(this.weeds(poles), this.banks());
     this.plants(ground, rnd);
   }
 
@@ -220,6 +221,16 @@ export class Scenery {
     return weedMesh(w, r);
   }
 
+  /** Snowdrifts round the same walls and fences. */
+  private banks(): THREE.Mesh {
+    const b = banks(), r = seeded(89);
+    bank(b, -45.4, -48.4, -30.6, -48.4, 0, -1, r); bank(b, -45.4, -48.4, -45.4, -40.6, -1, 0, r); bank(b, -30.6, -48.4, -30.6, -40.6, 1, 0, r); // workshop
+    bank(b, -71.7, 17.9, -61.3, 17.9, 0, -1, r); bank(b, -61.3, 18, -61.3, 25, 1, 0, r); bank(b, -71.7, 18, -71.7, 25, -1, 0, r); // house
+    for (const [x0, z0, x1, z1] of [[-82, -52, -54, -52], [-44, -52, -6, -52], [-79, 34, -54, 34]] as const) { bank(b, x0, z0, x1, z1, 0, 1, r, 0.7); bank(b, x0, z0, x1, z1, 0, -1, r, 0.7); }
+    bank(b, 9.6, -48.6, 18.8, -48.6, 0, 1, r, 0.8);
+    return bankMesh(b);
+  }
+
   /** Loose clods on turned ground. Hidden when there's none in sight. */
   clods!: THREE.Group;
   private plants(ground: Ground, rnd: () => number): void {
@@ -236,7 +247,7 @@ export class Scenery {
         keep *= step(0.55, landAt(root).r) * (1.0 - step(0.4, soil.g));
         p.y *= 1.0 - 0.85 * smoothstep(0.2, 0.5, soil.b);
         tint = mix(vec3(0.584, 0.423, 0.181), vec3(0.266, 0.165, 0.061), tone);
-        float odd = fract(root.x * 7.31 + root.y * 3.7); p.xz *= 0.6; p.y *= 0.3 + 0.7 * odd; tint *= (0.5 + 0.35 * odd) * (0.35 + 2.6 * p.y);`,
+        float odd = fract(root.x * 7.31 + root.y * 3.7); p.xz *= 0.6; p.y *= 0.3 + 0.7 * odd; tint *= (0.5 + 0.35 * odd) * (0.35 + 2.6 * p.y); lift -= uDeep;`,
     }));
 
     /** Where grass grows, and how it moves. */
@@ -265,7 +276,8 @@ export class Scenery {
       ${grass}
       p.y *= 0.75 + 0.5 * lea.y;
       tint = grassColor(high / 0.34, fract(tone + position.x * 3.0), lea);
-      p.y *= 1.0 - 0.55 * uSnow; tint = mix(tint, ${SNOW}, smoothstep(0.1, 0.8, uSnow) * (0.55 + 0.4 * tone));`;
+      // Snow comes up round the blades, and bends most of them under.
+      p.y *= 1.0 - 0.45 * uSnow; lift -= uDeep; tint = mix(tint, ${SNOW}, uSnow * 0.45 * tone); if (p.y < uDeep && uDeep > 0.12) keep = 0.0;`;
     // A thin scattering out to where blades get too small to see, and a thick one close in.
     const home = `(texture2D(tPlan, (root - ${vec(YARD.x0, YARD.z0)}) / ${vec(YARD.x1 - YARD.x0, YARD.z1 - YARD.z0)}) * step(0.0, min(min(root.x - ${YARD.x0.toFixed(1)}, ${YARD.x1.toFixed(1)} - root.x), min(root.y - ${YARD.z0.toFixed(1)}, ${YARD.z1.toFixed(1)} - root.y))))`;
     this.group.add(

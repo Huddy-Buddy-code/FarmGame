@@ -32,6 +32,8 @@ export class Skies {
   held: LookId | null = null;
   /** All from 0 to 1, and eased so that skipping days doesn't flicker. */
   wet = 0; rain = 0; flakes = 0; fog = 0; storm = 0; snow = 0; wind = 0.3;
+  /** Inches lying. */
+  deep = 0;
   /** How far a lightning flash has lit things up. */
   flash = 0;
   /** Dark enough out for lamps, even by day. */
@@ -46,7 +48,8 @@ export class Skies {
     this.rain = ease(this.rain, smooth(0.004, 0.32, s.rain) ** 0.6);
     this.flakes = ease(this.flakes, smooth(0.02, 1.1, s.flakes) ** 0.6);
     this.fog = ease(this.fog, s.fog); this.storm = ease(this.storm, s.storm); this.wind = ease(this.wind, s.wind);
-    this.snow = ease(this.snow, smooth(0, 3.2, s.snow) ** 0.8);
+    this.deep = ease(this.deep, s.snow);
+    this.snow = ease(this.snow, smooth(0, 2.4, s.snow) ** 0.62);
     this.wet = ease(this.wet, Math.max(this.held ? LOOKS[this.held].wet : 0, smooth(0.16, 0.72, s.wet), 0.45 * smooth(0, 0.08, s.rain)));
 
     // Build up the light from a clear day, a layer at a time.

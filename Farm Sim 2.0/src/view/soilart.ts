@@ -9,7 +9,8 @@ import * as THREE from "three";
 import { BOTTOMS, FURROW } from "../game/config";
 import { CORN_GL, cornIs } from "./corn";
 import { NOISE } from "./kit";
-import { shade, SNOW } from "./looks";
+import { shade } from "./looks";
+import { SNOW_GL, lying } from "./snow";
 import { scatter } from "./scatter";
 import { BEND, TRACE, traced } from "./trace";
 import { soften } from "./treeshade";
@@ -129,7 +130,7 @@ function sheet(): THREE.BufferGeometry {
 export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.Mesh {
   const m = new THREE.MeshStandardMaterial({ roughness: 1 });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, traced, cornIs, { uMid: at, tSoil: { value: maps.soil }, uNow: maps.now, uWet: shade.uWet, uSnow: shade.uSnow, uSun: shade.uSun, uDay: shade.uDay });
+    Object.assign(s.uniforms, traced, cornIs, lying, { uMid: at, tSoil: { value: maps.soil }, uNow: maps.now, uWet: shade.uWet, uSnow: shade.uSnow, uSun: shade.uSun, uDay: shade.uDay });
     s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nvarying vec3 vW; varying vec2 vTip; uniform vec2 uMid; ${TRACE} ${FIELD_HEIGHT}`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         // Toward a ring's outer edge, in-between corners slide onto the next ring's, so no cracks open.
@@ -140,7 +141,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         transformed = vec3(at.x, 0.012 + ground(at, 1.0 + position.y) * smoothstep(0.6, 1.2, landAt(at).r) * flat_ - 0.3 * step(${RINGS.toFixed(1)} + 0.5, position.y), at.y);
         vW = transformed + vec3(0.0, highAt(at), 0.0); vTip = tipAt(at);`);
     s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-      varying vec3 vW; varying vec2 vTip; uniform sampler2D tSoil; uniform vec3 uSun; uniform float uDay, uSnow; ${NOISE} ${TRACE} ${FIELD_HEIGHT} ${EARTH} ${CORN_GL}
+      varying vec3 vW; varying vec2 vTip; uniform sampler2D tSoil; uniform vec3 uSun; uniform float uDay, uSnow; ${NOISE} ${TRACE} ${FIELD_HEIGHT} ${EARTH} ${CORN_GL} ${SNOW_GL}
       const mat2 TURN = mat2(0.8, -0.6, 0.6, 0.8);
       float lodS; float amp;
       // Two layers of the same square, one turned and shrunk, so the repeat never shows.
@@ -153,7 +154,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         aim(w0);
         lodS = max(0.0, log2(px * 2048.0 / ${TILE.toFixed(1)}) - 0.5);
         vec4 f0 = traceGrad(w0, dx, dy); float pl0 = smoothstep(0.3, 0.7, f0.g), press = smoothstep(0.15, 0.7, f0.b), bed = smoothstep(2.2, 2.8, f0.g);
-        amp = mix(0.03, 0.15 * (1.0 - 0.75 * press) * (1.0 - 0.55 * bed), pl0) * (1.0 - smoothstep(0.03, 0.12, px));
+        amp = mix(0.03 * (1.0 - smoothstep(0.02, 0.06, uDeep)), 0.15 * (1.0 - 0.75 * press) * (1.0 - 0.55 * bed), pl0) * (1.0 - smoothstep(0.03, 0.12, px));
         // Slide each spot to where the eye really meets the clods.
         vec3 V = normalize(cameraPosition - vW); vec2 run = V.xz / max(V.y, 0.25) * amp, p = w0; float t = 0.0, was = 0.0, gapWas = 0.0;
         if (amp > 0.004) for (int i = 0; i < 12; i++) { float gap = (1.0 - t) - clod(w0 - run * t, lodS);
@@ -211,7 +212,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
 
         // Clods and ridges throw their own shadows across the soil.
         float h0 = relief(p), climb = uSun.y / max(length(uSun.xz), 0.05), dark = 0.0; vec2 toSun = normalize(uSun.xz);
-        float reach = 0.018 + px * 0.5; for (int i = 0; i < 11; i++) { dark = max(dark, (relief(p + toSun * reach) - h0 - reach * climb) / (0.012 + reach * 0.16)); reach *= 1.46; }
+        float reach = 0.018 + px * 0.5; if (uDeep < 0.06 || plowed > 0.01) for (int i = 0; i < 11; i++) { dark = max(dark, (relief(p + toSun * reach) - h0 - reach * climb) / (0.012 + reach * 0.16)); reach *= 1.46; }
         sunlit = 1.0 - clamp(dark, 0.0, 1.0) * mix(0.5, 1.0, plowed);
         nook = mix(1.0, (0.42 + 0.58 * smoothstep(-0.19, 0.06, big)) * (0.45 + 0.75 * smoothstep(0.08, 0.6, lump)), plowed);
         // Freshly sheared faces have a wet shine before they dry.
@@ -223,8 +224,15 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         float painted = shut * bed * smoothstep(0.05, 0.18, px); sunlit = mix(sunlit, 1.0, painted); nook = mix(nook, 1.0, painted); slopeAll *= 1.0 - painted;
         // Snow fills the furrows and lies between the rows, with the ridges and stalks standing out of it.
         if (uSnow > 0.0) {
-          float lies = 0.24 * patchy + 0.3 * broad + plowed * (1.0 - bed) * 0.62 * smoothstep(-0.12, 0.12, big + lump * 0.06) + 0.16 * lump + (1.0 - plowed) * mix(0.75 * max(row, max(s1in, s2in)), 0.52, far) + 0.18 * f.b * (1.0 - uSnow), snow_ = smoothstep(0.0, 0.34, uSnow * 1.08 - lies) * (1.0 - painted);
-          diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW} * (0.88 + 0.14 * grain), snow_); slopeAll *= 1.0 - 0.6 * snow_; nook = mix(nook, 1.0, 0.8 * snow_); roughV = mix(roughV, 0.9, snow_); sunlit = mix(sunlit, 1.0, 0.5 * snow_);
+          float lies = 0.14 * patchy + 0.08 * broad + 0.12 * streak + plowed * (1.0 - bed) * 0.95 * smoothstep(-0.06, 0.2, big + lump * 0.08) + 0.16 * lump + (1.0 - plowed) * mix(0.75 * max(row, max(s1in, s2in)), 0.68, far) + 0.18 * f.b * (1.0 - uSnow), swept = drifted(p, px), press = pressed(p, dx, dy);
+          float snow_ = smoothstep(0.0, 0.4, uSnow * 1.25 + smoothstep(0.08, 0.25, uDeep) * 0.6 - lies + 0.5 * swept) * (1.0 - painted) * (1.0 - press * (0.35 + 0.4 * (1.0 - smoothstep(0.03, 0.13, uDeep))) * (0.5 + 0.9 * grain));
+          // From high up the stalks run together: an even, thin cover, not patches.
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${lin("#a88d58")} * (0.75 + 0.4 * grain), 0.55 * uSnow * far * (1.0 - plowed) * (1.0 - painted));
+          snow_ = mix(snow_, clamp(uSnow * (1.06 + 0.5 * swept) - 0.3 * press - 0.12 - 0.25 * (1.0 - bed) * smoothstep(-0.05, 0.1, big), 0.0, 1.0) * (1.0 - painted), 0.7 * far * plowed);
+          snow_ = mix(snow_, clamp(uSnow * (0.96 - 0.62 * row + 0.5 * swept + 0.25 * (streak - 0.5) + 0.38 * smoothstep(0.06, 0.2, uDeep)), 0.0, 1.0) * (1.0 - painted) * (1.0 - 0.5 * press), far * (1.0 - plowed));
+          diffuseColor.rgb = mix(diffuseColor.rgb, snowColor(swept, press) * (0.93 + 0.12 * grain) + glint(p, px) * 0.9, snow_); slopeAll *= 1.0 - 0.6 * snow_; slopeAll += snow_ * 1.2 * driftTip(p, px, swept);
+          if (press > 0.0 || px < 0.04) { float e = max(0.03, px); slopeAll -= snow_ * min(uDeep, 0.1) * vec2(pressed(p + vec2(e, 0.0), dx, dy) - press, pressed(p + vec2(0.0, e), dx, dy) - press) / e * (1.0 - smoothstep(0.05, 0.2, px)); }
+          nook = mix(nook, 1.0, 0.8 * snow_); roughV = mix(roughV, 0.9, snow_); sunlit = mix(sunlit, 1.0, 0.5 * snow_);
         }
         slopeAll += vTip;`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = roughV;")

@@ -13,8 +13,9 @@ import { FIELDS, LAND, ROADS, depthIn, wooded } from "../game/land";
 import { GRASS, GRASS_MAP, bakeGrass } from "./grass";
 import { NOISE, seeded } from "./kit";
 import { COUNTRY, PHOTO } from "./country";
-import { shade, SNOW } from "./looks";
+import { shade } from "./looks";
 import { groundMesh, level } from "./relief";
+import { SNOW_GL, lying } from "./snow";
 import { Curl, MESH_JUMP, bakeSoil, buildField, lin } from "./soilart";
 import type { SoilMaps } from "./soilart";
 import { BEND, TRACE, Traces, traced } from "./trace";
@@ -43,8 +44,8 @@ function road(p: Pt): { side: number; half: number; depth: number; cross: number
 }
 
 /** How deep inside a field, road, wood or building's ground each spot is, a little past the laps of a field. With it, where each spot lies across the road. */
-function landMap(): { land: THREE.DataTexture; roads: THREE.DataTexture } {
-  const N = MAP_N, data = new Uint16Array(N * N * 4), lanes = new Uint16Array(N * N * 4);
+function landMap(): THREE.DataArrayTexture {
+  const N = MAP_N, data = new Uint16Array(N * N * 8), lanes = data.subarray(N * N * 4);
   const boxes = FIELDS.map((f) => { const x = f.poly.map((p) => p.x), z = f.poly.map((p) => p.z); return [Math.min(...x) - 8, Math.max(...x) + 8, Math.min(...z) - 8, Math.max(...z) + 8] as const; });
   // Woods come in big squares; round their corners off.
   const shady = new Float32Array(257 * 257);
@@ -57,8 +58,9 @@ function landMap(): { land: THREE.DataTexture; roads: THREE.DataTexture } {
     lanes[o] = half(r.side); lanes[o + 1] = half(r.half); lanes[o + 2] = half(r.cross);
     data[o] = half(inside); data[o + 1] = half(r.depth); data[o + 2] = half(shady[(j >> 2) * 257 + (i >> 2)]!); data[o + 3] = half(-8);
   }
-  const picture = (d: Uint16Array<ArrayBuffer>): THREE.DataTexture => { const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
-  return { land: picture(data), roads: picture(lanes) };
+  const t = new THREE.DataArrayTexture(data, N, N, 2);
+  t.format = THREE.RGBAFormat; t.type = THREE.HalfFloatType; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
 }
 
 /** A few points turned into a smooth, winding line. */
@@ -108,14 +110,13 @@ export class Ground {
   private readonly field: THREE.Mesh;
   private readonly middle = { value: new THREE.Vector2() };
   private readonly curls: { curl: Curl; travelled: number; last: Pose | null; bite: number }[] = [];
-  private readonly land: THREE.DataTexture;
-  private readonly roads: THREE.DataTexture;
+  private readonly land: THREE.DataArrayTexture;
   private built = -1;
   private readonly grass: THREE.Texture;
   private readonly top = groundMesh(PHOTO.x0, PHOTO.z0, PHOTO.size);
 
   constructor(renderer: THREE.WebGLRenderer, tractors: number) {
-    ({ land: this.land, roads: this.roads } = landMap());
+    this.land = landMap();
     this.grass = bakeGrass(renderer, seeded(41));
     this.traces = new Traces(renderer);
     traced.tLand.value = this.land;
@@ -129,10 +130,10 @@ export class Ground {
   private buildTop(): void {
     const m = new THREE.MeshStandardMaterial({ roughness: 1 });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, traced, shade, yarded, { tPlan: { value: this.plan }, tSoil: { value: this.soilMaps.soil }, uFallen: shade.uFallen, tGrass: { value: this.grass }, tRoad: { value: this.roads } });
+      Object.assign(s.uniforms, traced, shade, yarded, lying, { tPlan: { value: this.plan }, tSoil: { value: this.soilMaps.soil }, uFallen: shade.uFallen, tGrass: { value: this.grass } });
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vW, vTip;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position.xz; vTip = aLie.yz;");
       s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-        varying vec2 vW, vTip; uniform sampler2D tPlan, tRoad, tSoil; uniform float uWet, uFallen, uSnow, uRain, uTick; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP} ${YARD_GL}
+        varying vec2 vW, vTip; uniform sampler2D tPlan, tSoil; uniform float uWet, uFallen, uSnow, uRain, uTick; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP} ${YARD_GL} ${SNOW_GL}
         const vec2 Y0 = vec2(${YARD.x0.toFixed(1)}, ${YARD.z0.toFixed(1)}), YS = vec2(${(YARD.x1 - YARD.x0).toFixed(1)}, ${(YARD.z1 - YARD.z0).toFixed(1)});
         vec2 slope; float gloss;
         // Meters of ground under each pixel. Whatever is finer than that can't be seen, so it isn't worked out, and doesn't shimmer as the view slides.
@@ -141,7 +142,7 @@ export class Ground {
         float cloudy(vec2 p, float freq){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * speck(p, freq); p = p * 2.03 + 17.1; freq *= 2.03; a *= 0.5; } return s; }
         float bump(float x, float at, float w){ x = (x - at) / w; return exp(-x * x); }
         // Loose stones: x is how much stone is here, y its shade. Fades out from afar.
-        vec2 stones(float freq, float shift, float cover){ float shown_ = 1.0 - smoothstep(0.25, 0.7, freq * spread); if (shown_ <= 0.0 || cover <= 0.0) return vec2(0.0, 0.5);
+        vec2 stones(float freq, float shift, float cover){ float shown_ = 1.0 - smoothstep(0.25, 0.7, freq * spread); if (shown_ <= 0.0 || cover <= 0.0 || uDeep > 0.09) return vec2(0.0, 0.5); // nor under snow
           vec2 p = vW * freq + shift, c = floor(p), f = fract(p); vec2 best = vec2(0.0, 0.5);
           for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 g = vec2(float(i), float(j)); float h = hash21(c + g);
             if (h > cover) continue;
@@ -149,7 +150,7 @@ export class Ground {
             float m = 1.0 - smoothstep(0.24, 0.32, length(q) / (0.5 + 1.0 * hash21(c + g + 1.9))); if (m > best.x) best = vec2(m, hash21(c + g + 5.3)); }
           return vec2(best.x * shown_, best.y); }
         // Bump detail fades as it gets too small to see, instead of shimmering.
-        vec2 grit(float freq, float amp){ float e = 0.35 / freq; float k = 1.0 - smoothstep(0.12, 0.45, freq * spread); if (k <= 0.0) return vec2(0.0);
+        vec2 grit(float freq, float amp){ float e = 0.35 / freq; float k = 1.0 - smoothstep(0.12, 0.45, freq * spread); if (k <= 0.0 || uDeep > 0.09) return vec2(0.0);
           float a = vnoise(vW * freq);
           return k * amp * vec2(vnoise((vW + vec2(e, 0.0)) * freq) - a, vnoise((vW + vec2(0.0, e)) * freq) - a) / e; }`)
         .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
@@ -174,13 +175,13 @@ export class Ground {
         bool worked = max(home, pad) > 0.0 || inside > -2.9; vec2 st = vec2(0.0), st2 = st; if (worked) { st = stones(7.0, 0.0, (0.28 + 0.3 * n2) * (1.0 - 0.75 * packed) + 0.4 * rimmed); st2 = stones(15.0, 4.0, 0.5 * (1.0 - 0.6 * packed) + 0.2 * rimmed); }
 
         // Gravel: wheels pack pale tracks and throw the loose stone to the middle and the sides. A farm lane keeps grass down its middle.
-        vec4 lay = textureLod(tRoad, (vW - vec2(${LAND.x0.toFixed(2)}, ${LAND.z0.toFixed(2)})) / ${LAND.size.toFixed(2)}, 0.0);
+        vec4 lay = roadAt(vW);
         float road = smoothstep(-0.25, 0.25, land.g + (n3 - 0.5) * 0.5 + (n2 - 0.5) * 1.1), wide = step(3.0, lay.g), lane = 1.0 - step(2.2, lay.g);
-        vec3 gravel = vec3(0.0); float mane = 0.0, windrow = 0.0;
+        vec3 gravel = vec3(0.0); float mane = 0.0, windrow = 0.0, driven = 0.0;
         if (land.g > -1.2) {
         float across_ = abs(lay.r + (vnoise(vW * 0.05) - 0.5) * 0.5), track = max(bump(across_, mix(0.88, 1.72, wide), 0.62), wide * bump(across_, 0.0, 0.66));
         track = mix(mix(track, 0.6, 0.5 * (1.0 - lane) * vnoise(vW * 0.09 + 5.0)), 0.6, lay.b) * (0.78 + 0.44 * vnoise(vW * 0.21 + 2.0));
-        float loose = (1.0 - track) * smoothstep(-0.2, 0.6, land.g);
+        driven = clamp(track, 0.0, 1.0); float loose = (1.0 - track) * smoothstep(-0.2, 0.6, land.g);
         windrow = bump(land.g, 0.55, 0.32) * (1.0 - lay.b) * vnoise(vW * 0.3 + 8.0);
         vec2 st3 = stones(9.0, 0.0, 0.25 + 0.6 * loose);
         gravel = mix(${lin("#978b74")}, ${lin("#b6ab94")}, clamp(track, 0.0, 1.0)) * (0.8 + 0.28 * n1 + 0.14 * speck(vW * 14.0, 14.0)) * (0.72 + 0.36 * crumb + 0.32 * grain);
@@ -254,7 +255,8 @@ export class Ground {
           slope += pool * step(h_, uRain) * normalize(d_ + 1e-4) * sin((r_ - t_ * 0.5) * 55.0) * exp(-pow((r_ - t_ * 0.5) * 14.0, 2.0)) * (1.0 - t_) * 0.35; }
         gloss = max(max(gloss, uWet * 0.32), pool * 0.93);
         // The yard runs out into the real land around it: the photo from a distance, grass and earth up close.
-        vec3 wild = country(vW); float near_ = 1.0 - smoothstep(0.05, 0.4, spread);
+        vec3 wild = uDeep > 0.09 ? dead : country(vW); // the photo doesn't show through snow
+        float near_ = 1.0 - smoothstep(0.05, 0.4, spread);
         // The photo gives the lay of the land; the grass gives it its nap.
         // Its light and dark carry over; its color mostly comes from our own grass, so yard, roadside and pasture are one land.
         float lit = dot(wild, vec3(0.33)) / max(dot(plain_, vec3(0.33)), 0.01), from_ = lit - 1.05, shown = 1.05 + from_ / (1.0 + abs(from_) * (from_ > 0.0 ? 3.4 : 4.2)) * mix(0.7, 1.0, uGreen); wild *= shown / max(lit, 0.05);
@@ -273,10 +275,22 @@ export class Ground {
         col = mix(col, gravel * mix(vec3(0.72, 0.7, 0.66), vec3(0.42, 0.4, 0.37), uWet), road);
         float turf = (1.0 - road) * (1.0 - pad) * (1.0 - bare) * (1.0 - lip);
         slope *= mix(max(near_, 0.35), 1.0, max(max(home, pad), smoothstep(-7.0, -5.0, land.g))) * (1.0 - 0.85 * turf * (1.0 - ditch));
-        // Snow fills the hollows first, and wheels wear it off the lanes.
+        // Snow fills the hollows first and goes from the high spots last. Grass taller than it's deep stands out of it.
         if (uSnow > 0.0) {
-          float lies = 0.42 * n1 + 0.3 * n2 + 0.16 * n3 + 0.12 * crumb + 0.4 * trk + 0.6 * packed * bare * home + 0.62 * road * (1.0 - mane) - 0.3 * ditch, snow_ = smoothstep(0.0, 0.32, uSnow * 1.16 - lies);
-          col = mix(col, ${SNOW} * (0.86 + 0.1 * n2 + 0.08 * n4) * (1.0 - 0.3 * trk), snow_); slope *= 1.0 - 0.65 * snow_; gloss = mix(gloss, 0.12, snow_);
+          vec2 dx_ = dFdx(vW), dy_ = dFdy(vW); float swept = drifted(vW, spread), press = pressed(vW, dx_, dy_), thin_ = 1.0 - smoothstep(0.03, 0.13, uDeep);
+          float plowed_ = road * (1.0 - lane), lies = 0.36 * n1 + 0.26 * n2 + 0.14 * n3 + 0.1 * crumb - 0.5 * swept - 0.3 * ditch + 0.35 * trk * (1.0 - uSnow) + 0.18 * packed * bare * home;
+          float snow_ = smoothstep(0.0, 0.6, uSnow * 1.5 - lies);
+          // Traffic keeps the wheel tracks of a real road worn down to grey, stony ice, and shoves the rest to the sides.
+          float worn_ = plowed_ * smoothstep(0.35, 0.85, driven + (n2 - 0.5) * 0.5 + (n3 - 0.5) * 0.3), bank = plowed_ * bump(land.g, 0.15, 0.55) * (1.0 - lay.b);
+          float rank = smoothstep(0.42, 0.78, vnoise(vW * 0.11 + 80.0) * 0.7 + tuss * 0.3) * (1.0 - mown), grows = 0.22 * (1.0 + 0.5 * n2) * (1.0 - 0.5 * mown) * (1.0 + 0.8 * verge * ditch + 1.1 * rank), depth_ = uDeep * (1.0 + 2.4 * swept);
+          float tips = turf * (1.0 - press) * smoothstep(0.0, 0.05, grows * blade.r - depth_) * smoothstep(0.2, 0.6, blade.r);
+          tips = mix(turf * (1.0 - press) * 0.3 * rank * smoothstep(-0.02, 0.16, grows * 0.6 - depth_), tips, near_) * (1.0 - smoothstep(0.12, 0.24, uDeep)); col = mix(col, ${lin("#a68c58")} * (0.7 + 0.5 * n4), snow_ * min(1.0, tips * 1.6));
+          vec3 white = snowColor(swept, press); white *= 0.95 + 0.1 * n4 * near_; white += glint(vW, spread) * 0.9;
+          white = mix(white, vec3(0.30, 0.31, 0.325) * (0.75 + 0.5 * n4), worn_ * 0.72);
+          snow_ *= 1.0 - max(tips * 0.85, max(press * (0.25 + 0.55 * thin_), worn_ * (0.22 + 0.5 * thin_)) * (0.55 + 0.9 * n4));
+          vec2 tip_ = mix(1.4, 0.9, home) * driftTip(vW, spread, swept);
+          if (press > 0.0 || spread < 0.06) { float e = max(0.03, spread); tip_ -= min(uDeep, 0.1) * vec2(pressed(vW + vec2(e, 0.0), dx_, dy_) - press, pressed(vW + vec2(0.0, e), dx_, dy_) - press) / e * (1.0 - smoothstep(0.05, 0.2, spread)); }
+          col = mix(col, white, snow_); slope = mix(slope, slope * 0.2 + tip_, snow_); gloss = mix(gloss, 0.12 + 0.25 * worn_, snow_);
         }
         slope += vTip; diffuseColor.rgb = col;`)
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor = 1.0 - gloss;")
@@ -312,7 +326,7 @@ export class Ground {
   /** Gravel instead of grass where buildings stand and machines pull up to them. */
   private clearGround(farm: Farm): void {
     const data = this.land.image.data as unknown as Uint16Array, dot = LAND.size / MAP_N;
-    for (let o = 3; o < data.length; o += 4) data[o] = half(-8);
+    for (let o = 3; o < MAP_N * MAP_N * 4; o += 4) data[o] = half(-8);
     const deep = new Map<number, number>();
     for (const b of farm.buildings) {
       if (b.fixed && b.kind !== "elevator") continue;

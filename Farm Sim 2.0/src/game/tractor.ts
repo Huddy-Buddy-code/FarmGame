@@ -1081,10 +1081,12 @@ export class Tractor {
   private leaveMarks(): void {
     const { marks, soils, clock: time } = this.farm, t = this.pose, p = this.tool, cos = Math.cos(t.h), sin = Math.sin(t.h);
     const x = (dx: number, dz: number): number => t.x + cos * dx - sin * dz, z = (dx: number, dz: number): number => t.z + sin * dx + cos * dz;
-    const up = soils.filter((g) => g.next === "harvest" && this.farm.day > g.planted + 14);
+    const snowy = this.farm.sky.snow > 0.15, up = soils.filter((g) => g.next === "harvest" && this.farm.day > g.planted + 14);
     const roll = (tr: Track, ax: number, az: number, bx: number, bz: number): void => {
       const kind = Math.floor(tr.kind) + (up.some((g) => g.at((ax + bx) / 2, (az + bz) / 2) === PLANTED) ? FLATTENS : 0);
       if (kind !== tr.kind) { tr.kind = kind; tr.open = -1; }
+      // A tire has no use for its seed, so in snow it says how much had fallen: anything after that covers the track.
+      if (snowy ? Math.abs(tr.seed + 1 + this.farm.sky.fell) > 0.15 : tr.seed < 0) { tr.seed = snowy ? -1 - this.farm.sky.fell : 0; tr.open = -1; }
       marks.lay(tr, ax, az, bx, bz, time);
     };
     this.tires.forEach((w, i) => roll(this.wheels[i]!, x(w.dx, w.dz - w.w / 2), z(w.dx, w.dz - w.w / 2), x(w.dx, w.dz + w.w / 2), z(w.dx, w.dz + w.w / 2)));

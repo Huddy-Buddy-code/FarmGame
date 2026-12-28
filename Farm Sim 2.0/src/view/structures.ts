@@ -8,6 +8,7 @@ import type { Farm } from "../game/farm";
 import type { Tractor } from "../game/tractor";
 import { Kit, propMaterial, seeded } from "./kit";
 import { HAY, STEEL, TIN, WOOD, boards, grainBin, roofPlane } from "./scenery";
+import { bank, bankMesh, banks } from "./banks";
 import { weedMesh, weedsAround } from "./yard";
 
 /** An open-front pole shed. The roof is separate so it can be lifted off to look inside. */
@@ -160,6 +161,8 @@ class Structure {
   /** Clickable box. Never drawn. */
   readonly picker: THREE.Mesh;
   age = 9;
+  private drifts: THREE.Mesh | null = null;
+  private drifted: number | null = null;
 
   constructor(readonly b: Building) {
     const k = KINDS[b.kind], turned = new THREE.Group();
@@ -183,7 +186,19 @@ class Structure {
     this.place();
   }
 
+  /** Snow blows up against the sides nobody goes in by, and which of them get the most depends on how the shed is turned. */
+  private drift(): void {
+    const b = this.b, k = KINDS[b.kind];
+    if (!k.bays || this.drifted === b.h) return;
+    this.drifted = b.h;
+    const out = banks(), r = seeded(500 + b.id);
+    for (const [f0, s0, f1, s1] of k.solid) { bank(out, f0, s0, f0, s1, -1, 0, r, 1, b.h); bank(out, f0, s0, f1, s0, 0, -1, r, 1, b.h); bank(out, f0, s1, f1, s1, 0, 1, r, 1, b.h); }
+    if (this.drifts) { this.root.remove(this.drifts); this.drifts.geometry.dispose(); }
+    this.root.add(this.drifts = bankMesh(out));
+  }
+
   place(): void {
+    this.drift();
     for (const o of [this.root, this.picker]) { o.position.set(this.b.x, o === this.picker ? lie(this.b.x, this.b.z) : 0, this.b.z); o.rotation.y = -this.b.h; o.updateMatrixWorld(true); }
   }
 }

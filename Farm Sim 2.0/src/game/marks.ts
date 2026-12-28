@@ -5,7 +5,8 @@
  *
  * Each mark is a strip between two edges, stored as STRIDE numbers:
  * start edge (ax az bx bz), end edge, distance at each end, time at each end,
- * kind, and a seed so no two furrows look alike.
+ * kind, and a seed so no two furrows look alike. A tire track in snow has a
+ * seed below zero: -1 less the inches that had fallen by then.
  */
 export const STRIDE = 14;
 export const TIRE_REAR = 0, TIRE_FRONT = 1, CUT = 2, SOWN = 3, REAPED = 4;

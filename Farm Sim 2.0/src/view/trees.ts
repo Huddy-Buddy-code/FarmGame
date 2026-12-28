@@ -165,7 +165,7 @@ export class Grove {
         vColor.rgb = mix(vColor.rgb, vec3(0.40, 0.56, 0.17) * (0.1 + 0.74 * dot(vColor.rgb, vec3(0.4))), (1.0 - uTurn) * step(0.0005, falls));
         vColor.rgb = mix(vColor.rgb * vec3(0.84, 0.82, 0.78), vec3(0.15, 0.125, 0.1), gone);
         // Snow settles on the boughs of evergreens, and lines bare twigs.
-        vColor.rgb = mix(vColor.rgb, ${SNOW}, uSnow * (falls < 0.0005 ? 0.42 * smoothstep(0.2, 0.7, fract(aCard.x * 3.7 + aCard.z * 5.1)) : 0.16));
+        vColor.rgb = mix(vColor.rgb, ${SNOW}, uSnow * (falls < 0.0005 ? 0.72 * smoothstep(0.25, 0.75, fract(aCard.x * 3.7 + aCard.z * 5.1)) * smoothstep(-0.2, 0.5, normal.y) : 0.16));
         // A light breeze, in real meters whatever the size of the tree: the crown leans a hand's width, leaves stir on the spot.
         vec3 spot = aCard.xyz; float grown = 1.0;
         #ifdef USE_INSTANCING

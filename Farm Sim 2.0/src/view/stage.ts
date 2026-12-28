@@ -29,6 +29,8 @@ import type { Machine } from "./machines";
 import { Overlay } from "./overlay";
 import { Scenery } from "./scenery";
 import { Skies } from "./skies";
+import { WINTER } from "../game/weather";
+import { lying } from "./snow";
 import { tractorShape } from "./shapes";
 import { Ghost, Structures } from "./structures";
 import { TreeShade } from "./treeshade";
@@ -130,8 +132,8 @@ export class Stage {
   private weather(real: number, calm: boolean): void {
     const k = this.skies, l = k.now;
     k.update(this.farm, real, calm);
-    shade.uWet.value = k.wet; shade.uSnow.value = k.snow; shade.uRain.value = k.rain; shade.uTick.value = this.time % 1000;
-    this.effects.setLook(l.dust); this.finish.setLook(l);
+    shade.uWet.value = k.wet; shade.uSnow.value = k.snow; lying.uDeep.value = k.deep * 0.0254; lying.uFell.value = this.farm.sky.fell % WINTER; lying.winter = Math.floor(this.farm.sky.fell / WINTER); shade.uRain.value = k.rain; shade.uTick.value = this.time % 1000;
+    this.effects.setLook(l.dust, k.snow); this.finish.setLook(l);
     this.finish.setSky(k, this.zoom);
     this.sun.shadow.radius = l.softness;
   }

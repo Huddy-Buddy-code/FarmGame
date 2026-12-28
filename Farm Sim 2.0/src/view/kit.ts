@@ -107,7 +107,7 @@ export function propMaterial(age = 0.25): THREE.MeshStandardMaterial {
           float rust_ = vnoise3(down + 13.0) * 0.5 + vnoise3(vP * 0.55 + 70.0) * 0.42 + vnoise3(vP * 7.0) * 0.16;
           rusted = smoothstep(0.62, 0.78, rust_) * tin_ * uAge; c = mix(c, mix(vec3(0.090, 0.046, 0.026), vec3(0.190, 0.098, 0.052), fine), rusted * 0.58);
           snowed = smoothstep(0.55, 0.85, facing.y) * smoothstep(0.0, 0.25, uSnow * 1.25 - 0.55 * vnoise3(vP * vec3(0.5, 0.5, 0.5) + 3.0) - 0.15 * fine);
-          diffuseColor.rgb = mix(c * (1.0 - 0.18 * uWet), ${SNOW}, snowed);
+          diffuseColor.rgb = mix(c * (1.0 - 0.18 * uWet), ${SNOW} * (0.84 + 0.2 * big + 0.05 * fine), snowed);
         }`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(mix(vFinish.z, 0.9, rusted * 0.8) * (1.0 - 0.35 * uWet), 0.95, snowed);")
       .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vFinish.y * (1.0 - rusted * 0.8) * (1.0 - snowed);");

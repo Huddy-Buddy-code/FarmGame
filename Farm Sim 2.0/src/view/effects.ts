@@ -9,7 +9,7 @@ import { clodGeometry } from "./soilart";
 const MAX = 2400;
 interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; grow: number; life: number; color: THREE.Color; alpha: number; gravity: number; drag: number; hard: number }
 
-const WATER = new THREE.Color("#dceaf0"), SPARK = new THREE.Color(6, 3.2, 0.9), DUST = new THREE.Color("#a8916f"), SOIL = new THREE.Color("#3f2c20"), HUSK = new THREE.Color("#cbb27c"), GRAIN = new THREE.Color("#dba53a");
+const WATER = new THREE.Color("#dceaf0"), SPARK = new THREE.Color(6, 3.2, 0.9), DUST = new THREE.Color("#a8916f"), SOIL = new THREE.Color("#3f2c20"), HUSK = new THREE.Color("#cbb27c"), GRAIN = new THREE.Color("#dba53a"), POWDER = new THREE.Color("#e9f0f7");
 const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 
 export class Effects {
@@ -27,7 +27,7 @@ export class Effects {
   dust = 1;
   private readonly clods = new THREE.InstancedMesh(clodGeometry(4, 0), new THREE.MeshStandardMaterial({ color: "#38271b", roughness: 0.95 }), 320);
   private readonly thrown: { at: THREE.Vector3; v: THREE.Vector3; spin: THREE.Euler; size: number }[] = [];
-  private due = { smoke: 0, dust: 0, soil: 0, haze: 0, water: 0, husk: 0, grain: 0, splash: 0 };
+  private due = { smoke: 0, dust: 0, soil: 0, haze: 0, water: 0, husk: 0, grain: 0, splash: 0, powder: 0 };
 
   constructor() {
     const g = new THREE.BufferGeometry();
@@ -61,7 +61,9 @@ export class Effects {
     }
   }
 
-  setLook(dust: number): void { this.dust = dust; }
+  /** Snow to kick up, 0 to 1. */
+  snow = 0;
+  setLook(dust: number, snow: number): void { this.dust = dust; this.snow = snow; }
 
   private emit(p: Partial<Puff> & Pick<Puff, "x" | "y" | "z" | "color">): void {
     if (this.live.length >= MAX) return;
@@ -136,6 +138,13 @@ export class Effects {
       for (let i = this.count("dust", speed * (soil || t.cutting ? 5 : 3) * this.dust * few, dt); i > 0; i--) {
         const [x, z] = world(-0.8, rand(0, 1) < 0.5 ? 1 : -1);
         this.emit({ x, y: 0.25, z, vx: rand(-0.4, 0.4) - cos * 0.5, vy: rand(0.2, 0.8), vz: rand(-0.4, 0.4) - sin * 0.5, size: 0.7, grow: 1.5, life: rand(1, 2.4), color: DUST, alpha: 0.13, drag: 0.8 });
+      }
+    }
+    if (speed > 0.8 && this.snow > 0.3) {
+      // Powder off the lugs, and a low cloud that hangs behind.
+      for (let i = this.count("powder", speed * 9 * this.snow * few, dt); i > 0; i--) {
+        const [x, z] = world(-1.1, (Math.random() < 0.5 ? 1 : -1) * rand(0.7, 1.1)), clump = Math.random() < 0.45;
+        this.emit({ x, y: rand(0.1, 0.5), z, vx: rand(-0.5, 0.5) - cos * speed * 0.2, vy: clump ? rand(0.6, 1.9) : rand(0.1, 0.5), vz: rand(-0.5, 0.5) - sin * speed * 0.2, size: clump ? rand(0.05, 0.13) : 0.45, grow: clump ? 0 : 0.9, life: clump ? 0.5 : rand(0.6, 1.5), color: POWDER, alpha: clump ? 0.9 : 0.22, gravity: clump ? 6 : 0.1, drag: 0.9, hard: clump ? 0.8 : 0 });
       }
     }
     if (t.cutting === "harvest") {

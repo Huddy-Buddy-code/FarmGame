@@ -165,7 +165,7 @@ export function roughGrass(plan: THREE.IUniform, home: string): THREE.Mesh {
       keep *= step(1.0 - want, luck) * (0.55 + 0.45 * want); p.y *= 1.0 - 0.8 * smoothstep(0.2, 0.6, min(1.0, trace(root, 0.0).b));
       ${WEED_PARTS}
       p.x += (sin(uWind * 1.6 + root.x * 0.16 + root.y * 0.11) * 0.6 + sin(uWind * 3.7 + root.x * 0.7) * 0.25) * 0.14 * p.y;
-      p.y *= 1.0 - 0.45 * uSnow; tint = mix(weedColor(aPart, luck, position.x, root), ${SNOW}, 0.55 * uSnow);`.replace("homePlan(root)", home),
+      p.y *= 1.0 - 0.3 * uSnow; lift -= uDeep; tint = mix(weedColor(aPart, luck, position.x, root), ${SNOW}, 0.3 * uSnow * luck);`.replace("homePlan(root)", home),
   });
 }
 
