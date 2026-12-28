@@ -40,7 +40,7 @@ export const ROW = 0.8;
 
 /** Jobs on a field. A disc works stubble up in one shallow pass, instead of plowing it. */
 export type Op = "plow" | "disc" | "plant" | "spray" | "harvest";
-export type ToolKind = "plow" | "disc" | "planter" | "drill" | "sprayer" | "wagon" | "head";
+export type ToolKind = "plow" | "disc" | "planter" | "drill" | "sprayer" | "wagon" | "stock" | "head";
 /** How fast a job goes and what it burns, with one kind of tool. */
 export interface Work {
   speed: number; fuel: number;
@@ -57,9 +57,9 @@ export const OPS: Record<Op, { name: string; doing: string; past: string }> = {
   harvest: { name: "Harvest", doing: "Harvesting", past: "harvested" },
 };
 /** The job each kind of tool does. */
-export const JOBS: Record<ToolKind, Op | null> = { plow: "plow", disc: "disc", planter: "plant", drill: "plant", sprayer: "spray", head: "harvest", wagon: null };
+export const JOBS: Record<ToolKind, Op | null> = { plow: "plow", disc: "disc", planter: "plant", drill: "plant", sprayer: "spray", head: "harvest", wagon: null, stock: null };
 
-export type RigId = "plow" | "bigplow" | "disc" | "planter" | "bigplanter" | "drill" | "airdrill" | "sprayer" | "bigsprayer" | "wagon" | "cart" | "trailer" | "head" | "bighead";
+export type RigId = "plow" | "bigplow" | "disc" | "planter" | "bigplanter" | "drill" | "airdrill" | "sprayer" | "bigsprayer" | "wagon" | "cart" | "trailer" | "stock" | "head" | "bighead";
 /** Something a tractor pulls, or a combine's header: how big it is and how it behaves. */
 export interface Rig {
   kind: ToolKind; name: string;
@@ -69,6 +69,8 @@ export interface Rig {
   tail: number; half: number;
   /** Takes a big tractor to pull, or the pickup. */
   heavy?: boolean; truck?: boolean;
+  /** Goes behind anything with a hitch. */
+  any?: boolean;
   /** Folds up for the road, and goes under a roof. */
   folds?: boolean; fits?: boolean;
   /**
@@ -97,6 +99,7 @@ export const RIGS: Record<RigId, Rig> = {
   wagon: { kind: "wagon", name: "wagon", does: 0, tail: 9.2, half: 1.3, fits: true, pin: 1.45, tongue: 4.85, room: 480, spout: { ahead: -6.3, side: 1.75 }, dump: 4, turn: 5, box: [-2, 0, -1.2, 2, 2.4, 1.2] },
   cart: { kind: "wagon", name: "grain cart", does: 1, tail: 11, half: 1.85, heavy: true, pin: 1.6, tongue: 6, room: 1000, spout: { ahead: -4.6, side: 3.5 }, dump: 9, turn: 6, box: [-3, 0, -1.7, 3, 3, 1.7] },
   trailer: { kind: "wagon", name: "grain trailer", does: 2, tail: 11, half: 1.3, truck: true, pin: -0.1, tongue: 7.4, room: 460, spout: { ahead: -6.4, side: 1.75 }, dump: 5, turn: 7, box: [-3.2, 0, -1.2, 5, 2.8, 1.2] },
+  stock: { kind: "stock", name: "stock trailer", does: 3, tail: 8.85, half: 1.25, any: true, fits: true, pin: 1.45, tongue: 4.5, turn: 5, box: [-2.9, 0, -1.05, 3.2, 2.4, 1.05] },
   head: { kind: "head", name: "header", does: BOTTOMS, tail: 5.8, half: 1.8, fits: true, room: 240, box: [-3.8, -0.2, -1.4, -0.7, 2.2, 1.4], work: { speed: 2.1, fuel: 9, back: -3.9, trail: 0, lead: 1, runout: 5.9 } },
   bighead: { kind: "head", name: "header", does: BIG_HEAD, tail: 5.8, half: 2.5, heavy: true, folds: true, room: 420, box: [-8.6, -0.2, -2.8, -0.7, 2.6, 2.8], work: { speed: 2.4, fuel: 18, back: -4.6, trail: 0, lead: 1.8, runout: 6.6 } },
 };
@@ -108,7 +111,7 @@ export const workOf = (op: Op, rig: Rig | null = null): Work => (rig && JOBS[rig
 /** Seconds a big tool takes to fold up for the road, or out again. */
 export const FOLD_SECONDS = 9;
 /** Tools by kind: what to call one, and how far the ordinary one reaches. */
-export const TOOLS = Object.fromEntries((["plow", "disc", "planter", "drill", "sprayer", "wagon", "head"] as const).map((k) => [k, RIGS[k]])) as Record<ToolKind, Rig>;
+export const TOOLS = Object.fromEntries((["plow", "disc", "planter", "drill", "sprayer", "wagon", "stock", "head"] as const).map((k) => [k, RIGS[k]])) as Record<ToolKind, Rig>;
 /** From the tractor's axle to the middle of the ordinary wagon. */
 export const PLOW_PIN = RIGS.bigplow.pin!, PLANTER_PIN = RIGS.bigplanter.pin!;
 /** Where the combine's auger lets grain fall: ahead of its axle, and off its left side. */
@@ -211,7 +214,7 @@ export const WARES: Record<Ware, { name: string; blurb: string; price: number; m
 export const COMBINE_TIRES: Tire[] = [1, -1].flatMap((s) => [{ dx: 0, dz: s * 1.33, w: 0.74, rear: true }, { dx: -4.2, dz: s * 1.05, w: 0.36, rear: false }]);
 const under = (dx: number[], dz: number, w: number): Tire[] => [1, -1].flatMap((s) => dx.map((x) => ({ dx: x, dz: s * dz, w, rear: false })));
 /** The same for what they pull, from the middle of a wagon or, for tools, the middle of the tool. */
-export const WAGON_TIRES: Tire[][] = [under([0], 0.98, 0.34), under([0], 1.36, 0.86), under([-0.5, 0.5], 1.06, 0.26)];
+export const WAGON_TIRES: Tire[][] = [under([0], 0.98, 0.34), under([0], 1.36, 0.86), under([-0.5, 0.5], 1.06, 0.26), under([-0.46, 0.46], 1.08, 0.22)];
 
 /** Seconds each service takes at 1x. */
 export const SERVICE = { gallonsPerSecond: 0.8, washBase: 20, washPerDirt: 80, paint: 150, /** Taking one header off a combine and putting on the other. */ swap: 120,

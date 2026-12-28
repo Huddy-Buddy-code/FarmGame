@@ -49,6 +49,7 @@ it("is driven around, and not built on or parked in", () => {
 
 it("moves, or stays away, when an older farm already has something there", () => {
   const f = new Farm(), first = f.herd!.land, old = structuredClone(f.pack()), at = (n: number, r: typeof first): void => { Object.assign(old.tractors[n]!.pose, { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 }); };
+  expect(first.x0).toBe(-188); delete old.herd;
   at(0, first);
   const g = new Farm(); g.unpack(structuredClone(old));
   expect(g.herd?.land).not.toEqual(first);

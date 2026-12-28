@@ -127,6 +127,59 @@ export class TrailerModel {
   }
 }
 
+/** The stock trailer: solid below, slatted above so there's air, with a gate for a back door. */
+export class StockModel {
+  readonly root = new THREE.Group();
+  readonly skin: MachineSkin;
+  private readonly wheels: THREE.Object3D[] = []; private readonly roll = new Rolling(); private readonly door = new THREE.Group();
+  private open = 0;
+
+  constructor(readonly unit: Tool) {
+    this.skin = new MachineSkin(this.root, unit.dirt);
+    const mat = this.skin.material, k = new Kit(181), X0 = -2.9, X1 = 2.75, NOSE = 3.2, W = 0.98, FLOOR = STOCK_FLOOR, LIP = 1.32, TOP = 2.36, R = 0.37, HITCH = RIGS.stock.tongue!, WHITE = "#ffffff";
+    const skin = (y0: number, y1: number, hex = WHITE): void => {
+      for (const s of [1, -1]) k.box(X1 - X0, y1 - y0, 0.04, hex, { at: [(X0 + X1) / 2, (y0 + y1) / 2, s * W] }, PAINT, 0.02);
+      // The front comes to a blunt nose.
+      const n = Math.hypot(NOSE - X1, 0.42), a = Math.atan2(NOSE - X1, 0.42);
+      for (const s of [1, -1]) k.box(0.04, y1 - y0, n + 0.03, hex, { at: [(X1 + NOSE) / 2, (y0 + y1) / 2, s * (W - 0.21)], rot: [0, s * a, 0] }, PAINT);
+      k.box(0.04, y1 - y0, 2 * (W - 0.42) + 0.02, hex, { at: [NOSE, (y0 + y1) / 2, 0] }, PAINT);
+    };
+    skin(FLOOR, LIP); for (const y of [1.52, 1.78, 2.04]) skin(y, y + 0.13); skin(TOP - 0.1, TOP);
+    k.box(X1 - X0, 0.07, W * 2, "#5e4c38", { at: [(X0 + X1) / 2, FLOOR, 0] }, { rough: 0.95 }).box(NOSE - X1, 0.07, 1.3, "#5e4c38", { at: [(X1 + NOSE) / 2, FLOOR, 0] }, { rough: 0.95 });
+    // A roof, crowned a little.
+    for (const s of [1, -1]) k.box(X1 - X0 + 0.06, 0.035, W + 0.05, "#dfe2e2", { at: [(X0 + X1) / 2, TOP + 0.045, s * W * 0.5], rot: [s * 0.07, 0, 0] }, { metal: 0.3, rough: 0.35 });
+    k.box(NOSE - X1, 0.035, 1.5, "#dfe2e2", { at: [(X1 + NOSE) / 2, TOP + 0.03, 0], rot: [0, 0, -0.08] }, { metal: 0.3, rough: 0.35 });
+    for (const s of [1, -1]) {
+      for (let x = X0; x <= X1 + 0.01; x += (X1 - X0) / 6) k.box(0.07, TOP - FLOOR, 0.06, "#ececec", { at: [x, (TOP + FLOOR) / 2, s * (W + 0.025)] }, PAINT);
+      k.box(X1 - X0, 0.12, 0.07, DARK, { at: [(X0 + X1) / 2, FLOOR - 0.06, s * W] }, IRON).box(X1 - X0, 0.09, 0.03, ORANGE, { at: [(X0 + X1) / 2, LIP - 0.09, s * (W + 0.035)] }, GLOSS);
+      for (const x of [-0.46, 0.46]) { const w = new Kit(182).add(tireGeo(R, 0.22, 0.2), "#1f2021", {}, RUBBER).add(dishGeo(0.2, 0.1), SILVER, {}, STEEL).add(dishGeo(0.2, 0.1), SILVER, { rot: [0, Math.PI, 0] }, STEEL).build(mat); w.position.set(x, R, s * 1.1); this.wheels.push(w); this.root.add(w); }
+      // One long fender over both, stepped at each end.
+      k.box(1.35, 0.03, 0.3, DARK, { at: [0, 0.83, s * 1.13] }, IRON).box(0.36, 0.03, 0.3, DARK, { at: [0.8, 0.7, s * 1.13], rot: [0, 0, -0.85] }, IRON).box(0.36, 0.03, 0.3, DARK, { at: [-0.8, 0.7, s * 1.13], rot: [0, 0, 0.85] }, IRON).box(1.5, 0.05, 0.025, DARK, { at: [0, 0.81, s * 1.275] }, IRON);
+      k.bar([X1 - 0.1, FLOOR - 0.08, s * 0.72], [HITCH - 0.25, 0.5, s * 0.06], 0.055, DARK, IRON).box(0.06, 0.09, 0.05, "#e58a1c", { at: [X1 - 0.2, FLOOR + 0.12, s * (W + 0.05)] }, { rough: 0.2 }).round(0.05, 0.16, 0.12, 0.015, "#a11d16", { at: [X0 - 0.04, 0.62, s * 0.9] }, { rough: 0.2 });
+    }
+    for (const x of [-0.46, 0.46]) k.tube(0.05, 0.05, 2.1, CAST, { at: [x, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
+    k.box(0.5, 0.12, 0.16, DARK, { at: [HITCH - 0.2, 0.5, 0] }, IRON).tube(0.07, 0.07, 0.12, CAST, { at: [HITCH, 0.5, 0] }, IRON).tube(0.035, 0.035, 0.75, SILVER, { at: [HITCH - 0.42, 0.52, 0] }, STEEL).tube(0.07, 0.07, 0.04, CAST, { at: [HITCH - 0.42, 0.14, 0] }, IRON).bar([HITCH - 0.42, 0.9, 0], [HITCH - 0.42, 0.9, 0.2], 0.012, CAST, IRON);
+    k.box(0.05, 0.1, 2 * W + 0.1, "#ececec", { at: [X0, TOP - 0.03, 0] }, PAINT).box(0.1, 0.12, 2 * W, DARK, { at: [X0 - 0.03, FLOOR - 0.06, 0] }, IRON).box(0.02, 0.1, 0.22, "#e9e6da", { at: [X0 - 0.07, FLOOR + 0.02, -0.7] }, { rough: 0.4 });
+    // The door swings on the right.
+    const d = new Kit(183), w = 2 * W - 0.1, bar = (y: number, h: number): void => { d.box(0.045, h, w, WHITE, { at: [0, y, -w / 2] }, PAINT, 0.02); };
+    bar(0.93, 0.7); for (const y of [1.45, 1.7, 1.95, 2.18]) bar(y, 0.11);
+    for (const z of [-0.03, -w + 0.03, -w / 2]) d.box(0.06, TOP - FLOOR - 0.16, 0.06, "#ececec", { at: [0, (TOP + FLOOR) / 2, z] }, PAINT); d.box(0.08, 0.06, 0.3, DARK, { at: [-0.04, 1.4, -w + 0.12] }, IRON);
+    this.door.position.set(X0 - 0.03, 0, W - 0.05); this.door.add(d.build(mat));
+    this.root.add(k.build(mat), this.door);
+  }
+
+  update(dt: number): void {
+    const t = this.unit, p = t.pose, d = this.roll.by(p);
+    for (const w of this.wheels) w.rotation.z -= d / 0.37;
+    stand(this.root, p, 1.2, 3.2, 1);
+    this.open = Math.max(0, Math.min(1, this.open + (t.door ? dt : -dt) / 1.6));
+    this.door.rotation.y = -ease(this.open) * 1.75;
+    this.skin.update("#7d8487", t.fade);
+  }
+}
+/** How high its floor is. */
+export const STOCK_FLOOR = 0.5;
+
 /** A one-ton pickup on dual rear wheels, with a fuel tank in the bed. Real size, back axle at the origin, shown at SCALE like the tractors. */
 export function pickupShape(mat: THREE.Material): TractorShape {
   const k = new Kit(171), BASE = 4.8 / 1.3, R = 0.41, W = 0.98, CHROME = { metal: 1, rough: 0.14 }, TRIM = DARK;

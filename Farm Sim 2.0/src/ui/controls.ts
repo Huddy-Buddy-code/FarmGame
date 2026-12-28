@@ -12,8 +12,9 @@ import { CROPS, ROTATION } from "../game/crop";
 import type { Crop } from "../game/crop";
 import type { Pt } from "../game/land";
 import type { SoilGrid } from "../game/soil";
-import { Tractor, isFieldwork } from "../game/tractor";
+import { Tractor, herdText, isFieldwork } from "../game/tractor";
 import type { FieldOrder, Order, Tool, Unit } from "../game/tractor";
+import type { Count } from "../game/stock";
 import type { Stage, Target } from "../view/stage";
 
 /** What a crop gets for following a different one. */
@@ -34,6 +35,8 @@ export class Controls {
   field: SoilGrid | null = null;
   /** A parked tool. */
   tool: Tool | null = null;
+  /** Looking at the cattle. */
+  herd = false;
   /** Everyone's playing out their jobs as fast as the computer can go. */
   rushing = false;
   /** Waiting for a click on the field to work. */
@@ -54,7 +57,7 @@ export class Controls {
 
   pick(t: Tractor[], add = false): void {
     this.picked = add ? (t.length === 1 && this.picked.includes(t[0]!) ? this.picked.filter((p) => p !== t[0]) : [...new Set([...this.picked, ...t])]) : t;
-    this.building = this.field = this.tool = null;
+    this.building = this.field = this.tool = null; this.herd = false;
     this.show();
   }
   pickTool(t: Tool): void { if (t.by) { this.pick([t.by]); return; } this.pick([]); this.tool = t; }
@@ -74,7 +77,7 @@ export class Controls {
     if (target.tool) { this.pickTool(target.tool); return; }
     this.tool = null;
     this.picked = add ? this.picked : [];
-    this.building = target.building ?? null;
+    this.building = target.building ?? null; this.herd = target.herd ?? false;
     this.field = target.field ? this.farm.soils.find((s) => s.field === target.field) ?? null : null;
     this.show();
   }
@@ -87,6 +90,18 @@ export class Controls {
 
   // ---- Orders ---------------------------------------------------------------
 
+  /** Send whoever can do it soonest to buy or sell cattle. */
+  trade(sell: boolean, want: Count): void {
+    const o: Order = { kind: "cattle", sell, want: { ...want } };
+    // There's one trailer, so whoever has it does it all.
+    const has = this.farm.tractors.find((q) => q.has((p) => p.kind === "cattle")) ?? this.farm.tractors.find((q) => q.tool?.kind === "stock"), t = has ?? this.whoFor((q) => q.can(o), o);
+    if (!t) return;
+    this.pick([t]);
+    if (t.busy) this.say(`Added to ${t.name}'s list.`);
+    t.give(o, true);
+    this.wake();
+  }
+
   /** What a right click here would tell the picked tractors to do. */
   meaning(t: Target): { order: Order; text: string } | null {
     const truck = this.picked.find((q) => q.truck && q !== t.tractor);
@@ -94,6 +109,10 @@ export class Controls {
     if (!this.picked.length || t.tractor) return null;
     const who = this.picked.length > 1 ? `all ${this.picked.length}` : this.picked[0]!.name;
     if (t.tool) { const q = this.picked.find((p) => p.pulls(t.tool!)) ?? this.picked.find((p) => !p.combine); return q ? { order: { kind: "hitch", tool: t.tool.id }, text: `hitch it to ${q.name}` } : null; }
+    if (t.herd || t.building?.kind === "salebarn") {
+      const full = this.picked.find((q) => q.tool?.stock.length), sell = !t.herd;
+      return full ? { order: { kind: "cattle", sell, want: { cow: 0, yearling: 0, calf: 0 } }, text: `${sell ? "sell" : "let out"} the cattle ${full.name} is hauling` } : null;
+    }
     if (t.building) {
       const k = KINDS[t.building.kind];
       if (k.bays) return { order: { kind: "park", building: t.building.id }, text: `park ${who} inside` };
@@ -401,6 +420,7 @@ export function describe(f: Farm, o: Order): string {
   if (o.kind === "home") return "Go home";
   if (o.kind === "fix") return o.parts.length === 1 ? PART_INFO[o.parts[0]!].job : `${o.parts.length} repairs`;
   if (o.kind === "paint") return "Repaint";
+  if (o.kind === "cattle") { const { cow, yearling, calf } = o.want; return cow + yearling + calf ? `${o.sell ? "Sell" : "Buy"} ${herdText(o.want)}` : o.sell ? "Sell the cattle aboard" : "Bring the cattle home"; }
   const b = f.buildings.find((q) => q.id === o.building), s = b && KINDS[b.kind].service;
   if (o.kind === "park") return "Park inside";
   return s === "fuel" ? "Refuel" : s === "wash" ? "Wash" : s === "grain" ? (b!.kind === "elevator" ? "Sell the load" : "Unload at the bins") : "Go to the shop";

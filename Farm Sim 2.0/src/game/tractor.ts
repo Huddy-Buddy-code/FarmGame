@@ -3,7 +3,7 @@
  * combine. Give it orders and it works through them one at a time: driving
  * there, hitching up, field work, hauling, refueling, washing, parking.
  */
-import { KINDS, bayAt, bayPose, into, spotOf, wayOut } from "./buildings";
+import { KINDS, bayAt, bayPose, into, saleStop, spotOf, wayOut } from "./buildings";
 import type { Building, Service } from "./buildings";
 import {
   AUGER, BED_TANK, BIG_AUGER, BIG_BOTTOMS, BIG_HEAD, BIG_ROWS, BOTTOMS, COMBINE, COMBINE_TIRES, CUT_WIDTH, FOLD_SECONDS, FURROW, HEADLAND_STRIPS, JOBS, LIFT_SECONDS, MAKES, OPS, PART_IDS, PART_INFO, PLOW_WIDTH, PRICES, ROLLING, SERVICE, TOOLS, TRACTOR, WAGON_TIRES, WEAR_PER_HOUR, bottomAt, rigOf, toolFor, workOf,
@@ -14,6 +14,10 @@ import type { Crop } from "./crop";
 import { Dirt } from "./dirt";
 import { STEP, dubinsLength, dubinsPaths, guiding, joinPaths, straight, wrapPi } from "./dubins";
 import type { PathPoint } from "./dubins";
+import { Cow, packCow, unpackCow } from "./herd";
+import type { Stop } from "./herd";
+import { CATTLE, GROUPS, LOTS, buys, sells } from "./stock";
+import type { Count, Group } from "./stock";
 import { turnRound } from "./turns";
 import type { Farm } from "./farm";
 import { LAP_START, LINE_UP, depthIn } from "./land";
@@ -31,6 +35,8 @@ export type Order =
   | { kind: "haul"; field: string; to: number }
   /** Cart grain from a bin to the elevator until it's empty. */
   | { kind: "sell"; from: number }
+  /** Buy cattle at the sale barn and bring them home, or take some there to sell. What's aboard already goes first, and with none wanted that's all. */
+  | { kind: "cattle"; sell: boolean; want: Count }
   /** Go to a fuel tank, wash pad, workshop or grain bin and be served. */
   | { kind: "use"; building: number }
   | { kind: "fix"; parts: PartId[] }
@@ -74,6 +80,14 @@ const leftOf = (p: Pose, q: Pt): number => (q.x - p.x) * Math.sin(p.h) - (q.z - 
 /** Bushels of room a wagon needs to be worth calling over. */
 const WORTHWHILE = 120;
 
+const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
+/** So many cows, yearlings and calves, in words. */
+export function herdText(n: Count): string {
+  const some = (["cow", "yearling", "calf"] as Group[]).filter((g) => n[g]).map((g) => `${n[g]} ${n[g] > 1 ? GROUPS[g].many : GROUPS[g].one}`);
+  return some.length > 1 ? `${some.slice(0, -1).join(", ")} and ${some[some.length - 1]}` : some[0] ?? "no cattle";
+}
+const head = (all: Cow[]): string => { const n: Count = { cow: 0, yearling: 0, calf: 0 }; for (const c of all) n[c.group]++; return herdText(n); };
+
 /** The spot off a machine's left side, `f` ahead of its axle. */
 export const beside = (p: Pose, f: number, left: number): Pose => ({ x: p.x + Math.cos(p.h) * f + Math.sin(p.h) * left, z: p.z + Math.sin(p.h) * f - Math.cos(p.h) * left, h: p.h });
 
@@ -99,6 +113,9 @@ export class Tool {
   home: Pose;
   readonly dirt: Dirt;
   readonly wheels: Track[];
+  /** Cattle aboard, and whether the back door is open. */
+  stock: Cow[] = [];
+  door = false;
   /** Big tools fold up for the road: 0 is folded, 1 is open to work. */
   open = 0;
   wantOpen = false;
@@ -111,10 +128,10 @@ export class Tool {
     if (kind === "drill") this.crop = "wheat";
     const [x0, y0, z0, x1, y1, z1] = this.rig.box;
     this.dirt = new Dirt({ x0, y0, z0, x1, y1, z1 }, x1 - x0 > 5 ? 0.5 : 0.3);
-    this.wheels = kind === "wagon" ? WAGON_TIRES[bottoms]!.map(() => track(TIRE_REAR)) : [];
+    this.wheels = this.trails ? WAGON_TIRES[bottoms]!.map(() => track(TIRE_REAR)) : [];
   }
-  pack() { const { id, kind, name, bottoms, pose, home, shares, lift, wantDown, side, fade, grain, crop, cuts, open } = this; return { id, kind, name, bottoms, open, pose, home, shares, lift, wantDown, side, fade, grain, crop, cuts, dirt: this.dirt.cells }; }
-  unpack({ id: _, kind: _k, name: _n, bottoms: _b, dirt, ...rest }: ReturnType<Tool["pack"]>): void { Object.assign(this, rest); if (this.kind === "planter" || this.kind === "drill") this.crop = this.kind === "drill" ? "wheat" : "corn"; this.dirt.load(dirt); }
+  pack() { const { id, kind, name, bottoms, pose, home, shares, lift, wantDown, side, fade, grain, crop, cuts, open } = this; return { id, kind, name, bottoms, open, pose, home, shares, lift, wantDown, side, fade, grain, crop, cuts, dirt: this.dirt.cells, stock: this.stock.length ? this.stock.map(packCow) : undefined }; }
+  unpack({ id: _, kind: _k, name: _n, bottoms: _b, dirt, stock, ...rest }: ReturnType<Tool["pack"]>): void { Object.assign(this, rest); this.stock = (stock ?? []).map(unpackCow); if (this.kind === "planter" || this.kind === "drill") this.crop = this.kind === "drill" ? "wheat" : "corn"; this.dirt.load(dirt); }
   /** What to call it mid-sentence. */
   get called(): string { return this.kind === "head" ? CROPS[this.cuts].head : this.rig.name; }
   /** Take on another crop, once the last one's out. */
@@ -124,22 +141,24 @@ export class Tool {
   get fits(): boolean { return this.rig.fits ?? false; }
   /** Does it take a big tractor? */
   get big(): boolean { return this.rig.heavy ?? false; }
+  /** Does it follow along on wheels of its own? */
+  get trails(): boolean { return this.rig.tongue !== undefined; }
   /** Does it reach well back behind the tractor? */
-  get long(): boolean { return this.kind !== "wagon" && this.tail > 6; }
+  get long(): boolean { return !this.trails && this.tail > 6; }
   /** How far behind the tractor's axle it reaches. */
   get tail(): number { return this.rig.tail; }
   /** How far ahead of `pose` its middle is. */
-  get middle(): number { return this.kind === "wagon" ? (this.rig.box[0] + this.rig.box[3]) / 2 : -(this.rig.tail / 2 + 0.3); }
+  get middle(): number { return this.trails ? (this.rig.box[0] + this.rig.box[3]) / 2 : -(this.rig.tail / 2 + 0.3); }
   /** Half its length. */
-  get half(): number { return this.kind === "wagon" ? (this.rig.box[3] - this.rig.box[0]) / 2 + 0.6 : this.rig.tail / 2; }
+  get half(): number { return this.trails ? (this.rig.box[3] - this.rig.box[0]) / 2 + 0.6 : this.rig.tail / 2; }
   /** How far behind the tractor's axle the pin is that it swings on, if it does. */
-  get pin(): number { return this.kind === "wagon" ? 0 : this.rig.pin ?? 0; }
+  get pin(): number { return this.trails ? 0 : this.rig.pin ?? 0; }
   /** From the tractor's axle to the middle of a wagon, when it's straight behind. */
   get reach(): number { return this.rig.tongue ? this.rig.pin! + this.rig.tongue : 0; }
   /** In a shed, a wagon goes in as deep as it can. */
-  get deep(): boolean { return this.kind === "wagon"; }
+  get deep(): boolean { return this.trails; }
   /** Where a tractor stands to hook on. */
-  get hitch(): Pose { return this.kind === "wagon" ? ahead(this.pose, this.reach) : this.pose; }
+  get hitch(): Pose { return this.trails ? ahead(this.pose, this.reach) : this.pose; }
 }
 
 export class Tractor {
@@ -174,7 +193,7 @@ export class Tractor {
   /** The tool it is backing up to right now. */
   hitching: Tool | null = null;
   /** Something being done to it, with progress from 0 to 1 and the seconds left. */
-  work: { kind: Service | "paint"; label: string; done: number; left: number } | null = null;
+  work: { kind: Service | "paint" | "stock"; label: string; done: number; left: number } | null = null;
   waiting: string | null = null;
   /** Standing by until a field is dry enough to go on. */
   rained = false;
@@ -273,7 +292,7 @@ export class Tractor {
   /** Is it a tractor that can do field work? */
   get works(): boolean { return !this.combine && !this.truck; }
   /** Has it the power for a tool? */
-  pulls(p: Tool): boolean { return !this.combine && (p.rig.truck ?? false) === this.truck && (this.large || !p.big); }
+  pulls(p: Tool): boolean { return !this.combine && (p.rig.any || (p.rig.truck ?? false) === this.truck) && (this.large || !p.big); }
   /** Meters its tool covers at once. */
   get width(): number { return ((this.tool?.bottoms || BOTTOMS) / BOTTOMS) * PLOW_WIDTH; }
   /** Will it go under a roof? */
@@ -329,7 +348,7 @@ export class Tractor {
   /** Is this machine made for it? */
   can(o: Order): boolean {
     if (o.kind === "hitch") { const p = this.farm.tools.find((q) => q.id === o.tool); return p ? this.pulls(p) : !this.combine; }
-    if (this.combine) return o.kind === "harvest" || (!isFieldwork(o) && !["haul", "sell", "refill", "hitch", "drop", "stow"].includes(o.kind));
+    if (this.combine) return o.kind === "harvest" || (!isFieldwork(o) && !["haul", "sell", "cattle", "refill", "hitch", "drop", "stow"].includes(o.kind));
     return !["harvest", "swap", this.truck ? "haul" : "refill"].includes(o.kind) && !(this.truck && isFieldwork(o));
   }
 
@@ -376,6 +395,7 @@ export class Tractor {
   private advance(dt: number): void { if (this.job?.next(dt).done) this.next(); }
 
   private reset(): void {
+    if (this.order?.kind === "cattle" || this.tool?.door) { this.farm.herd?.letGo(); if (this.tool) this.tool.door = false; }
     if (this.pass) this.pass.by = null;
     this.job = null; this.order = null; this.path = null; this.field = null; this.pass = null; this.work = null; this.waiting = null; this.bound = null; this.fetching = null; this.hitching = null; this.berth = null; this.lane = null;
     this.held = this.barge = 0;
@@ -418,7 +438,7 @@ export class Tractor {
     if (turned > 0.1) this.write(`Worked ${turned.toFixed(1)} acres by hand.`);
   }
 
-  toggleTool(): void { if (this.driving && this.tool && this.tool.kind !== "wagon") this.tool.wantDown = !this.tool.wantDown; }
+  toggleTool(): void { if (this.driving && this.tool && !this.tool.trails) this.tool.wantDown = !this.tool.wantDown; }
 
   /** A tool close enough, and lined up well enough, to hook on by hand. */
   get toolHere(): Tool | null {
@@ -442,7 +462,7 @@ export class Tractor {
   private unhook(): void {
     const p = this.towing;
     if (!p) return;
-    if (p.kind !== "wagon") p.pose = { ...this.pose };
+    if (!p.trails) p.pose = { ...this.pose };
     p.by = null; p.frame = null;
     p.wantDown = true;
     this.tool = null;
@@ -462,10 +482,11 @@ export class Tractor {
       case "plow": case "disc": case "plant": case "spray": case "harvest": yield* this.fieldwork(o.kind, farm.soil(o.field), o.crop); break;
       case "haul": yield* this.haul(farm.soil(o.field), o.to); yield* this.leavePit(); break;
       case "sell": { const b = farm.buildings.find((q) => q.id === o.from); if (b) yield* this.sellFrom(b); yield* this.leavePit(); break; }
+      case "cattle": yield* this.cattle(o); if (!this.queue.length) yield* this.pullAhead(16); break;
       case "use":
         yield* this.goTo(building!);
         yield* this.serve(building!);
-        if (!this.queue.length && KINDS[building!.kind].service !== "shop") yield* this.pullAhead(this.tool?.kind === "wagon" ? 20 : 14);
+        if (!this.queue.length && KINDS[building!.kind].service !== "shop") yield* this.pullAhead(this.tool?.trails ? 20 : 14);
         break;
       case "refill": { const t = farm.tractors.find((q) => q.id === o.who); if (t && t !== this) yield* this.refill(t); if (!this.queue.length) yield* this.goHome(); break; }
       case "fix": if (yield* this.toShop()) yield* this.repair(o.parts); break;
@@ -556,7 +577,7 @@ export class Tractor {
     if (p.by) { this.hitching = null; return; }
     this.attach(p);
     for (let t = 0; t < 0.9; ) t += yield;
-    if (p.kind === "wagon") { if (shed) yield* this.comeOut(); else yield* this.pullAhead(14); }
+    if (p.trails) { if (shed) yield* this.comeOut(); else yield* this.pullAhead(14); }
     this.hitching = null;
   }
 
@@ -567,8 +588,8 @@ export class Tractor {
     yield* this.follow(straight(front, -room), this.spec.reverseSpeed, { reverse: true });
   }
 
-  /** Grain aboard goes to a bin before anything's put away. */
-  private *empty(): Job { while ((this.tool?.grain ?? 0) > 0.5) yield* this.deliver(this.farm.store(this)); }
+  /** Grain aboard goes to a bin, and cattle to the pasture, before anything's put away. */
+  private *empty(): Job { if (this.tool?.stock.length) yield* this.letOut(false); while ((this.tool?.grain ?? 0) > 0.5) yield* this.deliver(this.farm.store(this)); }
 
   /** Park on its own spot, or close by if someone else is on it. */
   private *goHome(): Job {
@@ -586,7 +607,7 @@ export class Tractor {
     if (!p) return;
     const farm = this.farm, home = farm.spotFor(p, this);
     if (home) {
-      const wagon = p.kind === "wagon", spot = wagon ? ahead(home, p.reach) : home, shed = farm.shedAt(home), from = ahead(spot, -14);
+      const wagon = p.trails, spot = wagon ? ahead(home, p.reach) : home, shed = farm.shedAt(home), from = ahead(spot, -14);
       // Wagons are easier to pull through to their place than to back there, if there's a way in from behind.
       if (wagon && !shed && !farm.roads.poseBlocked(from) && !farm.roads.poseBlocked(ahead(from, -5))) { yield* this.travel(from); yield* this.follow(straight(from, 14), this.spec.turnSpeed); }
       else yield* this.backTo(spot, (shed ? wayOut(shed, spot) : HITCH_APPROACH) + (wagon ? p.reach + 1 : 0));
@@ -764,7 +785,7 @@ export class Tractor {
 
   private *park(b: Building, want: number | undefined): Job {
     if (!this.fits) { this.farm.notice(`${this.name} is too big for a bay.`, "warn"); return; }
-    if (this.tool && (this.tool.kind === "wagon" || !this.tool.fits)) yield* this.putAway();
+    if (this.tool && (this.tool.trails || !this.tool.fits)) yield* this.putAway();
     const bay = want !== undefined && this.farm.bayFree(b, want, this) ? want : this.farm.freeBay(b, this);
     if (bay === null) { this.farm.notice(`The ${KINDS[b.kind].name.toLowerCase()} is full.`, "warn"); return; }
     const spot = bayPose(b, bay, this.deep);
@@ -1172,6 +1193,108 @@ export class Tractor {
     farm.notice(`The ${KINDS[b.kind].name.toLowerCase()} ${b.kind === "bins" ? "are" : "is"} empty.`);
   }
 
+  // ---- Cattle -------------------------------------------------------------------
+
+  /** Pull up so the trailer's back door is by a gate, straight along the fence. */
+  private *pullUpTo({ spot }: Stop): Job {
+    if (apart(this.pose, spot) < 0.6 && Math.cos(this.pose.h - spot.h) > 0.99) return;
+    yield* this.topUp();
+    const from = ahead(spot, -20);
+    yield* this.travel(from);
+    yield* this.follow(straight(from, 20), this.spec.turnSpeed);
+  }
+  private stopAt(sale: boolean): Stop | null {
+    const b = this.farm.buildings.find((q) => q.kind === "salebarn"), { tail } = TOOLS.stock;
+    return sale ? b ? saleStop(b, tail) : null : this.farm.herd?.stop(tail) ?? null;
+  }
+  /** Just behind the trailer's back door. */
+  private get ramp(): Pose { const p = this.tool!; return ahead(p.pose, -(p.tail - p.reach) - 0.5); }
+
+  /** Everything on `want` one way or the other, a trailer load at a time. */
+  private *cattle(o: Extract<Order, { kind: "cattle" }>): Job {
+    const farm = this.farm, { herd } = farm;
+    if (!herd) { farm.notice("There's no open ground for a pasture.", "warn"); return; }
+    if (!(yield* this.fetch("stock"))) return;
+    const trailer = this.tool!, { want } = o, left = (): number => want.cow + want.yearling + want.calf;
+    if (trailer.stock.length) yield* this.letOut(o.sell && !trailer.stock.some((c) => c.bought));
+    while (left() > 0) {
+      const was = left();
+      if (o.sell) yield* this.loadUp(want); else yield* this.buyUp(want);
+      if (trailer.stock.length) yield* this.letOut(o.sell);
+      if (left() === was) return;
+    }
+  }
+
+  /** Open the gate, and walk as many of them aboard as fit. */
+  private *board(at: Stop, load: Cow[], on: (c: Cow) => boolean): Job {
+    const trailer = this.tool!, herd = this.farm.herd!, all = load.length;
+    let done = 0;
+    trailer.door = true;
+    for (const c of load) herd.lead(c, [at.inside, at.turn, this.ramp], () => { done++; if (on(c)) trailer.stock.push(c); });
+    while (done < all) { this.work = { kind: "stock", label: "Loading cattle", done: done / all, left: (all - done) * 7 }; yield; }
+    this.work = null; trailer.door = false; herd.gate.open = false;
+  }
+  private *loadUp(want: Count): Job {
+    const farm = this.farm, herd = farm.herd!, at = this.stopAt(false)!, load: Cow[] = [];
+    yield* this.pullUpTo(at);
+    for (const g of ["cow", "yearling", "calf"] as Group[]) {
+      const some = herd.choose(g, Math.min(want[g], CATTLE.aboard - load.length));
+      load.push(...some);
+      if (some.length < want[g] && load.length < CATTLE.aboard) want[g] = some.length; // that's all there are
+    }
+    if (!load.length) { farm.notice("There's nobody left to take to the sale.", "warn"); return; }
+    herd.gate.open = true;
+    yield* this.board(at, load, (c) => { want[c.group]--; herd.part(c); return true; });
+  }
+  private *buyUp(want: Count): Job {
+    const farm = this.farm, herd = farm.herd!, at = this.stopAt(true)!, load: Cow[] = [], breeds = ["angus", "baldy", "red", "hereford"] as const;
+    yield* this.pullUpTo(at);
+    for (const g of ["cow", "calf"] as const) for (let i = 0; i < want[g] && load.length < CATTLE.aboard && herd.cows.length + load.length < CATTLE.most; i++) {
+      const id = herd.fresh(load), c = new Cow(id, breeds[id % 4]!, { ...at.inside, z: at.inside.z, h: at.spot.h + Math.PI / 2 }, LOTS[g]! * (0.96 + (id % 7) * 0.013));
+      c.bought = true; load.push(c);
+    }
+    if (!load.length) { want.cow = want.calf = 0; farm.notice("The pasture's full.", "warn"); return; }
+    // They come out of the pens one behind the other.
+    const back = at.spot.h + Math.PI / 2; load.forEach((c, i) => { c.pose.x -= Math.cos(back) * i * 0.4; c.pose.z -= Math.sin(back) * i * 0.4; });
+    herd.visitors.push(...load);
+    let paid = 0, short = false;
+    yield* this.board(at, load, (c) => {
+      const cost = buys(c.group, farm.year, farm.day);
+      herd.visitors = herd.visitors.filter((q) => q !== c);
+      if (farm.money < cost) { short = true; return false; }
+      want[c.group]--; farm.money -= cost; paid += cost;
+      return true;
+    });
+    if (paid) farm.notice(`${this.name} picked up ${head(this.tool!.stock)} for $${paid.toLocaleString("en-US")}.`, "good");
+    if (short) { want.cow = want.calf = 0; farm.notice("There isn't the money for the rest.", "warn"); }
+  }
+  /** Take whoever's aboard to the sale barn, or home to the pasture, and let them off. */
+  private *letOut(sale: boolean): Job {
+    const farm = this.farm, herd = farm.herd, at = this.stopAt(sale), trailer = this.tool!;
+    if (!herd || !at) return;
+    yield* this.pullUpTo(at);
+    const all = trailer.stock.length, who = head(trailer.stock);
+    let made = 0;
+    trailer.door = true; if (!sale) herd.gate.open = true;
+    while (trailer.stock.length || [...herd.visitors, ...herd.cows].some((c) => c.led)) {
+      const c = trailer.stock[trailer.stock.length - 1], door = this.ramp;
+      if (c && ![...herd.visitors, ...herd.cows].some((q) => q.led && apart(q.pose, door) < 2.8)) {
+        trailer.stock.pop();
+        Object.assign(c.pose, door, { h: door.h + Math.PI });
+        if (sale) {
+          const paid = sells(c.group, c.weight, farm.year, farm.day);
+          farm.money += paid; made += paid; c.bought = false;
+          herd.visitors.push(c); herd.lead(c, [at.turn, at.inside], () => { herd.visitors = herd.visitors.filter((q) => q !== c); });
+        } else { c.bought = false; herd.cows.push(c); herd.lead(c, [at.turn, at.inside, herd.somewhere(c)], () => undefined); }
+      }
+      this.work = { kind: "stock", label: "Unloading cattle", done: 1 - trailer.stock.length / all, left: trailer.stock.length * 3 + 6 };
+      yield;
+    }
+    this.work = null; trailer.door = false; herd.gate.open = false;
+    if (made) farm.notice(`${this.name} sold ${who} for $${Math.round(made).toLocaleString("en-US")}.`, "good");
+    else farm.notice(`${cap(who)} ${all > 1 ? "are" : "is"} out in the pasture.`, "good");
+  }
+
   /** Drive along a path. `pace` sets the speed as it goes, to keep up with someone, and ends it early by returning null. So does `until`, once it's true. */
   private *follow(path: PathPoint[], vmax: number, { reverse = false, down, coast = false, pace, until }: { reverse?: boolean; down?: { from: number; to: number }; coast?: boolean; pace?: (dt: number) => number | null; until?: () => boolean } = {}): Job {
     const total = path[path.length - 1]!.s;
@@ -1232,7 +1355,7 @@ export class Tractor {
 
     // Tool up and down. A plow rolls over at the top, ready for the next pass.
     const p = this.tool;
-    if (p?.kind === "wagon") this.trail(p, dt);
+    if (p?.trails) this.trail(p, dt);
     else if (p) {
       if (p.pin) this.swing(p, dt);
       const wasUp = p.lift >= 1;
@@ -1279,7 +1402,7 @@ export class Tractor {
       marks.lay(tr, ax, az, bx, bz, time);
     };
     this.tires.forEach((w, i) => roll(this.wheels[i]!, x(w.dx, w.dz - w.w / 2), z(w.dx, w.dz - w.w / 2), x(w.dx, w.dz + w.w / 2), z(w.dx, w.dz + w.w / 2)));
-    if (p?.kind === "wagon") {
+    if (p?.trails) {
       const q = p.pose, c = Math.cos(q.h), n = Math.sin(q.h);
       WAGON_TIRES[p.bottoms]!.forEach((w, i) => { const a = w.dz - w.w / 2, b = w.dz + w.w / 2, x = q.x + c * w.dx, z = q.z + n * w.dx; roll(p.wheels[i]!, x - n * a, z + c * a, x - n * b, z + c * b); });
     }
@@ -1345,7 +1468,7 @@ export class Tractor {
   liftTracks(): void { for (const t of [...this.wheels, ...this.bottoms, ...this.swaths.map((s) => s.track), ...(this.tool?.wheels ?? [])]) this.farm.marks.lift(t); }
 
   private driveByHand(dt: number): void {
-    const p = this.tool, down = p !== null && p.kind !== "wagon" && p.wantDown, op: Op = (p && JOBS[p.kind]) ?? "plow";
+    const p = this.tool, down = p !== null && !p.trails && p.wantDown, op: Op = (p && JOBS[p.kind]) ?? "plow";
     let want = 0;
     if (!this.stalled) {
       if (this.input.throttle > 0) want = (down ? this.pace(op, this.tool?.rig) : this.spec.roadSpeed) * this.power * this.input.throttle;

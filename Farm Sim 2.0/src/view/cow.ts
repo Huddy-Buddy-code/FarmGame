@@ -116,6 +116,9 @@ export class CowModel {
   private readonly fine: THREE.SkinnedMesh; private readonly plain: THREE.SkinnedMesh;
   private readonly legs: Leg[];
   private readonly breath: { value: number };
+  /** Calves are another shape, so growing up takes a new model. */
+  readonly calf: boolean;
+  private readonly inner: THREE.Group;
   private beat = Math.random();
   /** Height her nose is held at, and which way she's looking. */
   private nose = 1; private look = 0; private wantLook = 0; private glance = 0;
@@ -124,7 +127,8 @@ export class CowModel {
   constructor(readonly cow: Cow) {
     const list = BONES.map((b) => { const o = new THREE.Bone(); o.name = b.name; this.bones.set(b.name, o); return o; });
     BONES.forEach((b, i) => { const p = b.parent ? boneAt(b.parent) : [0, 0, 0]; list[i]!.position.set(b.at[0] - p[0]!, b.at[1] - p[1]!, b.at[2] - p[2]!); if (b.parent) this.bones.get(b.parent)!.add(list[i]!); });
-    const body = this.bones.get("body")!, m = coat(cow), inner = new THREE.Group();
+    const body = this.bones.get("body")!, m = coat(cow), inner = this.inner = new THREE.Group();
+    this.calf = cow.calf;
     this.breath = m.userData.breath as { value: number };
     inner.scale.setScalar(cow.size); inner.add(body); inner.updateMatrixWorld(true);
     // Inverses are worked out with the cow at the origin, unscaled.
@@ -149,6 +153,8 @@ export class CowModel {
     const { x, z, h } = this.cow.pose, s = this.cow.size, a = l.rest[3]![0] * s + ahead, b = l.rest[3]![2] * s, c = Math.cos(h), n = Math.sin(h);
     return { x: x + c * a - n * b, z: z + n * a + c * b };
   }
+  /** Tidy up after one that has left. */
+  gone(): void { (this.fine.material as THREE.Material).dispose(); this.fine.skeleton.dispose(); }
   /** Stand square, all four hooves where they belong. */
   plant(): void { for (const l of this.legs) { const p = this.under(l); l.x = p.x; l.z = p.z; l.step = -1; } }
 
@@ -194,6 +200,7 @@ export class CowModel {
   /** `dt` is the herd's own time, 0 when the game is paused. */
   update(dt: number, close: boolean): void {
     const { cow, legs } = this, b = (n: BoneName): THREE.Bone => this.bones.get(n)!;
+    this.inner.scale.setScalar(cow.size);
     this.fine.visible = close; this.plain.visible = !close;
     stand(this.root, cow.pose, 0.6 * cow.size, 0.7 * cow.size, 0.25);
     this.time += dt; const t = this.time;

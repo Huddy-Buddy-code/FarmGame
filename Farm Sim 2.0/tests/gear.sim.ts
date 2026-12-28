@@ -31,7 +31,7 @@ describe("the line of implements", () => {
     const [truck, duals] = [got[wares.indexOf("pickup")] as Tractor, got[wares.indexOf("duals")] as Tractor];
     for (const [i, m] of got.entries()) { expect(m, wares[i]).toBeTruthy(); expect(f.owned(wares[i]!)).toBe(1); }
     for (const p of f.tools) {
-      expect(truck.pulls(p), p.name).toBe(p.rig === RIGS.trailer);
+      expect(truck.pulls(p), p.name).toBe(p.rig === RIGS.trailer || p.kind === "stock");
       expect(duals.pulls(p), p.name).toBe(p.rig !== RIGS.trailer);
       expect(a.pulls(p), p.name).toBe(p.rig !== RIGS.trailer && !p.rig.heavy);
     }
@@ -169,7 +169,7 @@ describe("hauling and fuel", () => {
     const old = f.pack(); old.tools = old.tools.filter((p) => p.id < 90); a.home = { x: -55.5, z: 0, h: 0 };
     old.tools[0]!.pose = { ...old.tools[0]!.pose, z: 0 }; old.tools[0]!.home = { x: -55.5, z: 0, h: 0 };
     const g = new Farm(); g.unpack(old);
-    expect(g.tools.length).toBe(7);
+    expect(g.tools.length).toBe(8);
     const drill = g.tools.find((p) => p.kind === "drill")!; expect(gap(drill.pose, g.tools[0]!.pose)).toBeGreaterThan(3); expect(g.whyNotHome(drill, drill.home)).toBeNull();
     expect(WHEAT.spray.cost).toBeGreaterThan(0);
   });

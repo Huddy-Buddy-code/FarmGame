@@ -6,9 +6,11 @@
 import { RIGS, TOOLS } from "./config";
 import type { Auger, Pose } from "./config";
 import type { Crop } from "./crop";
+import { CHUTE } from "./herd";
+import type { Stop } from "./herd";
 import type { Pt } from "./land";
 
-export type BuildKind = "leanto" | "shed" | "longshed" | "barn" | "fuel" | "wash" | "shop" | "bin" | "bins" | "elevator";
+export type BuildKind = "leanto" | "shed" | "longshed" | "barn" | "fuel" | "wash" | "shop" | "bin" | "bins" | "elevator" | "salebarn";
 export type Service = "fuel" | "wash" | "shop" | "grain";
 /** A box in a building's own frame: [f0, s0, f1, s1]. */
 export type Box = [number, number, number, number];
@@ -27,6 +29,8 @@ export interface KindInfo {
   spot?: { f: number; s: number; h: number };
   /** Bushels it holds. The elevator buys instead of storing. */
   room?: number;
+  /** How far its gravel runs on past its own ground, to reach the road. */
+  drive?: number;
 }
 
 /** A bay fits a tractor with a plow still on. */
@@ -48,7 +52,9 @@ export const KINDS: Record<BuildKind, KindInfo> = {
   // For grain, the spot is the hopper it gets poured into.
   bin: { name: "Grain bin", blurb: "Holds 5,000 bushels until the price is right.", price: 6800, height: 7.5, w: 7, d: 7, bays: 0, area: [-3.8, -7, 9.5, 7], solid: [[-3.5, -3.5, 3.5, 3.5]], walls: [[-3.2, -3.2, 3.2, 3.2]], service: "grain", spot: { f: 5, s: 0, h: -Math.PI / 2 }, room: 5000 },
   bins: { name: "Old grain bins", blurb: "", price: 0, height: 7, w: 13, d: 8, bays: 0, area: [-4, -7, 11, 7], solid: [], walls: [], service: "grain", spot: { f: 7.4, s: 1, h: -Math.PI / 2 }, room: 4500 },
-  elevator: { name: "Grain elevator", blurb: "", price: 0, height: 30, w: 34, d: 12, bays: 0, area: [-6, -17, 13, 17], solid: [[-6, -17, 6, 17]], walls: [[-6, -17, 6, 17]], service: "grain", spot: { f: 8.5, s: 3, h: -Math.PI / 2 }, room: Infinity },
+  elevator: { name: "Grain elevator", blurb: "", price: 0, height: 30, w: 34, d: 12, bays: 0, area: [-6, -17, 13, 17], solid: [[-6, -17, 6, 17]], walls: [[-6, -17, 6, 17]], service: "grain", spot: { f: 8.5, s: 3, h: -Math.PI / 2 }, room: Infinity, drive: 15 },
+  // Pens on its right, with a gate out the front where trailers load.
+  salebarn: { name: "Sale barn", blurb: "", price: 0, height: 7, w: 30, d: 14, bays: 0, area: [-7, -15, 15, 15], solid: [[-7, -15, 7, 15]], walls: [[-7, -15, 7, 15]], drive: 15 },
 };
 /** What's on the build menu. */
 export const FOR_SALE: BuildKind[] = ["leanto", "shed", "longshed", "bin", "fuel", "wash"];
@@ -78,6 +84,12 @@ export function spotOf(b: Building, auger: Auger | null = null): Pose {
   if (KINDS[b.kind].service !== "grain") return at;
   const { ahead, side: off } = auger ?? RIGS.wagon.spout!, along = -ahead;
   return { x: at.x + Math.cos(at.h) * along - Math.sin(at.h) * off, z: at.z + Math.sin(at.h) * along + Math.cos(at.h) * off, h: at.h };
+}
+
+/** Where a trailer loads at the sale barn, its back door `tail` behind the tractor's axle. */
+export function saleStop(b: Building, tail: number): Stop {
+  const front = KINDS.salebarn.d / 2, s = 10;
+  return { spot: { ...outOf(b, front + CHUTE.out, s - CHUTE.along - tail), h: b.h - Math.PI / 2 }, inside: outOf(b, front - 3, s), turn: outOf(b, front + CHUTE.out - 0.3, s + 0.4) };
 }
 
 /** Where a machine stands in a bay: nose to the front, tail (and plow) clear of the back wall. A wagon stands on its own axle, and goes in `deep`. */

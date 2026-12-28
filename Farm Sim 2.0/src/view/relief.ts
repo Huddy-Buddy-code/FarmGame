@@ -95,7 +95,7 @@ export function level(farm: Farm, mesh: THREE.BufferGeometry): void {
   built = farm.built;
   now.set(base);
   for (const b of farm.buildings) {
-    const { area } = KINDS[b.kind], drive: typeof area = b.kind === "elevator" ? [area[0], area[1], area[2] + 15, area[3]] : area, OUT = 17, r = Math.hypot(Math.max(-area[0], area[2]), Math.max(-area[1], area[3])) + OUT, at = lie(b.x, b.z);
+    const { area, drive: out = 0 } = KINDS[b.kind], drive: typeof area = [area[0], area[1], area[2] + out, area[3]], OUT = 17, r = Math.hypot(Math.max(-area[0], area[2]), Math.max(-area[1], area[3])) + OUT, at = lie(b.x, b.z);
     const i0 = Math.max(0, Math.floor((b.x - r - LAND.x0) / DOT)), i1 = Math.min(N - 1, (b.x + r - LAND.x0) / DOT), j0 = Math.max(0, Math.floor((b.z - r - LAND.z0) / DOT)), j1 = Math.min(N - 1, (b.z + r - LAND.z0) / DOT);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const o = j * N + i, x = LAND.x0 + (i + 0.5) * DOT, z = LAND.z0 + (j + 0.5) * DOT, w = smooth(depthInBox(b, area, x, z), -9, -0.8), here = lie(x, z);

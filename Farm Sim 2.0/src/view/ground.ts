@@ -353,9 +353,9 @@ export class Ground {
     for (let o = 3; o < MAP_N * MAP_N * 4; o += 4) data[o] = half(-8);
     const deep = new Map<number, number>();
     for (const b of farm.buildings) {
-      if (b.fixed && b.kind !== "elevator") continue;
-      // The elevator's gravel runs out to the road.
-      const k = KINDS[b.kind], area: typeof k.area = b.fixed ? [k.area[0], k.area[1], k.area[2] + 15, k.area[3]] : k.area, r = Math.hypot(area[2] - area[0], area[3] - area[1]) + 8;
+      if (b.fixed && !KINDS[b.kind].drive) continue;
+      // Some gravel runs out to the road.
+      const k = KINDS[b.kind], area: typeof k.area = [k.area[0], k.area[1], k.area[2] + (k.drive ?? 0), k.area[3]], r = Math.hypot(area[2] - area[0], area[3] - area[1]) + 8;
       for (let j = Math.floor((b.z - r - LAND.z0) / dot); j <= (b.z + r - LAND.z0) / dot; j++) for (let i = Math.floor((b.x - r - LAND.x0) / dot); i <= (b.x + r - LAND.x0) / dot; i++) {
         if (i < 0 || j < 0 || i >= MAP_N || j >= MAP_N) continue;
         const d = depthInBox(b, area, LAND.x0 + (i + 0.5) * dot, LAND.z0 + (j + 0.5) * dot), n = j * MAP_N + i;

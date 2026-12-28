@@ -83,8 +83,8 @@ export class Roads {
   constructor() { FIELDS.forEach(cellsOf); }
 
   /** Call when buildings go up, move or come down. `fenced` is ground nobody drives on. */
-  setBuildings(all: Building[], fenced: Rect | null = null): void {
-    const f = fenced, x = f ? (f.x1 - f.x0) / 2 : 0, z = f ? (f.z1 - f.z0) / 2 : 0, pen: Solid[] = f ? [{ at: { x: f.x0 + x, z: f.z0 + z, h: 0 }, box: [-x, -z, x, z], cos: 1, sin: 0 }] : [];
+  setBuildings(all: Building[], fenced: Rect[] = []): void {
+    const pen = fenced.map((f): Solid => { const x = (f.x1 - f.x0) / 2, z = (f.z1 - f.z0) / 2; return { at: { x: f.x0 + x, z: f.z0 + z, h: 0 }, box: [-x, -z, x, z], cos: 1, sin: 0 }; });
     this.solid = [...solids(all, "solid"), ...pen];
     this.walls = [...solids(all, "walls"), ...pen];
     this.close.clear();

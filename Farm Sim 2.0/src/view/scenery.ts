@@ -83,8 +83,8 @@ export function squareBale(k: Kit, x: number, y: number, z: number, turn = 0): v
   for (const s of [0.13, -0.13]) k.box(1.112, 0.512, 0.016, "#7d5a2c", { at: [x + Math.sin(turn) * s, y, z + Math.cos(turn) * s], rot: [0, turn, 0] }, { rough: 0.7 });
 }
 /** A round bale on its side, wound from the middle out, with net wrap round it. */
-function roundBale(k: Kit, x: number, z: number, turn: number): void {
-  const R = 0.95, y = 0.9;
+export function roundBale(k: Kit, x: number, z: number, turn: number, y = 0.9): void {
+  const R = 0.95;
   k.add(new THREE.LatheGeometry([[0, -0.72], [0.5, -0.75], [0.86, -0.74], [0.93, -0.69], [R, -0.6], [R + 0.012, 0], [R, 0.6], [0.93, 0.69], [0.86, 0.74], [0.5, 0.75], [0, 0.72]].map(([a, b]) => new THREE.Vector2(a, b)), 28), "#b0925a", { at: [x, y, z], rot: [Math.PI / 2, 0, turn] }, HAY, 0.08);
   for (const e of [1, -1]) for (let r = 0.16; r < 0.86; r += 0.115) k.add(new THREE.TorusGeometry(r, 0.02, 4, 26), "#8a7044", { at: [x - Math.sin(turn) * e * 0.735, y, z + Math.cos(turn) * e * 0.735], rot: [0, -turn, 0] }, HAY, 0.2);
 }

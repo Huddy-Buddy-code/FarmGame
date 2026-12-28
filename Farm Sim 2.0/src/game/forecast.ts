@@ -10,6 +10,7 @@ import type { Op, PartId, Rig, ToolKind } from "./config";
 import { inputCost } from "./crop";
 import type { Crop } from "./crop";
 import type { Pt } from "./land";
+import { CATTLE, buys } from "./stock";
 import { AFTER, BEFORE } from "./soil";
 import type { SoilGrid } from "./soil";
 import { LOW, isFieldwork, passExtra } from "./tractor";
@@ -167,6 +168,18 @@ export function forecast(t: Tractor, plan?: Order[], crew = 1): Forecast {
         leg.bushels = (from.grain ?? 0) + (now ? aboard : 0);
         leg.seconds = fetch("wagon") + (from.grain ?? 0) / SERVICE.dump + drive(spotOf(from));
         leg.seconds += trips(leg.bushels, cart(t).room!, elevator, spotOf(from), cart(t).dump!);
+        break;
+      }
+      case "cattle": {
+        const home = farm.gateFor(false), sale = farm.gateFor(true), n = o.want.cow + o.want.yearling + o.want.calf, aboard = t.tool?.stock.length ?? 0, loads = Math.ceil(n / CATTLE.aboard);
+        if (!home || !sale) break;
+        if (!o.sell) out.cost += o.want.cow * buys("cow", farm.year, farm.day) + o.want.calf * buys("calf", farm.year, farm.day);
+        // Lining up at a gate takes a while, and then they have to be walked on or off.
+        const gates = loads * 2 + (aboard ? 1 : 0);
+        leg.seconds = fetch("stock") + gates * (28 + 7.5) + (n * 2 + aboard) * 3 + 10;
+        const [there, back] = o.sell ? [home, sale] : [sale, home];
+        if (aboard) leg.seconds += now && t.path ? rest() : drive(back);
+        for (let k = 0; k < loads; k++) leg.seconds += drive(there) + drive(back);
         break;
       }
       case "haul": {

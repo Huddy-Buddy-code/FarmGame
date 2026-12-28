@@ -6,13 +6,16 @@ import { FOR_SALE, KINDS, bayAt, bayPose } from "../game/buildings";
 import type { Building, BuildKind } from "../game/buildings";
 import { BED_TANK, OPS, PART_IDS, PART_INFO, PRICES, RIGS, SPEEDS, TOOLS, WARES, toolFor } from "../game/config";
 import type { Op, PartId, ToolKind, Ware } from "../game/config";
-import { CROPS, dateText, dayOf, inputCost, price, seasonName, weedy } from "../game/crop";
+import { CROPS, dateText, dayOf, inputCost, price, season, seasonName, weedy } from "../game/crop";
 import type { Crop } from "../game/crop";
 import { REFUND } from "../game/farm";
 import type { Farm, Tone } from "../game/farm";
 import { forecast } from "../game/forecast";
+import type { Cow } from "../game/herd";
 import type { SoilGrid } from "../game/soil";
-import { Tractor, isFieldwork } from "../game/tractor";
+import { CATTLE, GROUPS, LOTS, buys, sells } from "../game/stock";
+import type { Count, Group } from "../game/stock";
+import { Tractor, herdText, isFieldwork } from "../game/tractor";
 import { groundText, rainIn, skyText, workable } from "../game/weather";
 import type { Kind, Sky } from "../game/weather";
 import type { Order, Tool, Unit } from "../game/tractor";
@@ -26,7 +29,7 @@ import { Minimap } from "./minimap";
 /** What to do with something you've just bought. */
 const HOW: Record<ToolKind | "truck" | "tractor", string> = {
   plow: "Send a big tractor to plow and it'll hitch up by itself.", disc: "Right-click a stubble field with a big tractor to disc it.", planter: "Send a big tractor to plant corn and it'll hitch up by itself.", drill: "Send a big tractor to plant wheat and it'll hitch up by itself.",
-  sprayer: "Any tractor will hitch it when there are weeds to spray.", wagon: "Whoever hauls next will take it along.", head: "", truck: "Right-click a machine to bring it fuel. It also goes by itself when someone runs low.", tractor: "Right-click a field to put it to work.",
+  sprayer: "Any tractor will hitch it when there are weeds to spray.", wagon: "Whoever hauls next will take it along.", stock: "", head: "", truck: "Right-click a machine to bring it fuel. It also goes by itself when someone runs low.", tractor: "Right-click a field to put it to work.",
 };
 const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 const PAINTS: [string, string][] = [["#2f6f9f", "Marlow blue"], ["#a8321f", "Barn red"], ["#c8772a", "Harvest orange"], ["#5d6b3c", "Olive"], ["#7a7f82", "Primer grey"], ["#e2ddcb", "Cream"], ["#2b3238", "Coal"], ["#c2410c", "Blaze orange"]];
@@ -98,6 +101,8 @@ export class Hud {
   private jobsFor = "";
   /** A button is being pressed, so leave the panels as they are or the click is lost. */
   private pressed = false;
+  /** How many cattle are being picked out to sell, and to buy. */
+  private readonly lot = { sell: { cow: 0, yearling: 0, calf: 0 } as Count, buy: { cow: 0, yearling: 0, calf: 0 } as Count };
   private menu: { choices: Choice[]; target: Target } | null = null;
 
   constructor(root: HTMLElement, private readonly farm: Farm, private readonly stage: Stage, readonly ctl: Controls) {
@@ -212,7 +217,7 @@ export class Hud {
     const c = this.ctl, f = this.farm;
     if (f.driver || c.placing || this.menu) return null;
     if (c.choosing) { const s = t.field && f.soil(t.field.id); return s ? f.whyNot(f.jobFor(s), s) ?? `${OPS[f.jobFor(s)].name} the ${s.field.name.toLowerCase()}` : "Pick a field"; }
-    const what = t.tractor ? t.tractor.name : t.tool ? t.tool.name : t.building ? KINDS[t.building.kind].name : t.field ? `${t.field.name}, ${this.fieldLabel(f.soil(t.field.id)).toLowerCase()}` : null;
+    const what = t.tractor ? t.tractor.name : t.tool ? t.tool.name : t.building ? KINDS[t.building.kind].name : t.herd ? cap(herdText(f.herd!.count())) : t.field ? `${t.field.name}, ${this.fieldLabel(f.soil(t.field.id)).toLowerCase()}` : null;
     if (!what) return null;
     if (t.field && c.picked.length) return `${what} · right-click for orders`;
     const m = c.meaning(t);
@@ -272,6 +277,8 @@ export class Hud {
     if (d.cmd) c.run(d.cmd as Command, later);
     if (d.build) c.startPlacing(d.build as BuildKind);
     if (d.buy) this.buy(d.buy as Ware);
+    if (d.lot) { const n = this.lot[d.lot as "sell" | "buy"], g = d.group as Group; n[g] = Math.max(0, n[g] + Number(d.by) * (later ? 5 : 1)); }
+    if (d.trade) { const n = this.lot[d.trade as "sell" | "buy"]; c.trade(d.trade === "sell", n); n.cow = n.yearling = n.calf = 0; }
     if (d.fix) c.order({ kind: "fix", parts: [d.fix as PartId] }, later);
     if (d.paint) c.order({ kind: "paint", color: d.paint }, later);
     if (d.field) c.start(f.soil(d.field), d.crop as Crop | undefined);
@@ -282,6 +289,11 @@ export class Hud {
     if (d.forget && unit) unit.forget(Number(d.forget));
     switch (d.act) {
       case "build": this.toggleBuild(); break;
+      case "letOut": c.trade(false, { cow: 0, yearling: 0, calf: 0 }); break;
+      case "hay": if (f.buyHay()) this.toast(`${CATTLE.load} bales stacked by the pasture.`, "good"); break;
+      case "autoHay": if (f.herd) f.herd.auto = !f.herd.auto; break;
+      case "herd": if (f.herd) { c.pick([]); c.herd = true; const { land, gate } = f.herd; this.stage.goTo(land.x1 - 24, gate.z + 6, Math.min(this.stage.zoom, 60)); } break;
+      case "sale": { const b = f.buildings.find((q) => q.kind === "salebarn"); if (b) { c.pick([]); c.building = b; c.show(); this.stage.goTo(b.x, b.z, Math.min(this.stage.zoom, 80)); } break; }
       case "menu": this.toggleMenu(); break;
       case "save": this.save(); break;
       case "fresh": if (this.sure) this.startOver(); else { this.sure = true; this.showSaved(); } break;
@@ -399,7 +411,7 @@ export class Hud {
     for (const b of this.el.build!.querySelectorAll<HTMLButtonElement>("[data-build]")) { b.classList.toggle("on", c.placing?.kind === b.dataset.build); b.classList.toggle("dear", f.money < KINDS[b.dataset.build as BuildKind].price); }
     for (const b of this.el.build!.querySelectorAll<HTMLButtonElement>("[data-buy]")) { const no = f.whyNotBuy(b.dataset.buy as Ware); b.classList.toggle("dear", no !== null); b.title = no ?? ""; }
 
-    this.el.card!.hidden = !c.picked.length && !c.building && !c.field && !c.tool;
+    this.el.card!.hidden = !c.picked.length && !c.building && !c.field && !c.tool && !c.herd;
     this.el.solo!.hidden = !one;
     for (const k of ["log", "paint"] as const) { const shown = one !== null && this.open === k; this.el[`${k}Fold`]!.hidden = !one; this.el[`${k}Fold`]!.setAttribute("aria-expanded", String(shown)); this.el[k]!.hidden = !shown; }
     if (one) {
@@ -409,7 +421,7 @@ export class Hud {
       if (this.open === "log") this.set("log", [...one.log].reverse().map((l) => `<li><b>${l.year < 0 ? `${-l.year} years back` : l.year === 0 ? "Last spring" : `Year ${l.year}, ${dateText(l.day)}`}</b> ${esc(l.text)} <i>${num(l.hours)} h</i></li>`).join(""));
       if (this.open === "paint") this.set("paint", `<div class="paints">${PAINTS.map(([p, n]) => `<button data-paint="${p}" style="--c:${p}" title="${n}" aria-label="${n}"${f.money < PRICES.paint ? " disabled" : ""}${one.paint === p ? ' class="on"' : ""}></button>`).join("")}</div><p class="model">${money(PRICES.paint)}, done in the shop. Takes the rust off too.</p>`);
     }
-    this.set("any", one ? this.unitCard(one) : c.picked.length ? this.groupCard() : c.tool ? this.toolCard(c.tool) : c.building ? this.buildingCard() : c.field ? this.fieldCard() : "");
+    this.set("any", one ? this.unitCard(one) : c.picked.length ? this.groupCard() : c.tool ? this.toolCard(c.tool) : c.building ? this.buildingCard() : c.field ? this.fieldCard() : c.herd && f.herd ? this.herdCard() : "");
     // Hold still while the mouse is on the jobs below, so they don't jump out from under a click.
     if (!this.el.jobs!.matches(":hover")) this.set("todo", this.todo());
     // Twice a second is plenty for the times, unless the orders or speed just changed.
@@ -452,6 +464,7 @@ export class Hud {
     out.push(this.gauge("Fuel", t.fuel / t.spec.tankGal, `${t.fuel.toFixed(0)} gal`, 0.15), ...(t.truck ? [this.gauge("Bed tank", t.bed / BED_TANK, `${t.bed.toFixed(0)} gal`, 0)] : []), this.gauge("Clean", clean, clean > 0.95 ? "Spotless" : clean > 0.6 ? "Dusty" : clean > 0.3 ? "Muddy" : "Caked"));
     if (t.tool?.room) out.push(this.gauge(t.combine ? "Tank" : cap(t.tool.rig.name.split(" ").pop()!), t.tool.grain / t.tool.room, `${num(t.tool.grain)} bu${t.tool.grain > 0.5 ? ` ${t.tool.crop}` : ""}`, 0));
     out.push(`<div class="parts">${PART_IDS.map((p) => { const v = t.condition(p), i = PART_INFO[p]; return v === null ? "" : `<div title="${i.effect}">${this.gauge(i.name, v, `${Math.round(v * 100)}%`, 0.25, v < 0.5 ? `<button class="fix" data-fix="${p}" title="${i.job}">Fix ${money(i.price)}</button>` : "")}</div>`; }).join("")}</div>`);
+    if (t.tool?.kind === "stock") out.push(this.gauge("Aboard", t.tool.stock.length / CATTLE.aboard, `${t.tool.stock.length} of ${CATTLE.aboard}`, 0));
     if (t.combine) { const other = CROPS[t.tool!.cuts === "corn" ? "wheat" : "corn"], due = t.has((o) => o.kind === "swap"); out.push(`<div class="live"><button class="quiet" disabled><b>Header</b><span>${cap(CROPS[t.tool!.cuts].head)}, for ${t.tool!.cuts}</span></button><button class="quiet" data-act="swap" data-unit="${t.id}"${due ? " disabled" : ""} title="Done in the shop. It also swaps by itself when it's sent to cut ${other.name}.">${due ? "Swapping" : `Put on the ${other.head}`}</button></div>`); }
     out.push(this.commands([t]), this.homeRow(t), t.towing ? this.homeRow(t.towing) : "");
     return out.join("");
@@ -486,13 +499,46 @@ export class Hud {
       const free = f.tractors.filter((t) => f.shedAt(t.pose) !== b && f.freeBay(b, t) !== null);
       if (free.length) out.push(`<div class="acts">${free.map((t) => `<button data-act="park" data-id="${b.id}" data-unit="${t.id}">Park ${esc(t.name)} here</button>`).join("")}</div>`);
       out.push('<p class="model">Pick who lives in each bay. They come back to it when they go home. Paint doesn\'t fade under a roof.</p>');
-    } else if (k.service === "grain") {
+    } else if (b.kind === "salebarn") out.push(this.saleCard());
+    else if (k.service === "grain") {
       const crop = b.crop ?? "corn", now = price(f.day, crop), have = b.grain ?? 0, best = (c: Crop): string => `It usually peaks in ${c === "corn" ? "early July" : "February"}, near $${price(CROPS[c].peakDay, c).toFixed(2)}.`;
       if (b.kind === "elevator") out.push(`${(["corn", "wheat"] as const).map((c) => `<p class="status">${cap(c)}: $${price(f.day, c).toFixed(2)} a bushel</p><p class="model">${best(c)}</p>`).join("")}<p class="model">Pays when you dump.</p>${f.sold > 50 ? `<p class="model">You've sold ${num(f.sold)} bushels here.</p>` : ""}<p class="model">Pick a loaded wagon or combine and right-click here to sell.</p>`);
       else out.push(this.gauge(have > 1 ? cap(crop) : "Empty", have / k.room!, `${num(have)} bu`, 0), `<p class="model">Holds ${num(k.room!)} bushels of one crop at a time.${have > 1 ? ` What's in it is worth ${money(have * now)} now. ${cap(crop)} is $${now.toFixed(2)} a bushel today. ${best(crop)}` : ""}</p>${have > 1 ? `<button class="main" data-act="sell" data-id="${b.id}">Haul it to the elevator</button>` : ""}`);
     } else out.push(`<p class="model">${k.service === "fuel" ? `Diesel at $${PRICES.fuelPerGal.toFixed(2)} a gallon.` : k.service === "wash" ? "Washing is free." : "Repairs and paint happen here."} Pick a tractor and right-click to send it.</p>`);
     if (!b.fixed) out.push(`<div class="acts"><button data-act="move" data-id="${b.id}">Move or turn</button><button data-act="remove" data-id="${b.id}">Take down · ${money(k.price * REFUND)} back</button></div>`);
     return out.join("");
+  }
+
+  /** One line for picking how many of a kind: fewer, how many, more. */
+  private lotRow(deal: "sell" | "buy", g: Group, most: number, note: string): string {
+    const n = this.lot[deal][g] = Math.min(this.lot[deal][g], Math.max(0, most)), b = (by: number, mark: string, off: boolean): string => `<button data-lot="${deal}" data-group="${g}" data-by="${by}"${off ? " disabled" : ""} aria-label="${by > 0 ? "One more" : "One fewer"}">${mark}</button>`;
+    return `<li class="lot"><b>${cap(GROUPS[g].many)}</b><span>${note}</span>${b(-1, "−", n <= 0)}<i>${n}</i>${b(1, "+", n >= most)}</li>`;
+  }
+
+  /** The cattle: how they are, their hay, and picking some to sell. */
+  private herdCard(): string {
+    const f = this.farm, h = f.herd!, n = h.count(), green = season(f.day).green, need = h.needs(green), winter = h.needs(0), days = need ? (h.hay * CATTLE.bale) / need : 0, all = Object.values(n).reduce((a, b) => a + b, 0), lot = this.lot.sell, picked: Cow[] = [];
+    const out = [`<h1>Cattle</h1><p class="status">${cap(herdText(n))}</p>`, this.gauge("Hay", h.hay / CATTLE.room, `${h.hay < 1 && h.hay > 0 ? "Under 1" : Math.floor(h.hay)} bales`, need ? 0.12 : 0)];
+    out.push(`<p class="model">${!all ? "Buy some at the sale barn, down the road to the west." : need < 1 ? `There's grass enough for them all now. In winter they'd eat ${(winter / CATTLE.bale).toFixed(1)} bales a day` + "." : `They're eating ${(need / CATTLE.bale).toFixed(1)} bales a day. That's ${days < 1 ? "less than a day's" : `about ${Math.round(days)} days'`} worth.${green > 0.8 ? ` There are too many for the grass to feed.` : ""}`}</p>`);
+    const no = f.whyNotHay();
+    out.push(`<div class="acts"><button data-act="hay"${no ? ` disabled title="${no}"` : ""}>Buy ${CATTLE.load} bales · ${money(CATTLE.loadPrice)}</button><button data-act="autoHay" class="${h.auto ? "on" : ""}" title="Has a load brought whenever it runs low">Reorder by itself: ${h.auto ? "on" : "off"}</button></div>`);
+    if (all) {
+      const rows = (["cow", "yearling", "calf"] as const).filter((g) => n[g]).map((g) => { const lb = h.cows.filter((c) => c.group === g).reduce((s, c) => s + c.weight, 0) / n[g]; return this.lotRow("sell", g, n[g], `${num(lb)} lb, ${money(sells(g, lb, f.year, f.day))} each`); });
+      for (const g of ["cow", "yearling", "calf"] as const) picked.push(...h.choose(g, lot[g]));
+      out.push(`<h2>Sell some</h2><ul class="lots">${rows.join("")}</ul>`);
+      if (picked.length) out.push(`<button class="main" data-trade="sell">Haul to the sale · about ${money(picked.reduce((s, c) => s + sells(c.group, c.weight, f.year, f.day), 0))}</button>`);
+      out.push(`<p class="model">Calves are worth more the longer they grow. At ${num(CATTLE.grown)} pounds they join the cows, who each have a calf every spring.</p>`);
+    }
+    out.push('<div class="acts"><button data-act="sale">Go to the sale barn</button></div>');
+    return out.join("");
+  }
+
+  private saleCard(): string {
+    const f = this.farm, h = f.herd;
+    if (!h) return '<p class="model">You have no open ground for a pasture.</p>';
+    const space = CATTLE.most - h.cows.length - f.coming, lot = this.lot.buy, cost = lot.cow * buys("cow", f.year, f.day) + lot.calf * buys("calf", f.year, f.day);
+    const rows = [this.lotRow("buy", "cow", space - lot.calf, `Due in spring, ${money(buys("cow", f.year, f.day))}`), this.lotRow("buy", "calf", space - lot.cow, `${LOTS.calf} lb, ${money(buys("calf", f.year, f.day))}`)];
+    return `<p class="status">Room for ${space} more in the pasture</p><h2>Buy some</h2><ul class="lots">${rows.join("")}</ul>${cost ? `<button class="main" data-trade="buy"${cost > f.money ? ' disabled title="Not enough money"' : ""}>Bring them home · ${money(cost)}</button>` : ""}<p class="model">A tractor or pickup fetches them with the stock trailer, ${CATTLE.aboard} at a time. Prices move every week. Calves are cheapest in fall and bring the most in spring.</p><div class="acts"><button data-act="herd">Your cattle</button></div>`;
   }
 
   private fieldCard(): string {
@@ -566,6 +612,13 @@ export class Hud {
       if (op === "harvest") row(`Harvest the ${name}`, `${c!.moisture.toFixed(0)}% water, about ${num(f.yield(s) * a * s.share(2))} bushels${part}`, `data-field="${s.field.id}"`, f.day >= rules.fallsFrom - 10 ? "hot" : c!.moisture <= rules.dry + 1 ? "good" : "");
     }
     for (const b of f.buildings) { const crop = b.crop ?? "corn", now = price(f.day, crop); if ((b.grain ?? 0) > 200 && !f.tractors.some((t) => t.has((o) => o.kind === "sell" && o.from === b.id))) row(`Sell the ${crop} in the ${KINDS[b.kind].name.toLowerCase()}`, `${num(b.grain!)} bushels at $${now.toFixed(2)}, ${money(b.grain! * now)}`, `data-act="sell" data-id="${b.id}"`, now > CROPS[crop].price * 1.09 ? "good" : ""); }
+    if (f.herd) {
+      const h = f.herd, need = h.needs(season(f.day).green), days = need ? (h.hay * CATTLE.bale) / need : 99, big = h.cows.filter((c) => c.group === "yearling" && c.weight > 1000);
+      if (days < 6 && !(h.auto && f.money >= CATTLE.loadPrice)) row("Buy hay for the cattle", days < 1 ? "They're out" : `${Math.round(days)} days left`, 'data-act="herd"', days < 2 ? "hot" : "");
+      if (big.length && !f.tractors.some((t) => t.has((o) => o.kind === "cattle" && o.sell))) row(`Sell ${herdText({ cow: 0, yearling: big.length, calf: 0 })}`, `About ${money(big.reduce((s, c) => s + sells(c.group, c.weight, f.year, f.day), 0))}, or keep them as cows`, 'data-act="herd"');
+      const loose = f.tools.find((p) => p.stock.length && !(p.by && p.by.has((o) => o.kind === "cattle")));
+      if (loose) row("Unload the stock trailer", `${loose.stock.length} aboard`, 'data-act="letOut"', "hot");
+    }
     for (const t of f.tractors) { const worn = this.ctl.worn(t).filter((p) => t.condition(p)! < 0.4 && !t.has((o) => o.kind === "fix" && o.parts.includes(p))); if (worn.length) row(`Repair ${esc(t.name)}`, worn.map((p) => PART_INFO[p].name).join(", "), `data-act="todoFix" data-unit="${t.id}"`, worn.some((p) => t.condition(p)! < 0.15) ? "hot" : ""); }
     if (f.units.some((m) => !f.shedAt(m.home) && m.fits)) {
       const b = f.buildings.find((q) => this.spare(q) > 0), n = b ? this.spare(b) : 0;
@@ -615,7 +668,7 @@ export class Hud {
 
   private keys(t: Tractor): string {
     const k = (key: string, text: string): string => `<span><kbd>${key}</kbd>${text}</span>`, out = [k("W A S D", "Drive")];
-    if (t.tool && t.tool.kind !== "wagon") out.push(k("Space", `${t.tool.wantDown ? "Raise" : "Lower"} the ${t.tool.called}`));
+    if (t.tool && !t.tool.trails) out.push(k("Space", `${t.tool.wantDown ? "Raise" : "Lower"} the ${t.tool.called}`));
     if (t.toolHere) out.push(k("H", `Hitch the ${t.toolHere.rig.name}`));
     if (t.beside) out.push(k("E", `Use the ${KINDS[t.beside.kind].name.toLowerCase()}`));
     out.push(k("F", "Hand it back"));

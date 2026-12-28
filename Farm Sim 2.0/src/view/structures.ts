@@ -7,7 +7,7 @@ import type { Pose } from "../game/config";
 import type { Farm } from "../game/farm";
 import type { Tractor } from "../game/tractor";
 import { Kit, propMaterial, seeded } from "./kit";
-import { CONCRETE, FLOOR, STEEL, TIN, WOOD, boards, grainBin, roofPlane, squareBale } from "./scenery";
+import { CONCRETE, FLOOR, GALV, SHEET, STEEL, TIN, WOOD, boards, grainBin, roofPlane, squareBale } from "./scenery";
 import { bank, bankMesh, banks } from "./banks";
 import { weedMesh, weedsAround } from "./yard";
 
@@ -134,6 +134,41 @@ function elevator(k: Kit): void {
   k.box(4.6, 2.9, 3.4, "#d3cbb6", { at: [12, 1.5, 9.6] }, WOOD).box(1.5, 1, 0.08, "#26302f", { at: [11.2, 1.8, 11.33] }, { rough: 0.12 }).box(0.9, 2, 0.08, "#7c2f22", { at: [13.4, 1.2, 11.33] }); roofPlane(k, 12, 0, 5.2, [7.6, 3.0], [11.8, 3.4], "#8a5236", 0.2, rnd);
 }
 
+/** The sale barn: an auction ring under a long metal roof, and pens down its side. x is to its left. */
+function saleBarn(k: Kit): void {
+  const rnd = seeded(91), wall = "#d8d3c4", red = "#7c2f22", H = 4.4, X0 = -5, X1 = 15, Z0 = -7, Z1 = 6.2, rise = (t: number): number => 2.3 * (1 - Math.abs(t * 2 - 1));
+  k.box(X1 - X0 + 0.6, 0.24, Z1 - Z0 + 0.6, "#a19b8e", { at: [(X0 + X1) / 2, 0.02, (Z0 + Z1) / 2] }, FLOOR);
+  const door = (t: number, y: number): boolean => { const x = X0 + (X1 - X0) * t; return x > 3 && x < 7 && y < 3.4; };
+  boards(k, X0, Z1, X1, Z1, H, wall, { tin: true, skip: door }); boards(k, X0, Z0, X1, Z0, H, wall, { tin: true });
+  for (const x of [X0, X1]) boards(k, x, Z0, x, Z1, H, wall, { tin: true, gable: rise });
+  const mid = (Z0 + Z1) / 2; roofPlane(k, (X0 + X1) / 2, 0, X1 - X0 + 1, [Z0 - 0.5, H - 0.05], [mid, H + 2.4], "#8a3a2a", 0.1, rnd); roofPlane(k, (X0 + X1) / 2, 0, X1 - X0 + 1, [Z1 + 0.5, H - 0.05], [mid, H + 2.4], "#8a3a2a", 0.1, rnd);
+  k.box(X1 - X0 + 1, 0.12, 0.4, "#6f2c20", { at: [(X0 + X1) / 2, H + 2.44, mid] }, TIN).box(X1 - X0, 0.9, 0.05, red, { at: [(X0 + X1) / 2, 0.5, Z1 + 0.07] }, SHEET);
+  // Office door and windows, a porch roof, and a big slatted door to the ring.
+  k.box(4, 3.4, 0.06, "#2a2622", { at: [5, 1.7, Z1 - 0.25] }); for (let i = 0; i < 7; i++) k.box(4, 0.1, 0.05, "#6d5a43", { at: [5, 0.35 + i * 0.34, Z1 - 0.1] }, WOOD);
+  k.box(1, 2.1, 0.08, red, { at: [11, 1.18, Z1 + 0.08] }, WOOD); for (const x of [9.3, 12.8]) k.box(1.3, 1, 0.08, "#26302f", { at: [x, 1.8, Z1 + 0.08] }, { rough: 0.12 }).box(1.46, 0.08, 0.12, "#efe9da", { at: [x, 2.34, Z1 + 0.09] }).box(1.46, 0.08, 0.12, "#efe9da", { at: [x, 1.27, Z1 + 0.09] });
+  k.box(6, 0.08, 1.7, "#8a3a2a", { at: [11, 2.95, Z1 + 0.85], rot: [0.16, 0, 0] }, TIN); for (const x of [8.2, 13.8]) k.box(0.12, 2.8, 0.12, "#6d5a43", { at: [x, 1.4, Z1 + 1.55] }, WOOD);
+  // A sign on the front: a steer in white on a dark board.
+  const steer = new THREE.Shape(([[-1, 0.12], [-0.98, 0.62], [-0.86, 0.72], [0.55, 0.74], [0.8, 0.92], [0.78, 1.06], [0.9, 1.0], [1.05, 0.95], [1.3, 0.72], [1.22, 0.62], [0.98, 0.66], [0.8, 0.4], [0.74, 0.3], [0.72, -0.2], [0.6, -0.2], [0.58, 0.24], [-0.6, 0.2], [-0.72, 0.1], [-0.7, -0.2], [-0.84, -0.2]] as [number, number][]).map(([x, y]) => new THREE.Vector2(x, y)));
+  const sign = (x: number, y: number, z: number, out: 1 | -1): void => {
+    const board = "#efe9da", rot: [number, number, number] = [0, out > 0 ? 0 : Math.PI, 0];
+    k.box(5.6, 1.6, 0.08, "#2f3b33", { at: [x, y, z] }, { rough: 0.7 }); for (const d of [0.82, -0.82]) k.box(5.8, 0.1, 0.12, board, { at: [x, y + d, z] });
+    k.add(new THREE.ExtrudeGeometry(steer, { depth: 0.03, bevelEnabled: false }), board, { at: [x - 0.1 * out, y - 0.38, z + 0.04 * out], rot, scale: [1.05, 1.05, 1] });
+  };
+  // One on the road side, up above the roof's edge, and one on the back wall.
+  sign(-1.4, 5.1, Z1 + 0.2, 1); for (const x of [-3.9, 1.1]) k.box(0.12, 1.8, 0.1, "#5f6664", { at: [x, 4.9, Z1 + 0.1] }, STEEL);
+  sign(5, 2.6, Z0 - 0.09, -1);
+  // Pipe pens, with the loading gate standing open.
+  const rail = (ax: number, az: number, bx: number, bz: number): void => {
+    const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 2.5));
+    for (let i = 0; i <= n; i++) { const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n; k.tube(0.055, 0.055, 1.75, "#7a4a38", { at: [x, 0.87, z] }, { rough: 0.7, metal: 0.4 }, 8); }
+    for (const y of [0.35, 0.68, 1.0, 1.32, 1.66]) k.bar([ax, y, az], [bx, y, bz], 0.034, "#7a4a38", { rough: 0.7, metal: 0.4 }, 6);
+  };
+  const L = -15, G0 = -12.45, G1 = -7.55;
+  rail(L, Z0, X0, Z0); rail(L, Z0, L, 7); rail(L, 7, G0, 7); rail(G1, 7, X0, 7); rail(L, 0.6, G0, 0.6); rail(G1, 0.6, X0, 0.6); rail(-10, Z0, -10, -1.4);
+  const g = "#a9b0ae"; for (const y of [0.3, 0.55, 0.8, 1.05, 1.3]) k.bar([G0, y, 7.1], [G0 - 0.5, y, 11.6], 0.024, g, GALV, 7); for (const t of [0.02, 0.5, 1]) k.bar([G0 - 0.5 * t, 0.3, 7.1 + 4.5 * t], [G0 - 0.5 * t, 1.3, 7.1 + 4.5 * t], 0.024, g, GALV, 7);
+  k.box(2, 0.45, 0.6, "#8d9594", { at: [-14.4, 0.3, -3], rot: [0, Math.PI / 2, 0] }, GALV).box(1.8, 0.02, 0.45, "#1b2622", { at: [-14.4, 0.5, -3], rot: [0, Math.PI / 2, 0] }, { rough: 0.06 });
+}
+
 /** What came with the farm shows its years. What you buy is new. */
 const fresh = propMaterial(0.15), old = propMaterial(1);
 const kits = new Map<BuildKind, { body: THREE.Mesh; roof: THREE.Mesh | null }>();
@@ -148,7 +183,8 @@ function model(kind: BuildKind): { body: THREE.Mesh; roof: THREE.Mesh | null } {
     if (kind === "bin") { grainBin(k, 0, 0, 3.2, 5.8); handling(k, "bin", 0, [0, 8, 0], [0, 5.9, 3]); }
     if (kind === "bins") handling(k, "bins", -KINDS.bins.spot!.s, [-3.4, 8.7, 0], [-3.2, 6.4, 3.1]);
     if (kind === "elevator") elevator(k);
-    const mat = kind === "barn" || kind === "bins" || kind === "elevator" ? old : fresh;
+    if (kind === "salebarn") saleBarn(k);
+    const mat = kind === "barn" || kind === "bins" || kind === "elevator" || kind === "salebarn" ? old : fresh;
     kits.set(kind, m = { body: k.build(mat), roof: bays ? roof.build(mat) : null });
   }
   return { body: m.body.clone(), roof: m.roof?.clone() ?? null };

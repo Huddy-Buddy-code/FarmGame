@@ -144,8 +144,8 @@ export const LANDINGS: Record<string, Pt[]> = {
 export const LINE_UP = 11;
 /** Where the first lap of a harvest starts, and so where the combine empties at the end of each: a straight side, well past the landing. */
 export const LAP_START: Record<string, Pt> = { front: { x: 150, z: -75 }, corner: { x: 180, z: -36 }, middle: { x: 310, z: -254 }, back: { x: 225, z: -466 } };
-/** Other places where there's a pipe and no ditch, and how far it reaches: the yard's drives, and the elevator's. */
-export const CROSSINGS: [number, number, number][] = [[-49, -55, 5], [9, -9.5, 5], [0, -9.5, 5], [440, -60, 17]];
+/** Other places where there's a pipe and no ditch, and how far it reaches: the yard's drives, the elevator's and the sale barn's. */
+export const CROSSINGS: [number, number, number][] = [[-49, -55, 5], [9, -9.5, 5], [0, -9.5, 5], [440, -60, 17], [-300, -57, 17]];
 
 export function lineDistance(p: Pt, line: Pt[]): number {
   let best = Infinity;

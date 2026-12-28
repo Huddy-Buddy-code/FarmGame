@@ -7,6 +7,7 @@ import type { Building } from "../game/buildings";
 import type { Pose } from "../game/config";
 import { footprint } from "../game/farm";
 import type { Farm } from "../game/farm";
+import { inRect } from "../game/herd";
 import { REACH, depthIn, fieldAt } from "../game/land";
 import type { Field, Pt } from "../game/land";
 import { season } from "../game/crop";
@@ -22,7 +23,7 @@ import { Country } from "./country";
 import { Effects } from "./effects";
 import { Finish } from "./finish";
 import { CombineModel, PlanterModel, WagonModel } from "./harvest";
-import { CartModel, TrailerModel, pickupShape } from "./haulers";
+import { CartModel, StockModel, TrailerModel, pickupShape } from "./haulers";
 import { BigSprayerModel, SprayerModel } from "./sprayers";
 import { AirDrillModel, DiscModel, DrillModel } from "./tillage";
 import { BigPlanterModel, HARVESTER } from "./wide";
@@ -49,10 +50,10 @@ import { Weeds } from "./weeds";
 
 /** How each kind of tool is drawn. */
 interface ToolModel { readonly root: THREE.Group; readonly unit: Tool; readonly skin: MachineSkin; update(dt: number): void }
-const MODELS: Partial<Record<RigId, new (t: Tool) => ToolModel>> = { plow: PlowModel, bigplow: BigPlowModel, disc: DiscModel, planter: PlanterModel, bigplanter: BigPlanterModel, drill: DrillModel, airdrill: AirDrillModel, sprayer: SprayerModel, bigsprayer: BigSprayerModel, wagon: WagonModel, cart: CartModel, trailer: TrailerModel };
+const MODELS: Partial<Record<RigId, new (t: Tool) => ToolModel>> = { plow: PlowModel, bigplow: BigPlowModel, disc: DiscModel, planter: PlanterModel, bigplanter: BigPlanterModel, drill: DrillModel, airdrill: AirDrillModel, sprayer: SprayerModel, bigsprayer: BigSprayerModel, wagon: WagonModel, cart: CartModel, trailer: TrailerModel, stock: StockModel };
 
 /** What's under the pointer, and the spot on the ground there. */
-export interface Target { ground: Pt | null; tractor?: Tractor; tool?: Tool; building?: Building; field?: Field }
+export interface Target { ground: Pt | null; tractor?: Tractor; tool?: Tool; building?: Building; field?: Field; /** The cows' pasture. */ herd?: boolean }
 
 /** Screen-right and screen-up, flattened onto the ground. */
 const RIGHT = new THREE.Vector3(Math.cos(YAW), 0, -Math.sin(YAW)), UP = new THREE.Vector3(-Math.sin(YAW), 0, -Math.cos(YAW));
@@ -128,7 +129,7 @@ export class Stage {
     this.scenery = new Scenery(this.ground);
     this.treeShade = new TreeShade([...this.scenery.trees, ...this.country.woods]);
     this.corn = new CornField(this.renderer, seeded(8));
-    this.cattle = farm.herd && new Cattle(farm.herd);
+    this.cattle = farm.herd && new Cattle(farm, farm.herd);
     if (this.cattle) this.scene.add(this.cattle.group);
     for (const m of farm.units) this.bringOn(m);
     farm.on((e) => { if (e.type === "delivered") this.bringOn(e.unit); });
@@ -259,6 +260,7 @@ export class Stage {
     const hit = this.ray.intersectObjects(this.structures.pickers, false)[0]?.object.userData.building as Building | undefined;
     const building = hit ?? (ground ? this.farm.buildings.find((b) => KINDS[b.kind].service && depthInBox(b, KINDS[b.kind].area, ground.x, ground.z) > 0) : undefined);
     if (building) return { ground, building };
+    if (ground && this.farm.herd && inRect(this.farm.herd.land, ground.x, ground.z)) return { ground, herd: true };
     return { ground, field: (ground && fieldAt(ground.x, ground.z)) ?? undefined };
   }
 
