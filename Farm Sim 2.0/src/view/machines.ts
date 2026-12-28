@@ -19,6 +19,7 @@ export const IRON: Finish = { metal: 0.55, rough: 0.55 };
 export const STEEL: Finish = { metal: 0.9, rough: 0.28 };
 export const RUBBER: Finish = { rough: 0.94 };
 export const CREAM = "#e9dfc4", BLACK = "#1b1b1c", CAST = "#3a3d3f";
+const SILVER_ = "#b4b7b9";
 type V3 = [number, number, number];
 
 /** What the stage needs from anything with a driver. */
@@ -216,21 +217,31 @@ export class PlowModel {
     this.skin = new MachineSkin(this.root, unit.dirt);
     const mat = this.skin.material, AXIS_Y = 0.72;
 
-    const head = new Kit(5);
-    head.box(0.1, 0.12, 0.86, "#ffffff", { at: [-1.05, 0.5, 0] }, PAINT);
-    for (const s of [1, -1]) head.bar([-1.05, 0.5, s * 0.36], [-1.12, 1.2, 0], 0.045, "#ffffff", PAINT);
-    head.tube(0.12, 0.12, 0.34, CAST, { at: [-1.2, AXIS_Y, 0], rot: [0, 0, Math.PI / 2] }, IRON);
-    head.bar([-0.45, 1.08, 0], [-1.12, 1.16, 0], 0.03, "#77797a", STEEL);
+    // Headstock: two tall plates on a cross shaft, the turntable, and the ram that rolls it over.
+    const head = new Kit(5), plate = (o: [number, number][], t: number): THREE.BufferGeometry => { const q = new THREE.Shape(); o.forEach(([a, b], i) => (i ? q.lineTo(a, b) : q.moveTo(a, b))); return new THREE.ExtrudeGeometry(q, { depth: t, bevelEnabled: false }).translate(0, 0, -t / 2); };
+    head.round(0.13, 0.15, 0.84, 0.03, "#ffffff", { at: [-1.05, 0.5, 0] }, PAINT);
+    for (const s of [1, -1]) {
+      head.add(plate([[-0.98, 0.44], [-1.16, 0.44], [-1.3, 0.72], [-1.24, 1.1], [-1.13, 1.3], [-1.04, 1.3], [-1.03, 0.9]], 0.035), "#ffffff", { at: [0, 0, s * 0.13] }, PAINT);
+      head.add(plate([[-0.86, 0.36], [-1.1, 0.4], [-1.12, 0.62], [-0.98, 0.62]], 0.05), "#ffffff", { at: [0, 0, s * 0.38] }, PAINT).tube(0.028, 0.028, 0.2, SILVER_, { at: [-0.91, 0.44, s * 0.42], rot: [Math.PI / 2, 0, 0] }, STEEL);
+      head.bar([-1.05, 0.55, s * 0.38], [-1.13, 1.06, s * 0.15], 0.032, "#ffffff", PAINT);
+      head.bar([-0.5, 1.0, s * 0.05], [-0.86, 1.18, s * 0.06], 0.014, BLACK, RUBBER).bar([-0.86, 1.18, s * 0.06], [-1.28, 0.96, s * 0.1], 0.014, BLACK, RUBBER);
+    }
+    head.tube(0.032, 0.032, 0.34, SILVER_, { at: [-1.08, 1.24, 0], rot: [Math.PI / 2, 0, 0] }, STEEL).bar([-0.45, 1.06, 0], [-1.08, 1.24, 0], 0.03, "#77797a", STEEL).bar([-0.62, 1.09, 0], [-0.92, 1.19, 0], 0.045, "#55585a", IRON);
+    head.tube(0.15, 0.15, 0.3, CAST, { at: [-1.2, AXIS_Y, 0], rot: [0, 0, Math.PI / 2] }, IRON, 22).tube(0.205, 0.205, 0.05, "#55585a", { at: [-1.36, AXIS_Y, 0], rot: [0, 0, Math.PI / 2] }, STEEL, 26);
+    head.bar([-1.2, 1.14, 0.12], [-1.24, 0.96, -0.1], 0.045, "#2b2e30", IRON).bar([-1.24, 0.96, -0.1], [-1.26, 0.84, -0.2], 0.024, SILVER_, STEEL);
     this.lifter.add(head.build(mat));
 
     const k = new Kit(6), n = 4;
     const at = (i: number): V3 => [-1.62 - i * 0.5, 0, 0.785 - i * 0.615];
-    k.tube(0.09, 0.09, 0.4, CAST, { at: [-1.35, 0, 0], rot: [0, 0, Math.PI / 2] }, IRON);
-    const a = at(0), b = at(n - 1);
-    const len = Math.hypot(b[0] - a[0], b[2] - a[2]) + 0.4;
-    k.box(len, 0.15, 0.15, "#ffffff", { at: [(a[0] + b[0]) / 2, 0, (a[2] + b[2]) / 2], rot: [0, Math.atan2(-(b[2] - a[2]), b[0] - a[0]), 0] }, PAINT);
-    k.bar([-1.4, 0, 0], [a[0] + 0.05, 0, a[2]], 0.05, "#ffffff", PAINT);
-    k.bar([-1.4, 0, 0], [-2.55, 0, -0.2], 0.05, "#ffffff", PAINT);
+    const a = at(0), b = at(n - 1), slant = Math.atan2(-(b[2] - a[2]), b[0] - a[0]);
+    const len = Math.hypot(b[0] - a[0], b[2] - a[2]) + 0.5;
+    // Turntable, the arm that sets the width, and one heavy square beam with a slim rod beside it.
+    k.tube(0.2, 0.2, 0.06, "#ffffff", { at: [-1.42, 0, 0], rot: [0, 0, Math.PI / 2] }, PAINT, 26).tube(0.11, 0.11, 0.34, CAST, { at: [-1.46, 0, 0], rot: [0, 0, Math.PI / 2] }, IRON);
+    for (let i = 0; i < 8; i++) { const c = (i / 8) * Math.PI * 2; k.tube(0.016, 0.016, 0.08, SILVER_, { at: [-1.42, Math.cos(c) * 0.16, Math.sin(c) * 0.16], rot: [0, 0, Math.PI / 2] }, STEEL, 6); }
+    k.round(len, 0.17, 0.17, 0.02, "#ffffff", { at: [(a[0] + b[0]) / 2, 0, (a[2] + b[2]) / 2], rot: [0, slant, 0] }, PAINT).box(0.02, 0.14, 0.14, BLACK, { at: [a[0] + 0.16, 0, a[2] + 0.2], rot: [0, slant, 0] });
+    k.bar([-1.5, 0, 0.02], [a[0] - 0.12, 0, a[2] - 0.16], 0.075, "#ffffff", PAINT).bar([-1.5, 0, -0.02], [at(1)[0] - 0.28, 0, at(1)[2] - 0.3], 0.07, "#ffffff", PAINT);
+    k.bar([-1.62, 0, -0.1], [-1.98, 0, -0.1], 0.045, "#2b2e30", IRON).bar([-1.98, 0, -0.1], [-2.3, 0, -0.05], 0.024, SILVER_, STEEL);
+    k.bar([a[0] - 0.3, 0, a[2] - 0.06], [b[0] - 0.2, 0, b[2] + 0.09], 0.022, SILVER_, STEEL);
     const blade = moldboard();
     for (let i = 0; i < n; i++) for (const s of [1, -1] as const) {
       const [x, , z] = at(i);
@@ -238,17 +249,26 @@ export class PlowModel {
       const flip = (g: THREE.BufferGeometry): THREE.BufferGeometry => (s > 0 ? g : g.rotateX(Math.PI));
       const put = (g: THREE.BufferGeometry, hex: string, f: Finish): void => {
         const [bx, , bz] = s > 0 ? [x, 0, z] : [x, 0, -z];
-        k.add(flip(g.translate(bx, 0, bz)), hex, {}, f, 0.06);
+        k.add(flip(g.translate(bx, 0, bz)), hex, {}, f, 0.05);
       };
-      put(new THREE.BoxGeometry(0.11, 0.42, 0.05).rotateZ(0.16).translate(-0.06, -0.24, 0), "#ffffff", PAINT);
+      // Clamp on the beam, and a curved leg down to the frog behind the board.
+      put(new THREE.BoxGeometry(0.24, 0.1, 0.24).rotateY(slant).translate(-0.03, -0.09, 0), "#2b2e30", IRON);
+      put(plate([[0.09, -0.06], [-0.13, -0.06], [-0.2, -0.3], [-0.2, -0.62], [-0.1, -0.76], [0.08, -0.76], [0, -0.6], [-0.02, -0.34]], 0.055), "#ffffff", PAINT);
       put(blade.clone().translate(0, -0.79, 0), "#b9bbbd", { metal: 0.95, rough: 0.2 });
-      put(new THREE.BoxGeometry(0.42, 0.05, 0.1).rotateY(-0.4).translate(0.1, -0.79, -0.1), "#8f9294", STEEL);
-      put(new THREE.CylinderGeometry(0.15, 0.15, 0.012, 24).rotateX(Math.PI / 2).translate(0.4, -0.52, -0.12), "#a7aaac", STEEL);
-      put(new THREE.BoxGeometry(0.035, 0.34, 0.035).translate(0.4, -0.24, -0.1), "#ffffff", PAINT);
+      put(new THREE.BoxGeometry(0.3, 0.16, 0.035).translate(-0.12, -0.66, 0.03), CAST, IRON);
+      put(new THREE.BoxGeometry(0.5, 0.045, 0.12).rotateY(-0.4).translate(0.06, -0.795, -0.08), "#8f9294", STEEL);
+      put(new THREE.BoxGeometry(0.2, 0.05, 0.07).rotateZ(-0.12).translate(0.33, -0.81, -0.19), "#6d7072", STEEL);
+      put(new THREE.BoxGeometry(0.62, 0.11, 0.03).translate(-0.24, -0.74, -0.18), "#8f9294", STEEL);
+      // Skimmer: a small board running ahead that turns the trash under first.
+      put(blade.clone().scale(0.5, 0.5, 0.5).translate(0.42, -0.62, 0.0), "#a7aaac", { metal: 0.95, rough: 0.25 });
+      put(new THREE.BoxGeometry(0.045, 0.5, 0.045).rotateZ(-0.25).translate(0.32, -0.3, 0.02), "#ffffff", PAINT);
     }
-    // Depth wheel at the back.
-    k.add(tireGeo(0.24, 0.13, 0.12), "#222223", { at: [b[0] - 0.45, -0.42, b[2] - 0.1] }, RUBBER);
-    k.bar([b[0] - 0.1, 0, b[2]], [b[0] - 0.45, -0.42, b[2] - 0.02], 0.03, "#ffffff", PAINT);
+    // One coulter, cutting the last furrow's wall clean, and the depth wheel.
+    for (const s of [1, -1]) k.tube(0.2, 0.2, 0.012, "#a7aaac", { at: [b[0] + 0.32, s * -0.56, s * (b[2] - 0.2)], rot: [Math.PI / 2, 0, 0] }, STEEL, 26).tube(0.05, 0.05, 0.07, CAST, { at: [b[0] + 0.32, s * -0.56, s * (b[2] - 0.2)], rot: [Math.PI / 2, 0, 0] }, IRON).bar([b[0] + 0.32, s * -0.56, s * (b[2] - 0.24)], [b[0] + 0.12, s * -0.1, s * (b[2] - 0.12)], 0.024, "#ffffff", PAINT);
+    const wx = b[0] - 0.56, wz = b[2] + 0.04;
+    k.add(tireGeo(0.3, 0.2, 0.16), "#222223", { at: [wx, -0.42, wz] }, RUBBER).add(dishGeo(0.165, 0.08), CREAM, { at: [wx, -0.42, wz] }, { metal: 0.3, rough: 0.4 }).add(dishGeo(0.165, 0.08), CREAM, { at: [wx, -0.42, wz], rot: [0, Math.PI, 0] }, { metal: 0.3, rough: 0.4 });
+    k.bar([b[0] - 0.14, 0, b[2] + 0.2], [wx, -0.42, wz + 0.16], 0.036, "#ffffff", PAINT).bar([wx, -0.42, wz + 0.16], [wx, -0.42, wz], 0.03, CAST, IRON).bar([b[0] - 0.1, 0.12, b[2] + 0.2], [wx + 0.14, -0.26, wz + 0.17], 0.02, SILVER_, STEEL);
+    k.box(0.03, 0.09, 0.3, "#b3261a", { at: [b[0] - 0.26, 0.02, b[2] + 0.1] }, { rough: 0.25 });
     this.roller.add(k.build(mat));
     this.roller.position.y = AXIS_Y;
     this.lifter.add(this.roller);

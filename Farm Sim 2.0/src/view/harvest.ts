@@ -11,7 +11,8 @@ import type { Tool, Tractor } from "../game/tractor";
 import { Kit, MachineSkin, NOISE } from "./kit";
 import { BLACK, CAST, CREAM, IRON, NameDecal, PAINT, RUBBER, SCALE, STEEL, dishGeo, farmer, tireGeo } from "./machines";
 import type { Machine } from "./machines";
-import { DARK, PLASTIC, SILVER, combineShape, radial } from "./shapes";
+import { DARK, PLASTIC, SILVER, combineShape, radial, slab } from "./shapes";
+import { wrapPi } from "../game/dubins";
 
 const lerp = THREE.MathUtils.lerp, ease = (t: number): number => t * t * (3 - 2 * t);
 
@@ -43,30 +44,39 @@ export class PlanterModel {
     this.root.scale.setScalar(SCALE);
     this.skin = new MachineSkin(this.root, unit.dirt);
     const mat = this.skin.material, k = new Kit(21);
-    k.box(0.12, 0.12, 2.5, "#ffffff", { at: [-1.75, 0.62, 0] }, PAINT);
-    for (const s of [1, -1]) k.bar([-1.75, 0.62, s * 0.36], [-1.08, 0.5, s * 0.36], 0.045, "#ffffff", PAINT).bar([-1.7, 0.66, s * 0.3], [-1.12, 1.18, 0], 0.04, "#ffffff", PAINT);
-    k.bar([-0.45, 1.08, 0], [-1.12, 1.16, 0], 0.03, "#77797a", STEEL);
+    // A heavy square toolbar on a three-point tower.
+    k.round(0.17, 0.17, 2.62, 0.02, "#ffffff", { at: [-1.75, 0.62, 0] }, PAINT);
     for (const s of [1, -1]) {
-      k.add(tireGeo(0.32, 0.15, 0.16), "#222223", { at: [-1.75, 0.32, s * 0.615] }, RUBBER).add(dishGeo(0.17, 0.07), CREAM, { at: [-1.75, 0.32, s * 0.615] }, { rough: 0.4 });
-      // Marker arm, folded up.
-      k.bar([-1.75, 0.68, s * 1.24], [-1.75, 1.75, s * 1.02], 0.025, "#ffffff", PAINT).tube(0.13, 0.13, 0.015, "#a7aaac", { at: [-1.75, 1.8, s * 1.0], rot: [1.4, 0, 0] }, STEEL);
+      k.box(0.03, 0.16, 0.16, BLACK, { at: [-1.75, 0.62, s * 1.32], rot: [0, Math.PI / 2, 0] });
+      k.bar([-1.75, 0.62, s * 0.38], [-1.06, 0.48, s * 0.38], 0.055, "#ffffff", PAINT).bar([-1.72, 0.7, s * 0.34], [-1.12, 1.2, s * 0.05], 0.04, "#ffffff", PAINT).bar([-1.06, 0.48, s * 0.38], [-1.12, 1.2, s * 0.05], 0.034, "#ffffff", PAINT).tube(0.028, 0.028, 0.16, "#b4b7b9", { at: [-1.02, 0.47, s * 0.42], rot: [Math.PI / 2, 0, 0] }, STEEL);
+      k.bar([-0.5, 1.0, s * 0.06], [-0.9, 1.05, s * 0.08], 0.014, BLACK, RUBBER).bar([-0.9, 1.05, s * 0.08], [-1.68, 0.76, s * 0.2], 0.014, BLACK, RUBBER);
+      // Gauge wheels, which also turn the seed meters, by chain.
+      k.add(tireGeo(0.36, 0.19, 0.19), "#222223", { at: [-1.66, 0.36, s * 0.615] }, RUBBER).add(dishGeo(0.2, 0.08), CREAM, { at: [-1.66, 0.36, s * 0.615] }, { rough: 0.4 }).add(dishGeo(0.2, 0.08), CREAM, { at: [-1.66, 0.36, s * 0.615], rot: [0, Math.PI, 0] }, { rough: 0.4 });
+      k.bar([-1.66, 0.36, s * 0.76], [-1.75, 0.62, s * 0.76], 0.035, CAST, IRON).box(0.24, 0.42, 0.05, "#2b2e30", { at: [-1.76, 0.56, s * 0.8] }, IRON).tube(0.06, 0.06, 0.03, "#b4b7b9", { at: [-1.7, 0.7, s * 0.84], rot: [Math.PI / 2, 0, 0] }, STEEL);
+      // Marker arm: up from the end of the bar, then folded back in over the top, with its disc hanging off the tip.
+      k.box(0.14, 0.24, 0.12, CAST, { at: [-1.75, 0.76, s * 1.24] }, IRON).bar([-1.75, 0.8, s * 1.25], [-1.72, 1.92, s * 1.18], 0.034, "#ffffff", PAINT).bar([-1.72, 1.92, s * 1.18], [-1.68, 1.46, s * 0.62], 0.026, "#ffffff", PAINT).bar([-1.75, 1.0, s * 1.14], [-1.74, 1.42, s * 1.2], 0.02, "#b4b7b9", STEEL).tube(0.15, 0.15, 0.012, "#a7aaac", { at: [-1.66, 1.42, s * 0.56], rot: [1.2, 0, 0] }, STEEL, 22);
+      k.box(0.03, 0.1, 0.12, "#b3261a", { at: [-1.86, 0.8, s * 1.18] }, { rough: 0.2 });
     }
-    // One big tank, blowing seed down to every row.
-    k.round(0.72, 0.62, 1.5, 0.16, "#dde0de", { at: [-1.7, 1.18, 0] }, { rough: 0.35 }).round(0.6, 0.08, 1.2, 0.03, DARK, { at: [-1.7, 1.51, 0] }, PLASTIC).tube(0.15, 0.15, 0.2, DARK, { at: [-1.5, 0.82, 0.55], rot: [Math.PI / 2, 0, 0] }, PLASTIC, 18);
-    for (const s of [1, -1]) k.box(0.03, 0.09, 0.09, "#b3261a", { at: [-1.83, 0.75, s * 1.15] }, { rough: 0.2 });
+    k.bar([-0.45, 1.08, 0], [-1.12, 1.2, 0], 0.03, "#77797a", STEEL).tube(0.022, 0.022, 2.1, "#b4b7b9", { at: [-1.9, 0.74, 0], rot: [Math.PI / 2, 0, 0] }, STEEL);
+    // Starter fertilizer in one long trough across the front, with a tube down to each row.
+    k.add(slab((q) => { q.moveTo(-0.1, 0); q.lineTo(0.1, 0); q.lineTo(0.27, 0.3); q.lineTo(0.27, 0.42); q.lineTo(-0.27, 0.42); q.lineTo(-0.27, 0.3); }, 2.1, 0.02), "#e3e1d6", { at: [-1.66, 0.88, 0] }, { rough: 0.45 }).add(slab((q) => { q.moveTo(-0.29, 0); q.lineTo(0.29, 0); q.lineTo(0.22, 0.07); q.lineTo(-0.22, 0.07); }, 2.14, 0.01), "#ffffff", { at: [-1.66, 1.3, 0] }, PAINT);
+    for (const s of [1, -1]) k.box(0.3, 0.03, 0.05, BLACK, { at: [-1.66, 1.385, s * 0.55] }).box(0.06, 0.26, 0.08, CAST, { at: [-1.7, 0.8, s * 0.3] }, IRON);
     for (let i = 0; i < 4; i++) {
       const z = (i - 1.5) * (0.8 / SCALE);
-      k.bar([-1.95, 1.05, z * 0.6], [-2.34, 0.92, z], 0.022, BLACK, RUBBER);
-      for (const y of [0.52, 0.7]) k.box(0.36, 0.03, 0.12, CAST, { at: [-1.98, y - 0.03, z], rot: [0, 0, 0.12] }, IRON);
-      k.box(0.62, 0.09, 0.09, "#ffffff", { at: [-2.42, 0.5, z] }, PAINT); k.box(0.07, 0.36, 0.14, "#ffffff", { at: [-2.2, 0.5, z] }, PAINT);
-      k.round(0.3, 0.24, 0.26, 0.06, DARK, { at: [-2.36, 0.78, z] }, PLASTIC);
-      k.tube(0.09, 0.05, 0.16, BLACK, { at: [-2.36, 0.6, z] }, IRON); k.tube(0.02, 0.02, 0.5, BLACK, { at: [-1.98, 0.75, z + 0.1], rot: [0, 0, 0.5] }, RUBBER);
-      k.bar([-2.7, 0.5, z], [-2.84, 0.2, z], 0.025, CAST, IRON);
+      k.bar([-1.7, 0.9, z + 0.12], [-1.98, 0.3, z + 0.12], 0.026, "#2a2b2c", RUBBER).tube(0.17, 0.17, 0.01, "#a7aaac", { at: [-1.98, 0.17, z + 0.12], rot: [Math.PI / 2, 0.08, 0] }, STEEL, 20).bar([-1.98, 0.17, z + 0.14], [-1.8, 0.56, z + 0.14], 0.022, CAST, IRON);
+      // Four-bar link, so each row rides the ground by itself, with its spring.
+      for (const y of [0.54, 0.7]) for (const s of [1, -1]) k.box(0.36, 0.028, 0.025, CAST, { at: [-1.98, y - 0.03, z + s * 0.075], rot: [0, 0, 0.12] }, IRON);
+      k.bar([-1.86, 0.68, z], [-2.1, 0.5, z], 0.028, "#2b2e30", STEEL);
+      k.box(0.07, 0.42, 0.18, "#ffffff", { at: [-2.18, 0.52, z] }, PAINT).box(0.62, 0.09, 0.08, "#ffffff", { at: [-2.48, 0.46, z] }, PAINT);
+      // The seed box, wide at the shoulders and narrow at the meter, with a lid in the machine's color and a latch.
+      k.add(slab((q) => { q.moveTo(-0.1, 0); q.lineTo(0.1, 0); q.lineTo(0.19, 0.2); q.lineTo(0.19, 0.46); q.lineTo(-0.19, 0.46); q.lineTo(-0.19, 0.2); }, 0.36, 0.025), "#e3e1d6", { at: [-2.4, 0.72, z] }, { rough: 0.42 });
+      k.round(0.42, 0.06, 0.4, 0.02, "#ffffff", { at: [-2.4, 1.2, z] }, PAINT).box(0.02, 0.1, 0.05, BLACK, { at: [-2.6, 1.15, z] }).tube(0.13, 0.13, 0.1, "#2b2e30", { at: [-2.42, 0.66, z + 0.06], rot: [Math.PI / 2, 0, 0] }, PLASTIC, 20);
+      k.tube(0.05, 0.03, 0.4, BLACK, { at: [-2.44, 0.42, z] }, IRON).bar([-2.76, 0.46, z], [-2.9, 0.2, z], 0.03, CAST, IRON).bar([-2.6, 0.54, z], [-2.8, 0.36, z], 0.018, "#b4b7b9", STEEL);
       for (const s of [1, -1]) {
-        const d = new Kit().tube(0.19, 0.19, 0.012, "#b4b7b9", { rot: [Math.PI / 2, 0, 0] }, STEEL, 22).box(0.02, 0.32, 0.02, "#77797a", {}, STEEL).build(mat);
-        d.position.set(-2.42, 0.17, z + s * 0.03); d.rotation.y = s * 0.09; this.discs.push(d);
-        const w = new Kit().add(tireGeo(0.16, 0.06, 0.09), "#262627", {}, RUBBER).add(dishGeo(0.09, 0.03), "#c9c4b4", {}, STEEL).build(mat);
-        w.position.set(-2.86, 0.16, z + s * 0.065); w.rotation.x = s * 0.25; this.discs.push(w);
+        const d = new Kit().tube(0.2, 0.2, 0.012, "#b4b7b9", { rot: [Math.PI / 2, 0, 0] }, STEEL, 24).tube(0.05, 0.05, 0.04, CAST, { at: [0, 0, s * 0.015], rot: [Math.PI / 2, 0, 0] }, IRON, 10).box(0.02, 0.32, 0.016, "#77797a", {}, STEEL).add(tireGeo(0.18, 0.075, 0.12), "#262627", { at: [-0.05, 0.02, s * 0.075] }, RUBBER).add(dishGeo(0.12, 0.03), "#c9c4b4", { at: [-0.05, 0.02, s * 0.075], rot: [0, s > 0 ? 0 : Math.PI, 0] }, STEEL).build(mat);
+        d.position.set(-2.42, 0.18, z + s * 0.022); d.rotation.y = s * 0.07; this.discs.push(d);
+        const w = new Kit().add(tireGeo(0.16, 0.045, 0.1), "#262627", {}, RUBBER).add(dishGeo(0.105, 0.03), "#c9c4b4", {}, STEEL).build(mat);
+        w.position.set(-2.92, 0.16, z + s * 0.06); w.rotation.x = s * 0.28; this.discs.push(w);
       }
     }
     this.lifter.add(k.build(mat), ...this.discs);
@@ -82,6 +92,8 @@ export class PlanterModel {
   }
 }
 
+/** From the middle of a wagon to each of its axles. */
+const AXLE = 1.35;
 /** Panels between a rim and a smaller floor: the sloped lower half of a hopper. */
 function funnel(top: [number, number, number, number], y1: number, bottom: [number, number, number, number], y0: number): THREE.BufferGeometry {
   const ring = ([x0, z0, x1, z1]: [number, number, number, number], y: number): number[][] => [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], a = ring(top, y1), b = ring(bottom, y0), v: number[] = [];
@@ -92,51 +104,67 @@ function funnel(top: [number, number, number, number], y1: number, bottom: [numb
   return g;
 }
 
-/** Built at world size, axle at the origin, with the chute on the left. */
+/** A gravity wagon. Built at world size, middle at the origin, with the chute on the left. */
 export class WagonModel {
   readonly root = new THREE.Group();
   private readonly wheels: THREE.Mesh[] = [];
-  private readonly load = heap(4.1, 2.2, 0, 0);
+  private readonly front = new THREE.Group();
+  private readonly load = heap(4.3, 2.3, 0, 0);
   readonly skin: MachineSkin;
   private last: { x: number; z: number } | null = null;
 
   constructor(readonly unit: Tool, private readonly paint: string) {
     this.skin = new MachineSkin(this.root, unit.dirt);
-    const mat = this.skin.material, k = new Kit(23), L = 2.1, W = 1.15;
-    k.add(funnel([-L, -W, L, W], 1.72, [-0.42, -1.12, 0.42, -0.25], 0.98), "#e8e8e8", {}, PAINT);
+    const mat = this.skin.material, k = new Kit(23), L = 2.2, W = 1.2, DECK = 1.74, LIP = 2.86;
+    // The box: straight sides over a floor that slopes from both ends and one side to a door low on the left.
+    k.add(funnel([-L, -W, L, W], DECK, [-0.46, -W + 0.02, 0.46, -0.3], 0.92), "#e8e8e8", {}, PAINT);
     for (const s of [1, -1]) {
-      k.box(L * 2, 1.02, 0.05, "#ffffff", { at: [0, 2.23, s * W] }, PAINT, 0.03).box(0.05, 1.02, W * 2, "#ffffff", { at: [s * L, 2.23, 0] }, PAINT, 0.03);
-      k.box(L * 2 + 0.14, 0.09, 0.11, "#f0f0f0", { at: [0, 2.75, s * W] }, PAINT).box(0.11, 0.09, W * 2 + 0.1, "#f0f0f0", { at: [s * L, 2.75, 0] }, PAINT);
-      k.box(L * 2 + 0.02, 0.2, 0.02, DARK, { at: [0, 1.84, s * (W + 0.03)] }, PLASTIC).box(L * 2, 0.035, 0.02, "#f1c33a", { at: [0, 2.0, s * (W + 0.035)] }, { rough: 0.4 }).box(0.06, 1, 0.06, "#e6e6e6", { at: [L - 0.03, 2.22, s * (W + 0.03)] }, PAINT).box(0.06, 1, 0.06, "#e6e6e6", { at: [-L + 0.03, 2.22, s * (W + 0.03)] }, PAINT);
-      for (const t of [1, -1]) k.bar([t * 1.7, 1.75, s * 1.0], [t * 1.25, 0.74, s * 0.55], 0.05, CAST, IRON).bar([t * 0.3, 1.2, s * 0.6], [t * 1.25, 0.74, s * 0.55], 0.035, CAST, IRON);
-      k.box(3.6, 0.14, 0.1, CAST, { at: [0.1, 0.7, s * 0.55] }, IRON);
-      k.bar([1.85, 0.68, s * 0.55], [WAGON.tongue - 0.25, 0.62, 0], 0.055, CAST, IRON);
-      k.tube(0.05, 0.05, 0.03, "#b3261a", { at: [-L - 0.05, 1.95, s * 0.95], rot: [0, 0, Math.PI / 2] }, { rough: 0.3 });
+      k.box(L * 2, LIP - DECK, 0.05, "#ffffff", { at: [0, (LIP + DECK) / 2, s * W] }, PAINT, 0.03).box(0.05, LIP - DECK, W * 2, "#ffffff", { at: [s * L, (LIP + DECK) / 2, 0] }, PAINT, 0.03);
+      k.round(L * 2 + 0.16, 0.11, 0.13, 0.03, "#f0f0f0", { at: [0, LIP, s * W] }, PAINT).round(0.13, 0.11, W * 2 + 0.14, 0.03, "#f0f0f0", { at: [s * L, LIP, 0] }, PAINT);
+      // Pressed ribs down the sides and ends, and a stripe low along each side.
+      for (const x of [-L + 0.05, -1.32, -0.44, 0.44, 1.32, L - 0.05]) k.box(0.09, LIP - DECK, 0.05, "#e9e9e9", { at: [x, (LIP + DECK) / 2, s * (W + 0.045)] }, PAINT);
+      for (const z of [-0.6, 0, 0.6]) k.box(0.05, LIP - DECK, 0.09, "#e9e9e9", { at: [s * (L + 0.045), (LIP + DECK) / 2, z] }, PAINT);
+      k.box(L * 2 - 0.1, 0.05, 0.02, "#f1c33a", { at: [0, DECK + 0.2, s * (W + 0.075)] }, { rough: 0.4 }).box(L * 2 + 0.02, 0.1, 0.06, DARK, { at: [0, DECK, s * (W + 0.03)] }, IRON);
+      // Legs from the box down to the bolsters, crossed for strength.
+      for (const t of [1, -1]) k.bar([t * 1.95, DECK, s * 1.05], [t * AXLE, 0.86, s * 0.52], 0.045, "#ffffff", PAINT).bar([t * 0.95, 1.2, s * 0.5], [t * AXLE, 0.86, s * 0.52], 0.035, "#ffffff", PAINT);
+      k.box(AXLE * 2 + 0.3, 0.13, 0.09, CAST, { at: [0, 0.82, s * 0.5] }, IRON);
+      k.box(0.03, 0.11, 0.18, "#b3261a", { at: [-L - 0.08, DECK + 0.1, s * 0.98] }, { rough: 0.25 });
     }
-    k.box(0.14, 0.14, 1.7, CAST, { at: [0, 0.56, 0] }, IRON).box(0.5, 0.08, 0.16, CAST, { at: [WAGON.tongue - 0.1, 0.62, 0] }, IRON);
-    k.box(0.09, 0.5, 0.09, CAST, { at: [WAGON.tongue - 0.7, 0.4, 0.12] }, IRON); // jack stand
-    // Chute and its door, and the wheel that opens it.
-    k.box(0.8, 0.05, 0.75, "#c8ccca", { at: [0, 0.92, -1.42], rot: [-0.55, 0, 0] }, STEEL); for (const s of [1, -1]) k.box(0.04, 0.26, 0.75, "#ffffff", { at: [s * 0.4, 1.02, -1.42], rot: [-0.55, 0, 0] }, PAINT);
-    k.add(new THREE.TorusGeometry(0.2, 0.018, 6, 20), BLACK, { at: [0.62, 1.55, -1.22] }, IRON);
-    // The cover, rolled up along one side.
-    k.tube(0.09, 0.09, L * 2 + 0.1, "#2c3033", { at: [0, 2.86, W], rot: [0, 0, Math.PI / 2] }, PLASTIC);
+    // Running gear: a reach pole, with an axle and bolster at each end.
+    k.tube(0.06, 0.06, AXLE * 2, CAST, { at: [0, 0.56, 0], rot: [0, 0, Math.PI / 2] }, IRON).box(0.15, 0.15, 1.62, CAST, { at: [-AXLE, 0.5, 0] }, IRON).add(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 3), "#ee5a1c", { at: [-L - 0.09, 2.2, 0], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
+    for (const t of [1, -1]) k.box(0.16, 0.14, 1.2, CAST, { at: [t * AXLE, 0.74, 0] }, IRON).box(0.12, 0.24, 0.16, CAST, { at: [t * AXLE, 0.6, 0] }, IRON);
+    // Chute and its door, and the wheel that opens it. A ladder on the front, and a window to see how full it is.
+    k.box(0.92, 0.05, 0.8, "#c8ccca", { at: [0, 0.94, -1.46], rot: [-0.55, 0, 0] }, STEEL).box(0.96, 0.5, 0.05, "#ffffff", { at: [0, 1.24, -W - 0.05] }, PAINT);
+    for (const s of [1, -1]) k.box(0.04, 0.26, 0.8, "#ffffff", { at: [s * 0.46, 1.04, -1.46], rot: [-0.55, 0, 0] }, PAINT).bar([L + 0.12, 1.3, 0.62 + s * 0.17], [L + 0.12, LIP, 0.62 + s * 0.17], 0.018, DARK, IRON);
+    for (let i = 0; i < 5; i++) k.bar([L + 0.12, 1.42 + i * 0.32, 0.45], [L + 0.12, 1.42 + i * 0.32, 0.79], 0.016, DARK, IRON);
+    k.add(new THREE.TorusGeometry(0.22, 0.018, 6, 22), BLACK, { at: [0.72, 1.5, -1.33] }, IRON).bar([0.5, 1.5, -1.33], [0.94, 1.5, -1.33], 0.012, BLACK, IRON).bar([0.72, 1.28, -1.33], [0.72, 1.72, -1.33], 0.012, BLACK, IRON).bar([0.72, 1.5, -1.33], [0.4, 1.36, -1.2], 0.02, CAST, IRON).box(0.02, 0.3, 0.3, "#23343a", { at: [L + 0.04, 2.45, -0.4] }, { rough: 0.1 });
+    // The cover, rolled up along one side, and its bows.
+    k.tube(0.09, 0.09, L * 2 + 0.1, "#2c3033", { at: [0, LIP + 0.1, W], rot: [0, 0, Math.PI / 2] }, PLASTIC); for (const x of [-1.32, 0, 1.32]) k.bar([x, LIP + 0.04, -W], [x, LIP + 0.04, W], 0.018, "#b4b7b9", STEEL);
     this.root.add(k.build(mat));
-    for (const s of [1, -1] as const) {
-      const w = radial(mat, s, 0.56, 0.42, SILVER, 16);
-      w.position.set(0, 0.56, s * 0.98); this.wheels.push(w); this.root.add(w);
+    // The front axle steers after the tongue.
+    const f = new Kit(24), reach = WAGON.tongue - AXLE;
+    f.box(0.15, 0.15, 1.62, CAST, { at: [0, 0.5, 0] }, IRON).box(0.5, 0.1, 0.16, CAST, { at: [reach - 0.12, 0.58, 0] }, IRON).tube(0.05, 0.05, 0.05, CAST, { at: [reach, 0.6, 0] }, IRON);
+    for (const s of [1, -1]) f.bar([0.05, 0.5, s * 0.5], [1.15, 0.54, 0], 0.045, CAST, IRON);
+    f.box(reach - 1, 0.12, 0.12, CAST, { at: [(reach + 0.8) / 2, 0.56, 0] }, IRON);
+    this.front.position.x = AXLE; this.front.add(f.build(mat)); this.root.add(this.front);
+    for (const s of [1, -1] as const) for (const t of [1, -1]) {
+      const w = radial(mat, s, 0.5, 0.36, SILVER, 16, 0.7);
+      w.position.set(t > 0 ? 0 : -AXLE, 0.5, s * 0.98); this.wheels.push(w); (t > 0 ? this.front : this.root).add(w);
     }
     this.root.add(this.load);
   }
 
   update(): void {
     const t = this.unit, p = t.pose, full = t.grain / t.room;
-    if (this.last) { const d = (p.x - this.last.x) * Math.cos(p.h) + (p.z - this.last.z) * Math.sin(p.h); if (Math.abs(d) < 20) for (const w of this.wheels) w.rotation.z -= d / 0.56; }
+    if (this.last) { const d = (p.x - this.last.x) * Math.cos(p.h) + (p.z - this.last.z) * Math.sin(p.h); if (Math.abs(d) < 20) for (const w of this.wheels) w.rotation.z -= d / 0.5; }
+    const t_ = t.by?.pose, tip = t_ && Math.atan2(t_.z - Math.sin(t_.h) * WAGON.pin - p.z - Math.sin(p.h) * AXLE, t_.x - Math.cos(t_.h) * WAGON.pin - p.x - Math.cos(p.h) * AXLE);
+    if (tip !== undefined) this.front.rotation.y = -THREE.MathUtils.clamp(wrapPi(tip - p.h), -1.1, 1.1);
     this.last = { x: p.x, z: p.z };
     stand(this.root, p, 1.8, 1.8, 0.9);
     this.load.visible = full > 0.004; this.load.material = LOOSE[t.crop];
     // The bottom is a funnel, so the first bushels rise fast in a small spot.
     const low = Math.min(1, full / 0.32) ** 0.45;
-    this.load.position.set(0, full < 0.32 ? lerp(1.0, 1.72, low) : lerp(1.72, 2.52, (full - 0.32) / 0.68), lerp(-0.68, 0, low));
+    this.load.position.set(0, full < 0.32 ? lerp(1.0, 1.76, low) : lerp(1.76, 2.62, (full - 0.32) / 0.68), lerp(-0.68, 0, low));
     this.load.scale.set(lerp(0.2, 1, low), lerp(0.35, 1, low), lerp(0.36, 1, low));
     this.skin.update(this.paint, t.fade);
   }
