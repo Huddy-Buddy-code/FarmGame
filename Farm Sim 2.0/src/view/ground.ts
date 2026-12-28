@@ -20,6 +20,7 @@ import { Curl, MESH_JUMP, bakeSoil, buildField, lin } from "./soilart";
 import type { SoilMaps } from "./soilart";
 import { BEND, TRACE, Traces, traced } from "./trace";
 import { soften } from "./treeshade";
+import { SHOT_GL, shots } from "./photos";
 import { YARD_GL, paintYard, yarded } from "./yard";
 
 const MAP_N = 1024, half = (v: number): number => THREE.DataUtils.toHalfFloat(Math.max(-8, Math.min(BEND + 3, v)));
@@ -130,10 +131,10 @@ export class Ground {
   private buildTop(): void {
     const m = new THREE.MeshStandardMaterial({ roughness: 1 });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, traced, shade, yarded, lying, { tPlan: { value: this.plan }, tSoil: { value: this.soilMaps.soil }, uFallen: shade.uFallen, tGrass: { value: this.grass } });
+      Object.assign(s.uniforms, traced, shade, yarded, shots, lying, { tPlan: { value: this.plan }, tSoil: { value: this.soilMaps.soil }, uFallen: shade.uFallen, tGrass: { value: this.grass } });
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vW, vTip;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position.xz; vTip = aLie.yz;");
       s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-        varying vec2 vW, vTip; uniform sampler2D tPlan, tSoil; uniform float uWet, uFallen, uSnow, uRain, uTick; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP} ${YARD_GL} ${SNOW_GL}
+        varying vec2 vW, vTip; uniform sampler2D tPlan, tSoil; uniform float uWet, uFallen, uSnow, uRain, uTick; ${NOISE} ${TRACE} ${COUNTRY} ${GRASS} ${GRASS_MAP} ${YARD_GL} ${SNOW_GL} ${SHOT_GL}
         const vec2 Y0 = vec2(${YARD.x0.toFixed(1)}, ${YARD.z0.toFixed(1)}), YS = vec2(${(YARD.x1 - YARD.x0).toFixed(1)}, ${(YARD.z1 - YARD.z0).toFixed(1)});
         vec2 slope; float gloss;
         // Meters of ground under each pixel. Whatever is finer than that can't be seen, so it isn't worked out, and doesn't shimmer as the view slides.
@@ -172,7 +173,14 @@ export class Ground {
         vec3 wear = wearAt(vW), grown = growthAt(vW); float packed = smoothstep(0.1, 0.75, wear.b + (n2 - 0.5) * 0.5 + (n3 - 0.5) * 0.2), rimmed = smoothstep(0.95, 0.5, plan.r) * (1.0 - packed);
         // Between the lanes, where nothing drives, grass keeps a toehold.
         float idle = plan.r <= 0.0 ? 0.0 : (1.0 - smoothstep(0.02, 0.3, wear.b)) * (1.0 - smoothstep(0.05, 0.3, wear.r)) * smoothstep(0.42, 0.62, cloudy(vW * 0.16 + 21.0, 0.16)); plan.r *= 1.0 - 0.52 * idle;
-        bool worked = max(home, pad) > 0.0 || inside > -2.9; vec2 st = vec2(0.0), st2 = st; if (worked) { st = stones(7.0, 0.0, (0.28 + 0.3 * n2) * (1.0 - 0.75 * packed) + 0.4 * rimmed); st2 = stones(15.0, 4.0, 0.5 * (1.0 - 0.6 * packed) + 0.2 * rimmed); }
+        bool worked = max(home, pad) > 0.0 || inside > -2.9; 
+        // The photos are laid a little large, so a stone is still a stone from the camera's height.
+        // Real stone, from photographs: crushed rock, and dirt with pebbles set in it.
+        Shot rock = Shot(vec3(1.0), vec2(0.0), 0.5), stony = rock;
+        if (spread < 0.4) { vec2 dx_ = dFdx(vW), dy_ = dFdy(vW); float swap = vnoise(vW * 0.45 + 70.0);
+          if (land.g > -1.2 || worked) rock = spreadShot(0, vW / 4.4, dx_ / 4.4, dy_ / 4.4, swap);
+          if (worked) stony = spreadShot(1, vW / 4.2, dx_ / 4.2, dy_ / 4.2, swap); }
+        float studs = 0.0; vec2 lean = vec2(0.0), roadLean = lean;
 
         // Gravel: wheels pack pale tracks and throw the loose stone to the middle and the sides. A farm lane keeps grass down its middle.
         vec4 lay = roadAt(vW);
@@ -183,9 +191,9 @@ export class Ground {
         track = mix(mix(track, 0.6, 0.5 * (1.0 - lane) * vnoise(vW * 0.09 + 5.0)), 0.6, lay.b) * (0.78 + 0.44 * vnoise(vW * 0.21 + 2.0));
         driven = clamp(track, 0.0, 1.0); float loose = (1.0 - track) * smoothstep(-0.2, 0.6, land.g);
         windrow = bump(land.g, 0.55, 0.32) * (1.0 - lay.b) * vnoise(vW * 0.3 + 8.0);
-        vec2 st3 = stones(9.0, 0.0, 0.25 + 0.6 * loose);
-        gravel = mix(${lin("#978b74")}, ${lin("#b6ab94")}, clamp(track, 0.0, 1.0)) * (0.8 + 0.28 * n1 + 0.14 * speck(vW * 14.0, 14.0)) * (0.72 + 0.36 * crumb + 0.32 * grain);
-        gravel = mix(gravel, mix(${lin("#7d776b")}, ${lin("#cbc4b4")}, st3.y), st3.x * (0.25 + 0.45 * loose)); gravel *= (1.0 + 0.1 * windrow) * (1.0 - 0.1 * trk);
+        gravel = mix(${lin("#978b74")}, ${lin("#b6ab94")}, clamp(track, 0.0, 1.0)) * (0.8 + 0.28 * n1 + 0.14 * speck(vW * 14.0, 14.0)) * 1.03;
+        // Packed tracks are ground down to fines; loose stone lies proud.
+        gravel *= mix(vec3(1.0), rock.c, 0.6 + 0.4 * clamp(loose, 0.0, 1.0)); roadLean = rock.tilt * (0.35 + 0.5 * clamp(loose, 0.0, 1.0)); gravel *= (1.0 + 0.1 * windrow) * (1.0 - 0.1 * trk);
         mane = lane * (1.0 - lay.b) * (1.0 - smoothstep(0.22, 0.5, across_ + (n3 - 0.5) * 0.3)); road *= 1.0 - 0.8 * mane; }
 
         slope *= 1.0 - road * 0.6;
@@ -214,16 +222,18 @@ export class Ground {
         vec3 yd = vec3(0.0);
         if (worked) {
         yd = mix(${lin("#8d7a60")}, ${lin("#6b5a45")}, n2) * (0.72 + 0.3 * n3 + 0.2 * n4);
-        yd = mix(yd, mix(${lin("#6a6154")}, ${lin("#a89c88")}, st.y), st.x * 0.7); yd = mix(yd, mix(${lin("#5c5345")}, ${lin("#9a8d78")}, st2.y), st2.x * 0.6);
-        yd *= mix(0.68 + 0.5 * crumb + 0.3 * grain, 0.8 + 0.25 * crumb + 0.22 * grain, packed);
+        // Pebbles show through the dirt where wheels have thrown or washed it off; the tallest come up first.
+        float cover = clamp((0.6 + 0.9 * (n2 - 0.4)) * (1.0 - 0.4 * packed) + 0.35 * rimmed, 0.0, 0.95); studs = mix(smoothstep(-0.13, 0.13, stony.x - 1.02 + cover), cover, smoothstep(0.02, 0.09, spread));
+        yd *= mix(0.68 + 0.5 * crumb + 0.3 * grain, 0.8 + 0.25 * crumb + 0.22 * grain, packed) * mix(vec3(1.0), stony.c, 0.7);
+        yd = mix(yd, mix(yd, ${lin("#93866f")}, 0.5) * mix(vec3(1.0), stony.c, 0.95), studs);
         float mottled = cloudy(vW * 0.23 + 50.0, 0.23); yd *= mix(0.78 + 0.34 * mottled, 1.0, packed);
         yd = mix(yd, ${lin("#a3927a")} * (0.78 + 0.16 * n3 + 0.16 * n4), packed * 0.55);
         // Low spots that never quite dry out.
         float seep = smoothstep(0.52, 0.66, cloudy(vW * 0.13 + 61.0, 0.13) + 0.05 * n3) * (1.0 - 0.75 * packed) * (1.0 - smoothstep(0.1, 0.5, wear.r)); yd = mix(yd, ${lin("#4f4030")} * (0.8 + 0.35 * n4), seep * 0.62);
         // Crushed stone at the doors, thinning out where it's been tracked away.
-        float crushed = smoothstep(0.32, 0.72, wear.r + (n2 - 0.5) * 0.95 + (n3 - 0.5) * 0.4); vec2 st4 = stones(10.0, 2.0, 0.85), st5 = stones(19.0, 0.0, 0.8);
-        vec3 stone = ${lin("#938a7a")} * (0.72 + 0.2 * n1 + 0.22 * n4); stone = mix(stone, mix(${lin("#77705f")}, ${lin("#c2bbaa")}, st5.y), st5.x * 0.6); stone = mix(stone, mix(${lin("#6f6a5e")}, ${lin("#cfc8b8")}, st4.y), st4.x * 0.7);
-        yd = mix(yd, stone, crushed * 0.86);
+        float crushed = smoothstep(0.32, 0.72, wear.r + (n2 - 0.5) * 0.95 + (rock.x - 0.5) * 0.5);
+        vec3 stone = ${lin("#938a7a")} * (0.98 + 0.2 * (n1 - 0.5)) * rock.c;
+        yd = mix(yd, stone, crushed * 0.92); lean = rock.tilt * crushed * 0.9 + stony.tilt * (1.0 - crushed) * mix(0.3, 0.9, studs) * (1.0 - 0.4 * packed);
         float oil = smoothstep(0.12, 0.6, wear.g + (n3 - 0.5) * 0.25 + (n4 - 0.5) * 0.15); yd *= mix(vec3(1.0), vec3(0.4, 0.385, 0.4), oil * 0.85); gloss = max(gloss, oil * 0.34);
         yd = mix(yd, ${lin("#4a3b2b")} * (0.8 + 0.4 * n4), uWet * (0.55 + 0.35 * n2)); yd *= 1.0 - trk * 0.32; }
         // Grass gives way bit by bit: thin and trampled first, then tufts, then bare ground. Wheels keep their ruts clean.
@@ -247,9 +257,10 @@ export class Ground {
         pool = uWet * smoothstep(0.575, 0.592, low) * max(smoothstep(0.55, 0.9, plan.r), plan.b) * (1.0 - pad) * (1.0 - lip);
         float damp = uWet * smoothstep(0.42, 0.575, low) * plan.r;
         col = mix(col * (1.0 - 0.5 * damp), mix(${lin("#2a231b")}, ${lin("#7d8486")}, 0.35 + 0.45 * n2), pool); }
-        slope += grit(5.0, 0.05) + grit(13.0, 0.025);
+        float bared = max(road, max(bare, pad)); slope *= 1.0 - 0.75 * bared; // the photos bring their own bumps
+        slope += (grit(5.0, 0.05) + grit(13.0, 0.025)) * (1.0 - 0.8 * bared);
         { float near_ = 1.0 - smoothstep(0.012, 0.05, spread); slope += near_ * max(max(bare, pad) * (0.8 - 0.55 * packed), lip) * 0.05 * vec2(texture2D(tSoil, (vW + vec2(0.02, 0.0)) / 3.2).r - so1.r, texture2D(tSoil, (vW + vec2(0.0, 0.02)) / 3.2).r - so1.r) / 0.02; }
-        slope *= 1.0 - pool;
+        slope -= mix(lean * max(bare, pad), roadLean, road); slope *= 1.0 - pool;
         // Raindrops ring the puddles.
         if (uRain > 0.02 && pool > 0.2 && spread < 0.05) { vec2 q_ = vW * 3.4, c_ = floor(q_); float h_ = hash21(c_), t_ = fract(uTick * 1.3 + h_ * 7.0); vec2 d_ = fract(q_) - 0.5 - 0.25 * (vec2(hash21(c_ + 3.0), hash21(c_ + 8.0)) - 0.5); float r_ = length(d_);
           slope += pool * step(h_, uRain) * normalize(d_ + 1e-4) * sin((r_ - t_ * 0.5) * 55.0) * exp(-pow((r_ - t_ * 0.5) * 14.0, 2.0)) * (1.0 - t_) * 0.35; }

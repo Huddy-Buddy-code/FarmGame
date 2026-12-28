@@ -16,20 +16,22 @@ import { YARD_GL, roughGrass, weedLine, weedMesh, weedRing, yarded } from "./yar
 import type { Weed } from "./yard";
 
 export const TIN: Finish = { metal: 0.6, rough: 0.42 };
+/** Painted sheet metal. The 0.42 is what marks a surface as corrugated (kit.ts). */
+export const SHEET: Finish = { metal: 0.2, rough: 0.42 };
 export const STEEL: Finish = { metal: 0.75, rough: 0.35 };
 export const WOOD: Finish = { rough: 0.9 };
 /** Just under wood's roughness, so it isn't taken for painted boards and doesn't flake. */
 export const HAY: Finish = { rough: 0.84 };
 
 /** A wall of upright boards between two points, with a peak if `gable` is set. */
-export function boards(k: Kit, x0: number, z0: number, x1: number, z1: number, h: number, hex: string, opts: { y?: number; gable?: (t: number) => number; skip?: (t: number, y: number) => boolean; /** How many boards have been replaced over the years. */ patched?: number } = {}): void {
+export function boards(k: Kit, x0: number, z0: number, x1: number, z1: number, h: number, hex: string, opts: { y?: number; gable?: (t: number) => number; skip?: (t: number, y: number) => boolean; /** How many boards have been replaced over the years. */ patched?: number; /** Sheet metal instead of wood. */ tin?: boolean } = {}): void {
   const len = Math.hypot(x1 - x0, z1 - z0), n = Math.round(len / 0.42), ang = -Math.atan2(z1 - z0, x1 - x0), y0 = opts.y ?? 0;
   for (let i = 0; i < n; i++) {
     const t = (i + 0.5) / n, top = h + (opts.gable?.(t) ?? 0);
     const from = opts.skip?.(t, y0) ? opts.skip(t, 99) ? top : 4.2 : y0;
     if (top - from < 0.05) continue;
     const luck = Math.abs(Math.sin(i * 91.7 + x0 * 7.3 + z0 * 3.1)), board = opts.patched && luck < opts.patched ? (luck < opts.patched / 2 ? "#75695b" : "#7c4a3a") : hex;
-    k.box(len / n - 0.025, top - from, 0.1, board, { at: [x0 + (x1 - x0) * t, from + (top - from) / 2, z0 + (z1 - z0) * t], rot: [0, ang, 0] }, WOOD, 0.13);
+    k.box(len / n - 0.025, top - from, 0.1, board, { at: [x0 + (x1 - x0) * t, from + (top - from) / 2, z0 + (z1 - z0) * t], rot: [0, ang, 0] }, opts.tin ? SHEET : WOOD, opts.tin ? 0.04 : 0.13);
   }
 }
 
@@ -47,7 +49,7 @@ function workshop(k: Kit, rnd: () => number): void {
   const cx = -38, z1 = -39.6, z0 = -48.4, x0 = -45.4, x1 = -30.6, h = 4.6, tin = "#dcdeda", post = "#4a5054", cz = (z0 + z1) / 2;
   k.box(15.6, 0.14, 13.4, "#a5a096", { at: [cx, 0.03, cz + 1.8] });
   k.box(9, 0.02, 4.4, "#77726a", { at: [cx, 0.11, z1 + 1] });
-  boards(k, x0, z0, x1, z0, h + 1, tin); boards(k, x0, z0, x0, z1, h, tin, { gable: (t) => 1 - t }); boards(k, x1, z0, x1, z1, h, tin, { gable: (t) => 1 - t });
+  boards(k, x0, z0, x1, z0, h + 1, tin, { tin: true }); boards(k, x0, z0, x0, z1, h, tin, { tin: true, gable: (t) => 1 - t }); boards(k, x1, z0, x1, z1, h, tin, { tin: true, gable: (t) => 1 - t });
   roofPlane(k, cx, 0, 15.8, [z0 - 0.4, h + 1.15], [z1 + 0.9, h - 0.05], "#4b565d", 0, rnd);
   k.box(x1 - x0 + 0.06, 1, 0.16, "#3d454a", { at: [cx, 0.5, z0] }, { rough: 0.6 }); for (const x of [x0, x1]) k.box(0.16, 1, z1 - z0, "#3d454a", { at: [x, 0.5, cz] }, { rough: 0.6 });
   for (const x of [x0, -40.4, -35.6, x1]) k.box(0.24, h, 0.24, post, { at: [x, h / 2, z1] }, WOOD);

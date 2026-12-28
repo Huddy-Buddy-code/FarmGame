@@ -15,8 +15,8 @@ import { weedMesh, weedsAround } from "./yard";
 function shed(k: Kit, roof: Kit, kind: BuildKind): void {
   const { w, d, bays } = KINDS[kind], x0 = -w / 2 + 0.1, x1 = w / 2 - 0.1, z0 = -d / 2 + 0.1, z1 = d / 2 - 0.1, back = 3.6, front = 4.7, rnd = seeded(40 + bays);
   const tin = "#dcdeda", post = "#4a5054", up = (t: number): number => (front - back) * t;
-  boards(k, x0, z0, x1, z0, back, tin);
-  for (const x of [x0, x1]) boards(k, x, z0, x, z1, back, tin, { gable: up });
+  boards(k, x0, z0, x1, z0, back, tin, { tin: true });
+  for (const x of [x0, x1]) boards(k, x, z0, x, z1, back, tin, { tin: true, gable: up });
   for (let i = 0; i <= bays; i++) {
     const x = Math.max(x0, Math.min(x1, (i - bays / 2) * BAY.w));
     k.box(0.24, front, 0.24, post, { at: [x, front / 2, z1] }, WOOD, 0.1); k.box(0.2, back, 0.2, post, { at: [x, back / 2, z0 + 0.2] }, WOOD, 0.1);
@@ -127,7 +127,7 @@ function elevator(k: Kit): void {
   // The dump shed: posts on one side only, so there's room to swing in.
   const x = -s, z0 = 5.4;
   for (let i = 0; i < 4; i++) { const px = x - 6 + i * 4; k.box(0.3, 5.4, 0.3, "#5f6664", { at: [px, 2.7, z0] }, STEEL).bar([px, 3.4, z0], [px, 5.2, z0 + 3.4], 0.1, "#5f6664", STEEL, 6); }
-  roofPlane(k, x, 0, 14.5, [z0 - 0.6, 5.3], [12, 6.1], "#8f9490", 0.18, rnd); boards(k, x - 6.6, z0 - 0.3, x + 6.6, z0 - 0.3, 5.2, "#8c9a94");
+  roofPlane(k, x, 0, 14.5, [z0 - 0.6, 5.3], [12, 6.1], "#8f9490", 0.18, rnd); boards(k, x - 6.6, z0 - 0.3, x + 6.6, z0 - 0.3, 5.2, "#8c9a94", { tin: true });
   for (let i = 0; i < 9; i++) k.box(0.07, 0.06, 1.8, "#4a4d4e", { at: [x - 1.2 + i * 0.3, 0.17, f] }, STEEL);
   k.box(3.2, 0.03, 2, "#26241f", { at: [x, 0.145, f] }).box(17, 0.06, 5.4, "#999386", { at: [x, 0.09, f + 1.7] }, {}, 0.02);
   // Scale house.

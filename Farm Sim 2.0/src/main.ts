@@ -9,6 +9,7 @@ import { Farm } from "./game/farm";
 import { Controls } from "./ui/controls";
 import { Hud } from "./ui/hud";
 import { erase, read, setAside, write, writeNow } from "./ui/store";
+import { loadShots } from "./view/photos";
 import { Stage } from "./view/stage";
 
 async function start(): Promise<void> {
@@ -23,6 +24,7 @@ async function start(): Promise<void> {
     catch (e) { console.error(e); farm = new Farm(); await setAside(saved); trouble = "Your saved farm is from an older version and couldn't be opened. It's been kept, and this is a new one."; }
   }
   const stage = new Stage(canvas, farm), ctl = new Controls(farm, stage), hud = new Hud(document.querySelector<HTMLElement>("#ui")!, farm, stage, ctl);
+  loadShots().catch((e: unknown) => { console.error(e); }); // plain colors stand in until then
   if (import.meta.env.DEV) Object.assign(window, { __farm: { farm, stage, ctl, hud } });
 
   /** False once this window should leave the saved farm alone. */

@@ -10,6 +10,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { Dirt } from "../game/dirt";
 import { soften } from "./treeshade";
 import { shade, SNOW } from "./looks";
+import { SHOT_GL, shots } from "./photos";
 
 export interface Place3 { at?: [number, number, number]; rot?: [number, number, number]; scale?: [number, number, number] | number }
 export interface Finish {
@@ -85,10 +86,10 @@ export class Kit {
 export function propMaterial(age = 0.25): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uWet: shade.uWet, uSnow: shade.uSnow, uAge: { value: age } });
+    Object.assign(s.uniforms, { uWet: shade.uWet, uSnow: shade.uSnow, uAge: { value: age } }, shots);
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aFinish; varying vec3 vFinish; varying vec3 vP;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinish = aFinish; vP = (modelMatrix * vec4(position, 1.0)).xyz;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vFinish; varying vec3 vP; uniform float uWet, uSnow, uAge; float rusted, snowed; ${NOISE}`)
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vFinish; varying vec3 vP; uniform float uWet, uSnow, uAge; float rusted, snowed; vec3 leaning = vec3(0.0); ${NOISE} ${SHOT_GL}`)
       .replace("#include <color_fragment>", `#include <color_fragment>
         { // Kept up, but outdoors: faint runs of grime, and mud splashed up from below.
           float big = vnoise3(vP * vec3(0.55, 0.4, 0.55)), run = vnoise3(vP * vec3(5.0, 0.45, 5.0)), fine = vnoise3(vP * vec3(17.0, 4.0, 17.0));
@@ -98,19 +99,36 @@ export function propMaterial(age = 0.25): THREE.MeshStandardMaterial {
           c = mix(c, mix(vec3(0.17, 0.125, 0.08), vec3(0.075, 0.052, 0.034), uWet), smoothstep(1.3, 0.0, vP.y + run * 0.7) * 0.8);
           c = mix(c, kept, (1.0 - 0.6 * smoothstep(0.7, 0.0, vP.y + run * 0.4)) * (1.0 - 0.3 * uAge));
           vec3 facing = abs(normalize(cross(dFdx(vP), dFdy(vP)))); float roof_ = smoothstep(0.35, 0.6, facing.y), wood_ = step(0.86, vFinish.z) * step(vFinish.y, 0.1), tin_ = step(0.5, vFinish.y) * step(0.2, vFinish.z);
+          // Boards and sheets are mapped along their own faces: u across, v down. Each board gets its own piece of the photo.
+          vec3 out_ = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz), across = abs(out_.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-out_.z, 0.0, out_.x)), along = cross(out_, across);
+          vec2 at = vec2(dot(vP, across), dot(vP, along)), dx_ = dFdx(at), dy_ = dFdy(at); float px = length(abs(dx_) + abs(dy_)), sheet_ = 1.0 - step(0.004, abs(vFinish.z - 0.42)); tin_ = max(tin_, sheet_);
           // Paint: sun-bleached in broad patches, flaking off in long strips down to grey wood, worst near the ground and the eaves.
-          float bleach = smoothstep(0.35, 0.75, vnoise3(vP * vec3(0.35, 0.22, 0.35) + 9.0)), flake = vnoise3(vP * vec3(8.0, 0.9, 8.0) + 4.0) * 0.55 + vnoise3(vP * vec3(23.0, 5.0, 23.0)) * 0.25 + vnoise3(vP * 0.8 + 30.0) * 0.32 + 0.1 * smoothstep(2.2, 0.2, vP.y);
+          float bleach = smoothstep(0.35, 0.75, vnoise3(vP * vec3(0.35, 0.22, 0.35) + 9.0)), flake = vnoise3(vP * vec3(3.0, 0.7, 3.0) + 4.0) * 0.5 + vnoise3(vP * 0.8 + 30.0) * 0.5 + 0.14 * smoothstep(2.2, 0.2, vP.y);
           c = mix(c, mix(c, vec3(dot(c, vec3(0.33))), 0.3) * 1.16 + 0.012, bleach * wood_ * uAge * 0.75);
-          c = mix(c, vec3(0.185, 0.165, 0.140) * (0.6 + 0.7 * fine), smoothstep(0.665, 0.72, flake) * wood_ * uAge * (1.0 - roof_) * 0.85);
+          if (wood_ > 0.5) {
+            float gone = uAge * smoothstep(0.35, 0.8, uAge) * (1.0 - roof_) * (0.05 + 0.44 * smoothstep(0.42, 0.68, flake)), own = dot(vColor.rgb, vec3(31.0, 17.0, 11.0));
+            Shot old_ = shot(2, at / 1.5 + vec2(own, own * 1.7), dx_ / 1.5, dy_ / 1.5); float seen = 1.0 - smoothstep(0.04, 0.14, px), light_ = dot(old_.c, vec3(0.33));
+            // The photo knows which paint lets go first. From afar only the share that's gone is left.
+            float peeled = mix(gone, smoothstep(-0.05, 0.05, gone - old_.x), seen) * smoothstep(0.0, 0.05, gone), edge = seen * smoothstep(0.09, 0.0, abs(gone - old_.x)) * smoothstep(0.0, 0.05, gone);
+            c *= mix(1.0, clamp(light_ / 0.72, 0.6, 1.4), 0.3 * seen * (0.4 + 0.6 * uAge) * (1.0 - peeled));
+            c = mix(c, vec3(0.185, 0.165, 0.140) * mix(0.6 + 0.7 * fine, clamp(light_ / 2.1, 0.45, 1.5), seen), peeled * 0.92) * (1.0 - 0.22 * edge * uAge);
+            leaning = (across * old_.tilt.x + along * old_.tilt.y) * (0.35 + 0.5 * uAge);
+          }
           // Tin: rust starts in spots and seams, and runs down from there.
           vec3 down = roof_ > 0.5 ? vP * vec3(2.6, 0.5, 0.5) : vP * vec3(3.6, 0.35, 3.6);
           float rust_ = vnoise3(down + 13.0) * 0.5 + vnoise3(vP * 0.55 + 70.0) * 0.42 + vnoise3(vP * 7.0) * 0.16;
+          if (sheet_ > 0.5) { // corrugated: ribs run down the sheet, and rust starts where the photo's did
+            Shot iron = shot(3, at / 1.8, dx_ / 1.8, dy_ / 1.8); float light_ = dot(iron.c, vec3(0.33));
+            c *= mix(1.0, clamp(light_, 0.4, 1.5), 0.35 + 0.4 * uAge); rust_ += (iron.x - 0.06) * 0.2 + (1.0 - light_) * 0.14;
+            leaning = (across * iron.tilt.x + along * iron.tilt.y) * 0.6;
+          }
           rusted = smoothstep(0.62, 0.78, rust_) * tin_ * uAge; c = mix(c, mix(vec3(0.090, 0.046, 0.026), vec3(0.190, 0.098, 0.052), fine), rusted * 0.58);
           snowed = smoothstep(0.55, 0.85, facing.y) * smoothstep(0.0, 0.25, uSnow * 1.25 - 0.55 * vnoise3(vP * vec3(0.5, 0.5, 0.5) + 3.0) - 0.15 * fine);
           diffuseColor.rgb = mix(c * (1.0 - 0.18 * uWet), ${SNOW} * (0.84 + 0.2 * big + 0.05 * fine), snowed);
         }`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(mix(vFinish.z, 0.9, rusted * 0.8) * (1.0 - 0.35 * uWet), 0.95, snowed);")
-      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vFinish.y * (1.0 - rusted * 0.8) * (1.0 - snowed);");
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vFinish.y * (1.0 - rusted * 0.8) * (1.0 - snowed);")
+      .replace("#include <normal_fragment_maps>", "normal = normalize(normal + (viewMatrix * vec4(leaning * (1.0 - snowed), 0.0)).xyz);");
   };
   return m;
 }

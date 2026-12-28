@@ -22,21 +22,23 @@ const X0 = -100, Z0 = -72, W = 128, D = 136, DOT = 8;
 /** The middle of the yard, where all the lanes meet. */
 const HUB = { x: -42, z: -25 };
 
-function picture(): { g: CanvasRenderingContext2D; t: THREE.CanvasTexture } {
+function picture(): { g: CanvasRenderingContext2D } {
   const c = document.createElement("canvas"); c.width = W * DOT; c.height = D * DOT;
-  const t = new THREE.CanvasTexture(c);
-  t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter;
-  return { g: c.getContext("2d")!, t };
+  return { g: c.getContext("2d")! };
 }
 const wear = picture(), growth = picture();
+/** Both, one above the other, since the ground has no room for two. */
+const both = document.createElement("canvas"); both.width = W * DOT; both.height = D * DOT * 2;
+const bothT = new THREE.CanvasTexture(both); bothT.flipY = false; bothT.generateMipmaps = false; bothT.minFilter = bothT.magFilter = THREE.LinearFilter;
 
-export const yarded = { tWear: { value: wear.t }, tGrowth: { value: growth.t } };
+export const yarded = { tYard: { value: bothT } };
 /** wear: r = crushed stone, g = oil, b = packed by wheels. growth: r = trampled, g = leaf litter, b = lawn. */
-export const YARD_GL = /* glsl */ `uniform sampler2D tWear, tGrowth;
+export const YARD_GL = /* glsl */ `uniform sampler2D tYard;
   vec2 yardUv(vec2 w){ return (w - vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)})) / vec2(${W.toFixed(1)}, ${D.toFixed(1)}); }
   float yardIn(vec2 u){ return step(0.0, min(min(u.x, u.y), min(1.0 - u.x, 1.0 - u.y))); }
-  vec3 wearAt(vec2 w){ vec2 u = yardUv(w); return textureLod(tWear, u, 0.0).rgb * yardIn(u); }
-  vec3 growthAt(vec2 w){ vec2 u = yardUv(w); return textureLod(tGrowth, u, 0.0).rgb * yardIn(u); }`;
+  vec3 yardAt(vec2 w, float half_){ vec2 u = yardUv(w); return textureLod(tYard, vec2(u.x, (clamp(u.y, 0.0005, 0.9995) + half_) * 0.5), 0.0).rgb * yardIn(u); }
+  vec3 wearAt(vec2 w){ return yardAt(w, 0.0); }
+  vec3 growthAt(vec2 w){ return yardAt(w, 1.0); }`;
 
 const near = (b: Building): boolean => b.x > X0 && b.x < X0 + W && b.z > Z0 && b.z < Z0 + D;
 
@@ -99,7 +101,8 @@ export function paintYard(farm: Farm): void {
   });
   // A worn step at the house, the woodpile, the stock tank and the mailbox.
   soft(g, 0.4); for (const [x, z, r] of [[-66.5, 29.6, 1.5], [-59, 18.4, 1.3], [-76, -8.4, 2.6], [-45.6, -52, 1], [-75, -13, 1.2]] as const) blob(g, x, z, r, "#ff0000");
-  wear.t.needsUpdate = growth.t.needsUpdate = true;
+  const b = both.getContext("2d")!; b.drawImage(wear.g.canvas, 0, 0); b.drawImage(growth.g.canvas, 0, D * DOT);
+  bothT.needsUpdate = true;
 }
 
 // ---- Weeds -------------------------------------------------------------------
