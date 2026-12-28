@@ -1,7 +1,7 @@
 /** What state the ground is in, stubble, plowed or planted: a 0.4 m grid over each field. */
 import { BIG_ROWS, BOTTOMS, HEADLAND_STRIPS, PLOW_WIDTH, ROW } from "./config";
 import type { Op, Pose } from "./config";
-import { bushels, growth, ripeDay, stand } from "./crop";
+import { ROTATION, bushels, growth, ripeDay, stand } from "./crop";
 import type { Crop, Stand } from "./crop";
 import { wrapPi } from "./dubins";
 import { depthIn, earlierOutline } from "./land";
@@ -79,6 +79,10 @@ export class SoilGrid {
   private op: Op = "plow";
   /** What's growing on it, or was last. */
   crop: Crop = "corn";
+  /** The last crop harvested off it. */
+  grew: Crop = "corn";
+  /** What had grown there before the crop that's in it now. */
+  after: Crop = "corn";
   /** The day it went in, on average. */
   planted = 0;
   /** Squares there were to harvest, and bushels picked off them so far. */
@@ -177,14 +181,22 @@ export class SoilGrid {
   }
   /** Call the scraps done, too. */
   finish(op: Op): void {
+    this.follow(op);
     for (let n = 0; n < this.state.length; n++) if (this.zone[n] && this.state[n] === BEFORE[op]) this.set(n, AFTER[op]);
     for (const s of this.strips) s.done = false;
     if (op === "harvest") this.sown = 0;
   }
+  /** Keep track of what follows what, just before some ground is planted or cut. */
+  private follow(op: Op): void {
+    if (op === "harvest") this.grew = this.crop;
+    if (op === "plant" && !this.count[PLANTED]) this.after = this.grew;
+  }
+  /** Would a crop follow a different one here? */
+  rotates(crop: Crop): boolean { return (this.count[PLANTED] ? this.after : this.grew) !== crop; }
   private set(n: number, state: number): void { this.count[this.state[n]!]!--; this.state[n] = state; this.count[state]!++; }
 
   /** Everything worth saving about it. */
-  pack() { const { op, crop, planted, sown, picked } = this; return { op, crop, planted, sown, picked, state: this.state.slice(), shape: SHAPE }; }
+  pack() { const { op, crop, grew, after, planted, sown, picked } = this; return { op, crop, grew, after, planted, sown, picked, state: this.state.slice(), shape: SHAPE }; }
   unpack(s: ReturnType<SoilGrid["pack"]>): void {
     const { op, planted, sown, picked } = s, state = s.shape === SHAPE ? s.state : this.reshaped(s.state, earlierOutline(this.field, s.shape));
     if (state.length !== this.state.length) return;
@@ -192,6 +204,9 @@ export class SoilGrid {
     this.state.set(state);
     this.count = [0, 0, 0];
     this.state.forEach((v, n) => { if (this.zone[n]) this.count[v]!++; });
+    // Older saves don't say what grew before. Every farm began with corn.
+    this.after = (s.after as Crop | undefined) ?? "corn";
+    this.grew = (s.grew as Crop | undefined) ?? (this.count[PLANTED] ? "corn" : this.crop);
     for (const t of this.strips) { t.done = false; t.by = null; }
   }
 
@@ -233,7 +248,7 @@ export class SoilGrid {
   get ripe(): number | null { return ripeDay(this.planted, this.crop); }
   isRipe(day: number): boolean { return this.count[PLANTED] > 0 && growth(this.planted, day, this.crop) >= 1; }
   /** Bushels an acre, picked today. */
-  yield(day: number, fortune: number): number { return bushels(this.planted, day, fortune, this.crop); }
+  yield(day: number, fortune: number): number { return bushels(this.planted, day, fortune, this.crop) * (this.rotates(this.crop) ? ROTATION : 1); }
   /** Winter took whatever was still standing. */
   lose(): boolean { if (!this.count[PLANTED]) return false; this.finish("harvest"); return true; }
 
@@ -257,6 +272,7 @@ export class SoilGrid {
       if (!this.zone[n] || !(was === BEFORE[op] || (op === "plow" && was === PLANTED))) continue;
       const p = this.cell(i, j), dx = p.x - from.x, dz = p.z - from.z, a = dx * cos + dz * sin, c = (dz * cos - dx * sin) * side;
       if (a < -slack || a > len + slack || c < -0.02 || c > wide + 0.02) continue;
+      if (!did) this.follow(op);
       this.set(n, AFTER[op]); did++;
     }
     return (did / this.total) * this.field.acres;

@@ -22,7 +22,7 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 
 .side { position: absolute; top: 14px; right: 14px; bottom: 258px; width: 296px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; } .side .panel { position: static; overflow: hidden auto; scrollbar-width: thin; }
 .todo { padding: 12px 10px 10px; flex: 0 2 auto; min-height: 96px; } .todo h2 { padding: 0 4px 6px; }
-.todo ul { list-style: none; padding: 0; display: grid; gap: 3px; }
+.todo ul { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .todo button { width: 100%; text-align: left; display: flex; align-items: baseline; gap: 10px; padding: 5px 8px; border-left: 4px solid var(--accent); }
 .todo b { flex: none; } .todo span { flex: 1; min-width: 0; text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px/1.25 Barlow, sans-serif; color: var(--soft); letter-spacing: 0; }
 .todo .hot button { border-left-color: var(--red); } .todo .good button { border-left-color: var(--green); } .todo .none { padding: 4px; color: var(--soft); }

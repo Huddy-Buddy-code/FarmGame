@@ -104,6 +104,9 @@ export const afterDrying = (moisture: number, crop: Crop = "corn"): number => 1 
 /** Dry bushels an acre, picked on this day. `fortune` is what the year's weather did for it, as a share of a normal crop. */
 export const bushels = (planted: number, day: number, fortune: number, crop: Crop = "corn"): number => CROPS[crop].bushelsPerAcre * timely(planted, crop) * fortune * upright(day, crop) * afterDrying(stand(planted, day, crop).moisture, crop);
 
+/** What a crop yields when it follows a different one, as a share of what it would after itself. */
+export const ROTATION = 1.2;
+
 /** Dollars a bushel. */
 export function price(day: number, crop: Crop = "corn"): number {
   const c = CROPS[crop], gap = Math.abs(((day - c.peakDay + YEAR * 1.5) % YEAR) - YEAR / 2);

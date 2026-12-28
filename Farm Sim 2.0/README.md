@@ -120,6 +120,7 @@ Lights stay in the scene at zero when off, since adding or removing one rebuilds
 
 - Rules for each crop are in `CROPS` (`crop.ts`): `CORN` and `WHEAT`. Wheat goes in from March 20, is ripe around the start of August and shatters from September. It costs less to plant than corn and earns less.
 - A field's crop is `soil.crop`. A field that's part planted always gets more of the same.
+- **Rotation:** a crop that follows a different one yields 20% more (`ROTATION`). That is just enough for wheat then corn to beat corn twice. `soil.grew` is the last crop harvested off a field, `soil.after` what came before the one in it now, and `soil.rotates(crop)` says if the bonus applies. The same crop again loses nothing.
 - The header a combine has on is `Tool.cuts`. Sent to cut the other crop, it empties its tank and goes to the shop for the other header first (`Tractor.swapHead`); the panel has a button for it too.
 - Grain never mixes: `Tool.crop` and `Building.crop` say what's aboard or in store, and `roomIn(b, crop)` is 0 for the wrong one.
 - Saves from before wheat have none of these, which means corn.

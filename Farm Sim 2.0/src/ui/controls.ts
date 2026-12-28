@@ -8,13 +8,16 @@ import { OPS, PART_IDS, PART_INFO, SPEEDS, TOOLS } from "../game/config";
 import type { PartId, Pose } from "../game/config";
 import type { Farm } from "../game/farm";
 import { forecast } from "../game/forecast";
-import { CROPS } from "../game/crop";
+import { CROPS, ROTATION } from "../game/crop";
 import type { Crop } from "../game/crop";
 import type { Pt } from "../game/land";
 import type { SoilGrid } from "../game/soil";
 import { Tractor, isFieldwork } from "../game/tractor";
 import type { Order, Tool, Unit } from "../game/tractor";
 import type { Stage, Target } from "../view/stage";
+
+/** What a crop gets for following a different one. */
+export const BONUS = `${Math.round((ROTATION - 1) * 100)}% more`;
 
 export type Command = "field" | "unload" | "fuel" | "wash" | "repair" | "home" | "stop" | "drive" | "hitch" | "stow" | "find" | "rescue";
 /** A building looking for a site, or a machine for a home. `face` is which way it's been turned. */
@@ -120,13 +123,13 @@ export class Controls {
         if (pullers.length) add("Harvest it, tractors hauling", no ?? (spare("wagon") ? null : "Not enough wagons"), [harvest, { kind: "haul", field: id, to: f.store(pullers[0]!, crop).id }]);
       } else for (const b of f.buildings) if (KINDS[b.kind].service === "grain") add(`Haul the ${crop} to the ${KINDS[b.kind].name.toLowerCase()}`, no ?? (reaping ? f.roomIn(b, crop) < 1 ? f.roomIn(b) < 1 ? "Full" : `Has ${b.crop ?? "corn"} in it` : spare("wagon") ? null : "Not enough wagons" : "Send the combine first"), [{ kind: "haul", field: id, to: b.id }], b.grain === undefined ? "sells it" : `room for ${Math.floor(f.roomIn(b)).toLocaleString("en-US")}`);
     } else if (pullers.length) {
-      const started = soil.share(2) > 0, could = (["corn", "wheat"] as const).filter((c) => !started || c === crop), seeds = could.filter((c) => !f.outOfSeason("plant", c)), plant = (c: Crop): Order => ({ kind: "plant", field: id, crop: c });
+      const started = soil.share(2) > 0, could = (["corn", "wheat"] as const).filter((c) => !started || c === crop), seeds = could.filter((c) => !f.outOfSeason("plant", c)), plant = (c: Crop): Order => ({ kind: "plant", field: id, crop: c }), more = (c: Crop): string => (soil.rotates(c) ? `, yields ${BONUS}` : "");
       if (soil.share(0) > 0) {
         const no = f.whyNot("plow", soil) ?? (spare("plow") ? null : "Not enough plows");
         add(`Plow the ${name}`, no, [plow], no ? "" : takes([plow], pullers));
-        if (!no && pullers.length === 1) for (const c of seeds) add(`Plow it, then plant ${c}`, null, [plow, plant(c)], takes([plow, plant(c)], pullers));
+        if (!no && pullers.length === 1) for (const c of seeds) add(`Plow it, then plant ${c}`, null, [plow, plant(c)], takes([plow, plant(c)], pullers) + more(c));
         if (!no) add("Plow it, then go home", null, [plow, { kind: "home" }]);
-      } else if (f.jobFor(soil) === "plant") for (const c of seeds.length ? seeds : could) { const no = f.whyNot("plant", soil, c) ?? (spare("planter") ? null : "Not enough planters"); add(`Plant ${c}${started ? " on the rest" : ""}`, no, [plant(c)], no ? "" : takes([plant(c)], pullers)); }
+      } else if (f.jobFor(soil) === "plant") for (const c of seeds.length ? seeds : could) { const no = f.whyNot("plant", soil, c) ?? (spare("planter") ? null : "Not enough planters"); add(`Plant ${c}${started ? " on the rest" : ""}`, no, [plant(c)], no ? "" : takes([plant(c)], pullers) + more(c)); }
       else add(`Work the ${name}`, `${crop[0]!.toUpperCase()}${crop.slice(1)} is growing`, []);
     }
     const tool = pullers.find((q) => q.tool)?.tool;

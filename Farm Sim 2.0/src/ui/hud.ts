@@ -19,7 +19,7 @@ import type { Order, Tool, Unit } from "../game/tractor";
 import { LOOKS } from "../view/looks";
 import type { LookId } from "../view/looks";
 import type { Stage, Target } from "../view/stage";
-import { describe, span } from "./controls";
+import { BONUS, describe, span } from "./controls";
 import type { Choice, Command, Controls } from "./controls";
 import { Minimap } from "./minimap";
 
@@ -486,10 +486,11 @@ export class Hud {
 
   private fieldCard(): string {
     const f = this.farm, s = this.ctl.field!, on = f.tractors.filter((t) => t.field === s).map((t) => esc(t.name)), op = f.jobFor(s), c = s.stand(f.day), rules = CROPS[s.crop], seeds = op !== "plant" ? [] : (["corn", "wheat"] as const).filter((q) => f.whyNot(op, s, q) === null && (!s.share(2) || q === s.crop)), no = seeds.length ? null : f.whyNot(op, s);
-    const t = this.ctl.crewFor(s)[0], out = [`<h1>${s.field.name}</h1><p class="model">${s.field.acres.toFixed(1)} acres${c ? ` of ${s.crop}` : s.share(0) > 0 ? ` of ${s.crop} stubble` : ", plowed and ready to plant"}${on.length ? `. ${on.join(" and ")} on it now.` : ""}</p>`];
+    const t = this.ctl.crewFor(s)[0], out = [`<h1>${s.field.name}</h1><p class="model">${s.field.acres.toFixed(1)} acres${c ? ` of ${s.crop}` : s.share(0) > 0 ? ` of ${s.crop} stubble` : `, plowed and ready to plant. Last grew ${s.grew}`}${on.length ? `. ${on.join(" and ")} on it now.` : ""}</p>`];
     if (c) {
       const each = f.yield(s);
       out.push(`<p class="status">${esc(f.outlook(s) ?? "")}</p>`);
+      if (s.rotates(s.crop)) out.push(`<p class="model">Yielding ${BONUS} for following ${s.after}.</p>`);
       if (c.progress < 1) out.push(this.gauge("Growth", c.progress, `${Math.round(c.progress * 100)}%`, 0));
       else out.push(`<p class="model">${num(each * s.field.acres * s.share(2))} bushels standing, worth ${money(each * s.field.acres * s.share(2) * price(f.day, s.crop))} today. ${f.day >= rules.fallsFrom ? `${s.crop === "corn" ? "Stalks are going down" : "The heads are shattering"}, so it loses a little every day.` : c.moisture > rules.dry ? `Wet ${s.crop} loses weight in drying, so waiting pays until it's at ${rules.dry}%.` : `It's dry. Get it in before ${s.crop === "corn" ? "the stalks go down in November" : "the heads shatter in September"}.`}</p>`);
     }
@@ -497,7 +498,7 @@ export class Hud {
     const wet = no ? null : f.tooWet(op);
     if (wet) out.push(`<p class="model wetnote">${wet} just now. It should be fit ${f.dryBy(op, true)}.</p>`);
     if (no) { if (op === "plant" || (op === "harvest" && c && c.progress >= 1)) out.push(`<p class="model">${no}.</p>`); } else if (t && (!on.length || op !== "harvest")) {
-      out.push(`<p class="model">${esc(t.name)} could ${OPS[op].name.toLowerCase()} ${s.progress(op) > 0.005 ? "the rest" : "it"} in about ${span(forecast(t, [{ kind: op, field: s.field.id }]).seconds)}${on.length ? ", on a share of the rows" : op === "harvest" ? " alone, or quicker with wagons hauling" : ""}.${op === "harvest" && !f.combinesOn(s.field.id, true).length && t.combine && t.tool!.cuts !== s.crop ? ` That includes putting on the ${rules.head}.` : ""}${seeds.length ? ` Seed and fertilizer come to ${seeds.map((q) => `${money(s.share(1) * s.field.acres * CROPS[q].seedPerAcre)} for ${q}`).join(", or ")}.` : ""}</p>${seeds.length ? seeds.map((q) => `<button class="main" data-field="${s.field.id}" data-crop="${q}">Plant ${q}</button>`).join("") : `<button class="main" data-field="${s.field.id}">${OPS[op].name} it</button>`}`);
+      out.push(`<p class="model">${esc(t.name)} could ${OPS[op].name.toLowerCase()} ${s.progress(op) > 0.005 ? "the rest" : "it"} in about ${span(forecast(t, [{ kind: op, field: s.field.id }]).seconds)}${on.length ? ", on a share of the rows" : op === "harvest" ? " alone, or quicker with wagons hauling" : ""}.${op === "harvest" && !f.combinesOn(s.field.id, true).length && t.combine && t.tool!.cuts !== s.crop ? ` That includes putting on the ${rules.head}.` : ""}${seeds.length ? ` Seed and fertilizer come to ${seeds.map((q) => `${money(s.share(1) * s.field.acres * CROPS[q].seedPerAcre)} for ${q}`).join(", or ")}.${seeds.filter((q) => s.rotates(q)).map((q) => ` ${cap(q)} would yield ${BONUS} here, after ${s.share(2) ? s.after : s.grew}.`).join("")}` : ""}</p>${seeds.length ? seeds.map((q) => `<button class="main" data-field="${s.field.id}" data-crop="${q}">Plant ${q}</button>`).join("") : `<button class="main" data-field="${s.field.id}">${OPS[op].name} it</button>`}`);
     }
     return out.join("");
   }
@@ -545,7 +546,7 @@ export class Hud {
       if (op === "plow" && f.day > CROPS.corn.plantTo && f.day < dayOf(9, 1) && s.crop === "corn") continue;
       const part = s.progress(op) > 0.003 ? `, ${Math.round(s.progress(op) * 100)}% done` : "";
       if (op === "plow") row(`Plow the ${name}`, `${a.toFixed(0)} acres${part}`, `data-field="${s.field.id}"`);
-      if (op === "plant") row(`Plant ${crop}, ${name}`, `${a.toFixed(0)} acres${part}. ${money(s.share(1) * a * rules.seedPerAcre)} of seed and fertilizer`, `data-field="${s.field.id}" data-crop="${crop}"`, f.day > rules.bestTo ? "hot" : "");
+      if (op === "plant") row(`Plant ${crop}, ${name}`, `${a.toFixed(0)} acres${part}${s.rotates(crop) ? `, yields ${BONUS}` : ""}. ${money(s.share(1) * a * rules.seedPerAcre)} of seed and fertilizer`, `data-field="${s.field.id}" data-crop="${crop}"`, f.day > rules.bestTo ? "hot" : "");
       if (op === "harvest") row(`Harvest the ${name}`, `${c!.moisture.toFixed(0)}% water, about ${num(f.yield(s) * a * s.share(2))} bushels${part}`, `data-field="${s.field.id}"`, f.day >= rules.fallsFrom - 10 ? "hot" : c!.moisture <= rules.dry + 1 ? "good" : "");
     }
     for (const b of f.buildings) { const crop = b.crop ?? "corn", now = price(f.day, crop); if ((b.grain ?? 0) > 200 && !f.tractors.some((t) => t.has((o) => o.kind === "sell" && o.from === b.id))) row(`Sell the ${crop} in the ${KINDS[b.kind].name.toLowerCase()}`, `${num(b.grain!)} bushels at $${now.toFixed(2)}, ${money(b.grain! * now)}`, `data-act="sell" data-id="${b.id}"`, now > CROPS[crop].price * 1.09 ? "good" : ""); }
