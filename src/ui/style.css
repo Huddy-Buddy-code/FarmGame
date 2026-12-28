@@ -77,6 +77,12 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 .bay { display: flex; justify-content: space-between; gap: 10px; padding: 6px 8px; background: #8882; border-radius: 3px; font-size: 13.5px; } .bay.empty { opacity: .7; }
 .build { top: 74px; left: 14px; width: 306px; padding: 12px 10px 10px; z-index: 2; max-height: calc(100vh - 88px); overflow-y: auto; } .build h2 { padding: 0 4px 8px; } .build ul + h2 { padding-top: 12px; } .build ul { list-style: none; padding: 0; display: grid; gap: 4px; }
 .build button { width: 100%; display: grid; grid-template-columns: 58px 1fr auto; gap: 2px 10px; text-align: left; align-items: center; } .build svg { width: 58px; grid-row: 1 / 3; color: var(--accent); } .build em { font-style: normal; } .build span { grid-column: 2 / 4; font: 12.5px/1.25 Barlow, sans-serif; color: var(--soft); } .build .dear em { color: var(--red); }
+/* The Testing button makes the bar longer, on your own computer only. */
+@media (max-width: 1490px) { .testing .bar .when[data-act=sky] span { display: none; } }
+@media (max-width: 1390px) { .testing .brand { display: none; } }
+@media (max-width: 1270px) { .testing .side { top: 74px; } }
+@media (max-width: 930px) { .testing .bar { right: 14px; flex-wrap: wrap; gap: 6px 10px; } .testing :is(.side, .build) { top: 118px; } }
+@media (max-width: 500px) { .testing :is(.side, .build) { top: 153px; } }
 /* The kinds of thing for sale. */
 .tabs { display: flex; gap: 4px; padding-bottom: 8px; } #ui .tabs button { flex: 1 1 auto; display: block; width: auto; text-align: center; padding: 8px 4px; font-size: 14.5px; } #ui .build .owned { opacity: .55; }
 #ui .build [data-r=cattle] :is(.main, .acts button) { display: block; text-align: center; } #ui .build .lot button { display: block; width: auto; text-align: center; } #ui .build .lot span { grid-column: 1; } [data-r=cattle] h2 { padding: 4px 0 0 !important; }

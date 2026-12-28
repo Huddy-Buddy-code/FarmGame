@@ -80,6 +80,9 @@ const skyIcon = (k: Kind | "partly" | "night"): string => {
 const TABS = ["Buildings", "Machines", "Tools", "Cattle"] as const;
 /** What the mouse and keys do, for the Menu. */
 const HELP: [string, string][] = [["Click", "Pick a machine, field or building. Drag to pick several"], ["Right-click", "Send what's picked there. On a field, choose the job"], ["Shift", "Add to the list instead of starting now"], ["Drag right", "Slide the view. W A S D works too"], ["Wheel", "Zoom"], ["1 to 9", "Pick a machine. Again to follow it"], ["Space", "Pause"], [", and .", "Slower and faster"], ["N", "Next day"], ["J, V, B, M", "Skip ahead, weather, buy, menu"], ["F", "Take the wheel, or hand it back"], ["Esc", "Close or cancel"]];
+if (import.meta.env.DEV) HELP.push(["Y", "Testing"]);
+/** Only when it runs on your own computer: the website is for playing. */
+const TESTING = import.meta.env.DEV;
 /** Weather to call up for testing. */
 const CALLS: [Kind, string][] = [["clear", "Clear"], ["cloudy", "Overcast"], ["rain", "Rain"], ["storm", "Storm"], ["fog", "Fog"], ["snow", "Snow"]];
 
@@ -91,6 +94,7 @@ export class Hud {
   private building = false;
   private skipping = false;
   private skyOpen = false;
+  private testing = false;
   private tab: (typeof TABS)[number] = "Buildings";
   private choosing = false;
   /** Start over was clicked once, and wants a second click. */
@@ -111,6 +115,7 @@ export class Hud {
   private menu: { choices: Choice[]; target: Target } | null = null;
 
   constructor(root: HTMLElement, private readonly farm: Farm, private readonly stage: Stage, readonly ctl: Controls) {
+    root.classList.toggle("testing", TESTING);
     root.innerHTML = `
       <div class="names" data-r="names">${farm.soils.map((x) => `<span><b>${x.field.name}</b><i></i></span>`).join("")}</div>
       <div class="badges" data-r="badges">${farm.tractors.map(badge).join("")}</div>
@@ -122,6 +127,7 @@ export class Hud {
         <div class="cash" data-r="cash"></div>
         <button data-act="build" data-r="buildBtn" title="Buildings, machines, tools and cattle (B)">Buy</button>
         <button data-act="menu" data-r="menuBtn" title="Saving, keys and how it looks (M)">Menu</button>
+        ${TESTING ? `<button data-act="test" data-r="testBtn" title="Money, time, jobs and weather for trying things out (Y)">Testing</button>` : ""}
       </header>
       <section class="panel build options" data-r="options" hidden>
         <h2>Your farm</h2><p data-r="saved"></p><div class="acts"><button data-act="save">Save now</button><button data-act="fresh" data-r="fresh">Start a new farm</button></div>
@@ -130,6 +136,7 @@ export class Hud {
       </section>
       <section class="panel build" data-r="build" hidden><div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-tab="${t}">${t}</button>`).join("")}</div><ul data-list="Buildings">${FOR_SALE.map((k) => `<li><button data-build="${k}">${sketch(k)}<b>${KINDS[k].name}</b><em>${money(KINDS[k].price)}</em><span>${KINDS[k].blurb}</span></button></li>`).join("")}</ul>${(["Machines", "Tools"] as const).map((t) => `<ul data-list="${t}">${(Object.keys(WARES) as Ware[]).filter((k) => (WARES[k].tool ? "Tools" : "Machines") === t).map((k) => `<li><button data-buy="${k}">${rig(k)}<b>${WARES[k].name}</b><em>${money(WARES[k].price)}</em><span>${WARES[k].blurb}</span></button></li>`).join("")}</ul>`).join("")}<div class="any" data-list="Cattle" data-r="cattle"></div></section>
       <section class="panel build skip" data-r="skip" hidden></section>
+      ${TESTING ? `<section class="panel build skip" data-r="test" hidden></section>` : ""}
       <section class="panel build sky" data-r="sky" hidden></section>
       <div class="passing" data-r="passing" hidden><b></b><span></span></div>
       <div class="side">
@@ -205,7 +212,7 @@ export class Hud {
   /** The same, remembered for next time. */
   pickLook(id: LookId | null): void { this.setLook(id); if (id) localStorage.setItem("look", id); else localStorage.removeItem("look"); }
   nextLook(): void { const all = [null, ...Object.keys(LOOKS)] as (LookId | null)[], id = all[(all.indexOf(this.stage.held) + 1) % all.length]!; this.pickLook(id); this.toast(id ? LOOKS[id].name : "Following the weather"); }
-  toggleSky(on = !this.skyOpen): void { if (on) { this.toggleBuild(false); this.toggleMenu(false); this.toggleSkip(false); } this.skyOpen = on; this.el.sky!.hidden = !on; this.el.skyBtn!.classList.toggle("on", on); }
+  toggleSky(on = !this.skyOpen): void { if (on) this.closePanels(); this.skyOpen = on; this.el.sky!.hidden = !on; this.el.skyBtn!.classList.toggle("on", on); }
 
   toast(text: string, tone: Tone = "info"): void {
     const box = this.el.toasts!;
@@ -256,8 +263,9 @@ export class Hud {
     e.hidden = !b;
     if (b) Object.assign(e.style, { left: `${b[0]}px`, top: `${b[1]}px`, width: `${b[2] - b[0]}px`, height: `${b[3] - b[1]}px` });
   }
-  toggleSkip(on = !this.skipping): void { this.skipping = on; this.el.skip!.hidden = !on; this.el.skipBtn!.classList.toggle("on", on); if (on) { this.toggleBuild(false); this.toggleMenu(false); this.toggleSky(false); } }
-  toggleMenu(on = !this.choosing): void { if (on) { this.toggleBuild(false); this.toggleSkip(false); this.toggleSky(false); } this.choosing = on; this.sure = false; this.el.options!.hidden = !on; this.el.menuBtn!.classList.toggle("on", on); this.showSaved(); }
+  toggleSkip(on = !this.skipping): void { if (on) this.closePanels(); this.skipping = on; this.el.skip!.hidden = !on; this.el.skipBtn!.classList.toggle("on", on); }
+  toggleTest(on = !this.testing): void { if (!TESTING) return; if (on) this.closePanels(); this.testing = on; this.el.test!.hidden = !on; this.el.testBtn!.classList.toggle("on", on); }
+  toggleMenu(on = !this.choosing): void { if (on) this.closePanels(); this.choosing = on; this.sure = false; this.el.options!.hidden = !on; this.el.menuBtn!.classList.toggle("on", on); this.showSaved(); }
   /** When it was last saved, and what starting over would cost. */
   showSaved(): void {
     const f = this.farm, ago = Math.round((Date.now() - this.savedAt) / 1000);
@@ -267,8 +275,8 @@ export class Hud {
     this.el.fresh!.classList.toggle("danger", this.sure);
   }
   /** Close whichever panel is open under the bar. Returns false if none was. */
-  closePanels(): boolean { const was = this.skipping || this.skyOpen || this.choosing || this.building; this.toggleSkip(false); this.toggleSky(false); this.toggleMenu(false); this.toggleBuild(false); return was; }
-  toggleBuild(on = !this.building): void { if (on) { this.toggleSkip(false); this.toggleMenu(false); this.toggleSky(false); } this.building = on; this.el.build!.hidden = !on; this.el.buildBtn!.classList.toggle("on", on); if (!on) this.ctl.cancel(); }
+  closePanels(): boolean { const was = this.skipping || this.skyOpen || this.choosing || this.building || this.testing; this.toggleSkip(false); this.toggleTest(false); this.toggleSky(false); this.toggleMenu(false); this.toggleBuild(false); return was; }
+  toggleBuild(on = !this.building): void { if (on) this.closePanels(); this.building = on; this.el.build!.hidden = !on; this.el.buildBtn!.classList.toggle("on", on); if (!on) this.ctl.cancel(); }
 
   private click(e: MouseEvent): void {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button"), c = this.ctl, f = this.farm, later = e.shiftKey;
@@ -311,6 +319,7 @@ export class Hud {
       case "log": case "paint": this.open = this.open === d.act ? null : d.act; break;
       case "skip": this.toggleSkip(); break;
       case "sky": this.toggleSky(); break;
+      case "test": this.toggleTest(); break;
       case "weather": f.setWeather(f.weather.off); this.toast(f.weather.off ? "Weather off. It stays fair and dry." : "Weather on."); break;
       case "money": f.money += TEST_MONEY; this.toast(`${money(TEST_MONEY)} added.`, "good"); break;
       case "rush": c.finishAll(); break;
@@ -413,6 +422,7 @@ export class Hud {
     const f = this.farm, c = this.ctl, m = Math.floor(f.minutes), h = Math.floor(m / 60), one = c.picked.length === 1 ? c.picked[0]! : null;
     this.set("date", `${dateText(f.day)}, year ${f.year}`);
     if (this.skipping) this.set("skip", this.skipPanel());
+    if (this.testing) this.set("test", this.testPanel());
     this.set("skyBtn", `${skyIcon(this.skyKind(f.sky))}<b>${Math.round(f.sky.temp)}°</b><span>${skyText(f.sky)}</span>`);
     if (this.skyOpen) this.set("sky", this.skyPanel());
     this.set("clock", `${h % 12 || 12}:${String(m % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`);
@@ -611,10 +621,17 @@ export class Hud {
 
   /** Dates to skip to. */
   private skipPanel(): string {
+    const f = this.farm, busy = f.tractors.some((t) => t.busy);
+    return `<h2>Skip ahead</h2><p class="model">${busy ? "Everyone works through the next day. On longer skips they hold still, then carry on." : "Let the days go by and watch the farm change."}</p><ul><li><button data-act="nextDay"><b>Next day</b><em>1 day</em><span>${dateText(f.day < 365 ? f.day + 1 : 1)}</span></button></li>${f.dates.filter((d) => d.days > 1).map((d) => `<li><button data-skip="${d.days}"><b>${d.label}</b><em>${d.days} day${d.days > 1 ? "s" : ""}</em><span${d.warn ? ' class="warn"' : ""}>${d.note}</span></button></li>`).join("")}</ul>`;
+  }
+
+  /** For trying things out: money, jobs, any day or hour, any weather. */
+  private testPanel(): string {
+    if (!TESTING) return "";
     const f = this.farm, busy = f.tractors.some((t) => t.busy), slide = (name: string, now: string, attr: string, max: number, v: number, min = 0): string => `<label class="slide"><span>${name}<b>${now}</b></span><input type="range" min="${min}" max="${max}" value="${Math.round(v)}" ${attr} aria-label="${name}" /></label>`;
-    // Only when it runs on your own computer: the website is for playing.
-    const test = !import.meta.env.DEV ? "" : `<h2>Testing</h2><p class="model">Jump straight to any day or hour. Nothing wears out, and crops look as they would that day.</p>${slide("Day", dateText(f.day), 'data-jump="1"', 365, f.day, 1)}${slide("Hour", hourText(f.minutes), 'data-hour="1"', 1439, f.minutes)}<div class="days">${SEASONS.map(([n, d]) => `<button data-day="${d}">${n}</button>`).join("")}</div><div class="acts"><button data-act="rush"${busy ? "" : " disabled"}>${this.ctl.rushing ? "Stop" : "Finish every job now"}</button><button data-act="money">Add ${money(TEST_MONEY)}</button></div>${f.weather.off ? "" : `<p class="model">Bring on some weather:</p><div class="days">${CALLS.map(([k, n]) => `<button data-call="${k}">${n}</button>`).join("")}</div>`}`;
-    return `<h2>Skip ahead</h2><p class="model">${busy ? "Everyone works through the next day. On longer skips they hold still, then carry on." : "Let the days go by and watch the farm change."}</p><ul><li><button data-act="nextDay"><b>Next day</b><em>1 day</em><span>${dateText(f.day < 365 ? f.day + 1 : 1)}</span></button></li>${f.dates.filter((d) => d.days > 1).map((d) => `<li><button data-skip="${d.days}"><b>${d.label}</b><em>${d.days} day${d.days > 1 ? "s" : ""}</em><span${d.warn ? ' class="warn"' : ""}>${d.note}</span></button></li>`).join("")}</ul>${test}`;
+    return `<h2>Testing</h2><div class="acts"><button data-act="money">Add ${money(TEST_MONEY)}</button><button data-act="rush"${busy ? "" : ' disabled title="Nobody has a job"'}>${this.ctl.rushing ? "Stop" : "Finish every job now"}</button></div>
+      <h2>Time</h2><p class="model">Jump to any day or hour. Nothing wears out, and crops look as they would that day.</p>${slide("Day", dateText(f.day), 'data-jump="1"', 365, f.day, 1)}${slide("Hour", hourText(f.minutes), 'data-hour="1"', 1439, f.minutes)}<div class="days">${SEASONS.map(([n, d]) => `<button data-day="${d}">${n}</button>`).join("")}</div>
+      <h2>Weather</h2>${f.weather.off ? '<p class="model">The weather is switched off. Turn it on in the forecast panel (V).</p>' : `<div class="days">${CALLS.map(([k, n]) => `<button data-call="${k}">${n}</button>`).join("")}</div>`}`;
   }
 
   /** Work nobody has been given yet. Once it's ordered, it moves to the jobs list. */
