@@ -7,7 +7,7 @@ A 2.5D farm you run like a strategy game, on real land at true size. Fixed camer
 ## What's in it so far
 
 A yard and four real fields (about 58 acres). Two tractors, a combine, two plows, a planter, a drill, a sprayer and two grain wagons, with bigger ones and a pickup to buy. Two crops, corn and spring wheat, each through a full year: plow or disc, plant, spray, watch it grow, harvest with wagons hauling, then store or sell. Every machine and tool has a home to go back to, in the yard or in a shed or barn bay. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
-The farm saves itself. There's a beef herd to feed, grow, buy and sell. Not yet: sound, hired hands, selling or trading in machines.
+The farm saves itself. There's a beef herd to feed, grow, buy and sell. You can hear the engines, the weather and the cattle, with volume sliders in the Menu. Not yet: hired hands, selling or trading in machines.
 
 ## Controls
 
@@ -25,10 +25,11 @@ The farm saves itself. There's a beef herd to feed, grow, buy and sell. Not yet:
 | `src/game/` | The rules of the farm |
 | `src/view/` | How it's drawn |
 | `src/ui/` | Panels and controls |
+| `src/sound/` | What you hear, and the recordings |
 | `tests/` | Automatic checks that the rules still work |
 | `docs/` | [How it plays](docs/how-it-plays.md) and [how it's built](docs/how-its-built.md) |
 
 ## For working on it
 
 - `npm run dev` runs the game, `npm run typecheck` and `npm test` check it, `npm run build` makes the website.
-- Aerial photos: USDA and USGS, public domain. Photo textures: Poly Haven, free for any use (`src/view/photos/README.md`).
+- Aerial photos: USDA and USGS, public domain. Photo textures: Poly Haven, free for any use (`src/view/photos/README.md`). Sound recordings: public domain (`src/sound/files/README.md`).

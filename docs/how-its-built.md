@@ -20,6 +20,7 @@ Everything in `src/game/` is rules: no graphics, fully tested. Everything in `sr
 | `src/view/machines/` | `machines.ts` is the small tractors and plow, `bigrigs.ts` the big tractors, `harvest.ts` the planter, wagon and combine, `wide.ts` the big planter and harvester. Then tillage, sprayers, spreaders, haulers and lights. |
 | `src/view/cattle/`, `sky/`, `photos/` | The cows; weather, light and the finishing pass; and the photo textures. |
 | `src/ui/` | `controls.ts` turns clicks and keys into orders, `hud.ts` is the panels, `minimap.ts` the corner map, `store.ts` saving. |
+| `src/sound/` | `hear.ts` decides what's heard and how loud (rules only, tested), `sound.ts` plays it, `files/` has the recordings. |
 | `tests/` | One file per subject, helpers in `tests/help/`. Long field runs have a file each so they run at once. |
 
 ## The land
@@ -95,6 +96,16 @@ Gravel, stony dirt, peeling paint, corrugated tin, galvanized iron, straw and co
 - Colors are used relative to each photo's average, so the code still sets the color, and a photo fades to plain color from afar.
 - All of them share one stack of pictures, because the ground shader is at its limit of 16. That's also why the yard's two maps are now one (`tYard`).
 - `propMaterial` puts peeling paint on anything as rough as `WOOD`, by age, and ribs on anything with a roughness of exactly 0.42 (`TIN`, `SHEET`). The same trick picks the photo for `GALV` (grain bins), `HAY`, `CONCRETE` and `FLOOR` (concrete with sawn joints), so use those by name and keep their numbers to themselves.
+
+## Sound
+
+`src/sound/` plays real recordings; sources and license are in `src/sound/files/README.md`. The farm's rules know nothing about it: `Sound.update` looks at the farm and the view 20 times a second and adjusts what's playing.
+
+- **Browsers allow no sound before the first click or key**, so nothing is loaded until then. It stops altogether in a hidden tab or with the volume at zero.
+- **How loud** (`from` in `hear.ts`) goes by distance from the middle of the view and by zoom, which stands in for height. Farther off is duller too.
+- **Engines** share one recording, played faster or slower for the revs (`ENGINES`), at most six at once. `WORK` adds the noise of the job itself, such as a combine threshing.
+- **Rain, wind and thunder** follow `Skies`, so they match what's on screen. Thunder waits a bit after its flash.
+- Sounds keep to your clock, not the farm's, so nothing speeds up at 60x. They hush when paused and while days fly by.
 
 ## Speed
 

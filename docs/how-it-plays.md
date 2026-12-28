@@ -34,6 +34,13 @@ The rules of the farm, and where each one lives in the code. How it's built is i
 - "Turn the weather off", in the forecast panel, makes it fair and dry for good.
 - The tests in `tests/help/help.ts` switch the weather off, so they can count on dry ground. `weather.test.ts` and `weather.work.test.ts` test the weather itself.
 
+## Sound
+
+- You hear what's near the middle of the view: engines that rev up under load, rain, wind, thunder after the lightning, and the cattle. Zoom in to hear a machine up close; from high up they fade away.
+- Calves have higher voices, and mothers and calves answer each other. They're quieter at night, and bawl more when the hay runs out.
+- The **Menu** has a volume slider for everything and one each for engines, weather and cattle. The browser remembers them (`src/sound/`).
+- Sound starts with your first click or key press, and stops while the game is paused.
+
 ## Cattle
 
 Eight cows and their calves to start with, in a fenced pasture west of the house. Cows calve each spring, calves grow, and you haul them to the sale barn down the road.

@@ -129,12 +129,13 @@ export class Hud {
         <div class="speeds" role="group" aria-label="Game speed">${SPEEDS.map((s) => `<button data-speed="${s}" title="${s ? `${s} times real speed` : "Pause (Space)"}">${s ? `${s}×` : "❚❚"}</button>`).join("")}<button data-act="nextDay" data-r="nextBtn" title="On to tomorrow morning. Everyone keeps working through their jobs (N)">Next day</button></div>
         <div class="cash" data-r="cash"></div>
         <button data-act="build" data-r="buildBtn" title="Buildings, machines, tools and cattle (B)">Buy</button>
-        <button data-act="menu" data-r="menuBtn" title="Saving, keys and how it looks (M)">Menu</button>
+        <button data-act="menu" data-r="menuBtn" title="Saving, keys, sound and how it looks (M)">Menu</button>
         ${TESTING ? `<button data-act="test" data-r="testBtn" title="Money, time, jobs and weather for trying things out (Y)">Testing</button>` : ""}
       </header>
       <section class="panel build options" data-r="options" hidden>
         <h2>Your farm</h2><p data-r="saved"></p><div class="acts"><button data-act="save">Save now</button><button data-act="fresh" data-r="fresh">Start a new farm</button></div>
         <button class="fold" data-act="keysHelp" data-r="keysFold" aria-expanded="false">Mouse and keys</button><dl class="help" data-r="keysHelp" hidden>${HELP.map(([k, t]) => `<dt>${k}</dt><dd>${t}</dd>`).join("")}</dl>
+        <h2>Sound</h2><div data-r="sound"></div>
         <h2>How it looks</h2><div class="pickers"><button data-look="weather" class="wide"><b>Follow the weather</b><span>Changes with the sky, the season and the time of day</span></button>${(Object.keys(LOOKS) as LookId[]).map((k) => `<button data-look="${k}"><b>${LOOKS[k].name}</b><span>${LOOKS[k].blurb}</span></button>`).join("")}</div>
       </section>
       <section class="panel build" data-r="build" hidden><div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-tab="${t}">${t}</button>`).join("")}</div><ul data-list="Buildings">${FOR_SALE.map((k) => `<li><button data-build="${k}">${sketch(k)}<b>${KINDS[k].name}</b><em>${money(KINDS[k].price)}</em><span>${KINDS[k].blurb}</span></button></li>`).join("")}</ul>${(["Machines", "Tools"] as const).map((t) => `<ul data-list="${t}">${(Object.keys(WARES) as Ware[]).filter((k) => (WARES[k].tool ? "Tools" : "Machines") === t).map((k) => `<li><button data-buy="${k}">${rig(k)}<b>${WARES[k].name}</b><em>${money(WARES[k].price)}</em><span>${WARES[k].blurb}</span></button></li>`).join("")}</ul>`).join("")}<div class="any" data-list="Cattle" data-r="cattle"></div></section>
