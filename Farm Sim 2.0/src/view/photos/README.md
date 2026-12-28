@@ -10,3 +10,6 @@ All of them are from [Poly Haven](https://polyhaven.com), released under [CC0](h
 | `straw` | [thatch_roof_angled](https://polyhaven.com/a/thatch_roof_angled) | height |
 | `concrete` | [garage_floor](https://polyhaven.com/a/garage_floor) | cracks and pits |
 | `tin` | [worn_corrugated_iron](https://polyhaven.com/a/worn_corrugated_iron) | rust |
+| `enamel` | [green_metal_rust](https://polyhaven.com/a/green_metal_rust), in greys | chips and scratches |
+| `iron` | [rusty_metal_04](https://polyhaven.com/a/rusty_metal_04) | rust |
+| `rubber` | [rubberized_track](https://polyhaven.com/a/rubberized_track), in greys | height |

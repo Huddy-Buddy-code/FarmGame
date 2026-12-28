@@ -134,7 +134,7 @@ export class TractorModel implements Machine {
 
   constructor(readonly unit: Tractor, build: (mat: THREE.Material) => TractorShape) {
     this.root.scale.setScalar(SCALE);
-    this.skin = new MachineSkin(this.root, unit.dirt);
+    this.skin = new MachineSkin(this.root, unit.dirt, unit.make === "duals"); // the first to try photo surfaces
     const mat = this.skin.material, q = this.shape = build(mat);
     this.body.add(...q.body, this.decal.mesh);
     for (const g of q.lenses) this.body.add(new THREE.Mesh(g, this.lens));

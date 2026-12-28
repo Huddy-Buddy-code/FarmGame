@@ -1,6 +1,6 @@
 /**
  * Photographs of real gravel, stony dirt, peeling paint, rusty tin, galvanized
- * iron, straw and concrete, from Poly Haven (CC0; see photos/README.md). They share one stack of pictures,
+ * iron, straw, concrete, machine paint, worn iron and rubber, from Poly Haven (CC0; see photos/README.md). They share one stack of pictures,
  * because the ground is already at the graphics card's limit of sixteen.
  *
  * Each photo is two pictures: its color, and its bumps with one extra channel.
@@ -11,7 +11,7 @@
 import * as THREE from "three";
 
 const SIZE = 1024;
-/** In the order they're stacked. The extra channel is height, height, how long the paint holds on, rust, height, height, and cracks. `mean` is the picture's average color. */
+/** In the order they're stacked. The extra channel is height, height, how long the paint holds on, rust, height, height, cracks, chips, rust, and height. `mean` is the picture's average color. */
 const SHOTS = [
   { mean: [0.6694, 0.6535, 0.6105], urls: [new URL("./photos/gravel.webp", import.meta.url).href, new URL("./photos/gravel.bump.webp", import.meta.url).href] },
   { mean: [0.5845, 0.529, 0.4297], urls: [new URL("./photos/stony.webp", import.meta.url).href, new URL("./photos/stony.bump.webp", import.meta.url).href] },
@@ -20,6 +20,9 @@ const SHOTS = [
   { mean: [0.6669, 0.702, 0.6857], urls: [new URL("./photos/galvanized.webp", import.meta.url).href, new URL("./photos/galvanized.bump.webp", import.meta.url).href] },
   { mean: [0.3322, 0.3144, 0.2879], urls: [new URL("./photos/straw.webp", import.meta.url).href, new URL("./photos/straw.bump.webp", import.meta.url).href] },
   { mean: [0.4893, 0.4301, 0.3412], urls: [new URL("./photos/concrete.webp", import.meta.url).href, new URL("./photos/concrete.bump.webp", import.meta.url).href] },
+  { mean: [0.2513, 0.2513, 0.2513], urls: [new URL("./photos/enamel.webp", import.meta.url).href, new URL("./photos/enamel.bump.webp", import.meta.url).href] },
+  { mean: [0.3415, 0.2607, 0.2081], urls: [new URL("./photos/iron.webp", import.meta.url).href, new URL("./photos/iron.bump.webp", import.meta.url).href] },
+  { mean: [0.3015, 0.3015, 0.3015], urls: [new URL("./photos/rubber.webp", import.meta.url).href, new URL("./photos/rubber.bump.webp", import.meta.url).href] },
 ];
 
 function stack(data: Uint8Array, size: number): THREE.DataArrayTexture {
