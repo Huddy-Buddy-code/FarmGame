@@ -2,16 +2,9 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "farm-dev",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
-      "port": 5173,
-      "autoPort": true
-    },
-    {
       "name": "farm-sim-2",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "Farm Sim 2.0", "run", "dev"],
+      "runtimeArgs": ["run", "dev"],
       "port": 5180,
       "autoPort": true
     }

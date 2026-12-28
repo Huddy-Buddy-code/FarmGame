@@ -1,0 +1,87 @@
+# How it plays
+
+The rules of the farm, and where each one lives in the code. How it's built is in [how-its-built.md](how-its-built.md).
+
+## The corn year
+
+- The game starts April 18. Plant April 15 to June 5; April 20 to May 10 yields best.
+- **Skip ahead** (click the date) lets days go by in a few seconds. Working machines hold still, then carry on; a field job stops if its season has passed.
+- Corn ripens in about 125 days. It starts wet and dries in the field to 15%; wet corn weighs in lighter. From November the stalks go down and it loses more every day.
+- Goldie the combine holds 240 bushels, a wagon 480, the old bins 4,500. With no wagon around, the combine takes its own load in.
+- **Unloading on the go:** at about 75% full the combine calls a wagon, which drives beside it on the side that's already cut. The wagon stops about 30 m before the end of the row and waits there until the combine has turned and is well into the next one. It can only ride along on every other row, and not on the field edges, where the combine still stops to unload. The numbers are `ROLLING` in `config.ts`.
+- The elevator down the road pays the day's price, lowest from fall to spring and highest in early July.
+- There is one planter. A tractor that needs it waits, or takes it from one that's idle.
+- All the numbers are in `src/game/crops/crop.ts` and `src/game/config.ts`.
+
+## Wheat
+
+- Rules for each crop are in `CROPS` (`crop.ts`): `CORN` and `WHEAT`. Wheat goes in from March 20, is ripe around the start of August and shatters from September. It costs less to plant than corn and earns less.
+- A field's crop is `soil.crop`. A field that's part planted always gets more of the same.
+- **Rotation:** a crop that follows a different one yields 20% more (`ROTATION`). That is just enough for wheat then corn to beat corn twice. `soil.grew` is the last crop harvested off a field, `soil.after` what came before the one in it now, and `soil.rotates(crop)` says if the bonus applies. The same crop again loses nothing.
+- The header a combine has on is `Tool.cuts`. Sent to cut the other crop, it empties its tank and goes to the shop for the other header first (`Tractor.swapHead`); the panel has a button for it too.
+- Grain never mixes: `Tool.crop` and `Building.crop` say what's aboard or in store, and `roomIn(b, crop)` is 0 for the wrong one.
+- Saves from before wheat have none of these, which means corn.
+- `corn.ts` draws both crops. Wheat has its own pictures on the same cards, an extra card between each two rows, and stems of its own close up, which are also its stubble. In shaders, `cornAt` sets `wheaty`.
+
+## The weather
+
+`src/game/crops/weather.ts` has the rules and `src/view/sky/skies.ts` how it looks. A year's weather comes from the year's number alone, hour by hour, so the forecast is always right and nothing needs saving but weather you call up and whether it's switched off.
+- **Ground:** rain soaks in and dries over a day or two, faster when it's warm and windy. Plowing, planting and harvest each have their own limit (`LIMIT`). A machine caught by rain finishes its row, waits with the engine off, and carries on by itself. Frozen ground carries the combine.
+- **Corn:** summer rain moves the yield between 84% and 110%, best near 14 inches from June through August. Storms can lay ripe corn flat, never more than 15% of it in a year. The first week of a new farm is always dry.
+- **Machines:** mud builds faster on wet ground, and paint fades faster in rain and snow. Sheds keep it off.
+- **On screen:** the bar shows the sky now; click it (or press `V`) for five days ahead. The Jobs times already count waiting for dry ground.
+- **Menu:** "Turn the weather off" makes it fair and dry for good.
+- The tests in `tests/help/help.ts` switch the weather off, so they can count on dry ground. `weather.test.ts` and `weather.work.test.ts` test the weather itself.
+
+## Cattle
+
+Eight cows and their calves to start with, in a fenced pasture west of the house. Cows calve each spring, calves grow, and you haul them to the sale barn down the road.
+
+- **Rules:** `src/game/cattle/herd.ts`. Where they go and what they're doing: they graze by day, rest at midday, lie down at night, drink, and eat hay when the grass is dead.
+- **Upkeep:** `Herd.newDay`. Green grass feeds 12 (`CATTLE.grass`), and the rest is hay, which is bought by the load and reorders itself unless turned off. Short of hay they lose weight and don't calve, but never die. Weights, prices and calving days are in `src/game/cattle/stock.ts`.
+- **Hauling:** the `cattle` order. The stock trailer pulls up along the fence just past the gate (`Herd.stop`, `saleStop`), so nobody has to back up, and they walk on and off by themselves (`Herd.lead`, `walk`). Stopped halfway, whoever's aboard stays aboard, and going home lets them out first.
+- **Pasture:** `openPasture` takes the first of `PLACES` with nothing standing or parked on it, or none. Machines route round it, and nothing can be built or parked there.
+- **Looks:** `cowshape.ts` builds the body from soft lumps wrapped in one skin, `cow.ts` colors and poses it (hooves stay where they're planted), and `cattle.ts` draws the fence, gate, tank and hay.
+- They move at their own pace however fast the clock runs (`Cattle.update`), and only cows near the view are posed.
+- Tests: `cattle.test.ts`, `market.test.ts`.
+
+## Homes
+
+- Click a parked tool, a tractor or the combine and choose **New home**, then click a bay or open ground. Or click a shed or the barn and pick who lives in each bay. One owner per bay.
+- **Put away** (`H`) takes the tool to its home. **Go home** (`G`) empties the wagon, puts the tool away, then parks the machine. **Leave it here** in the right-click menu drops a tool on the spot and doesn't change its home.
+- If something is in the way, it parks close by and still remembers its home. Homes inside a shed move with the shed.
+
+## Big machines
+
+Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to `most` of each: the 380 Dually, the 640 Quad (it bends in the middle to steer), the 8-bottom plow, the 16-row planter, the 880 Harvester, and the tools below. `MAKES` holds what each machine can do. The models are in `bigrigs.ts` and `wide.ts`.
+
+- Only the big tractors can pull the big plow and planter (`Tractor.pulls`). They can pull everything else too.
+- Big tools fold for the road (`Tool.open`, `Tractor.fold`), standing still at the field to do it. They're too tall for a roof (`fits`), so they live outdoors, and so does the harvester.
+- The big plow and planter swing on a pin behind the tractor. `Tool.frame` is where one really points, and it works the ground from there (`toolPose`), not from the tractor.
+- A strip is four bottoms or rows. Big tools do two or four strips at once: `soil.passesFor` groups the ordinary strips, so big and little machines can share a field. Each four rows shut off on their own, and the harvester's end snouts reach out 30 cm, since a wide head sits skewed in a bend.
+- `CombinePlan` in `harvest.ts` is what sets one combine apart from another. Its corn head is a separate `Head`, with its own fold, and the grain header (`grainhead.ts`) goes on in its place.
+- `Tractor.auger` is where the spout reaches. Everything about unloading works from it.
+- Each tractor adds four lights to the scene, which every surface pays for. That's the reason for the limits; time panning before raising it.
+
+## The rest of the line
+
+`RIGS` in `config.ts` has every tool: what it does, its size, how it hitches and what its work takes. `MODELS` in `stage.ts` says which model draws it (`tillage.ts`, `sprayers.ts`, `haulers.ts`).
+
+- **Disc:** a quicker way than plowing to get stubble ready. It leaves more weeds (`Soil.rough`).
+- **Drills:** wheat needs one, corn needs a planter (`toolFor`). Every farm has an old drill; the air drill does four times as much.
+- **Spraying:** weeds come up with every crop. They hardly matter early and take up to 20% of corn or 14% of wheat by the time the crop is tall, more on disced ground (`weedLoss` in `crop.ts`). There's a window: after the weeds are up, before the crop is too tall to drive over. It needs a dry, calm day. Crops that were up before there were weeds count as clean.
+- `weeds.ts` draws the weeds near the camera, and `soilart.ts` tints the ground between the rows from afar. Sprayed strips turn yellow over a few days.
+- **Grain cart:** 1,000 bushels with its own auger, behind a big tractor. **Gooseneck trailer:** 460 bushels at road speed, behind the pickup only (`truck`).
+- **Pickup:** carries fuel to machines that run low in the field, by itself when it's idle (`Tractor.refill`). It's nobody's real model; keep it, and every machine, free of real names and badges.
+- Shiny metal (roughness 0.2 or less) is left out of the worn-iron photo in `kit.ts`, so chrome and aluminum stay bright.
+
+## Saving
+
+- The farm saves itself every half minute, after days are skipped, and when the page is closed or hidden. **Menu** has "Save now" and "Start a new farm".
+- Saves live in the browser you play in, one farm each. `src/ui/store.ts` writes them. Regular saves use the browser's database, which can't finish while a page closes, so the closing save goes in localStorage (`flat.ts` squeezes it to fit); `Farm.pack()` and `Farm.unpack()` decide what's in them.
+- Everything comes back, half-done jobs included. If the shape of a save ever changes, raise `VERSION` in `farm.ts` and say how to read the old one, or old farms won't open (they are set aside, not deleted).
+- Add `?farm=test` to the address to play a separate farm. Use it for testing, so nobody's real farm gets touched.
+
+## Testing tools
+
+Click the date (or press `J`): jump to any day or hour, season buttons, **Finish every job now**, **Add $100,000**, and buttons that bring on any weather. Jumping changes only the date (`Farm.jump`): no wear, and corn looks as it would that day.
