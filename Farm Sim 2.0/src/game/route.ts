@@ -6,7 +6,7 @@ import { KINDS, depthInBox } from "./buildings";
 import type { Box, Building } from "./buildings";
 import { OBSTACLES, TRACTOR, YARD } from "./config";
 import type { Pose } from "./config";
-import { dubinsPaths, joinPaths, wrapPi } from "./dubins";
+import { dubinsFirst, dubinsPaths, joinPaths, wrapPi } from "./dubins";
 import type { PathPoint } from "./dubins";
 import { FIELDS, REACH, depthIn, fieldAt, inDitch, onVerge, onWay, wooded } from "./land";
 import type { Field, Pt } from "./land";
@@ -18,6 +18,8 @@ const TIGHTEST = 4.8;
 const CELL = 2.5;
 const W = Math.round((REACH.x1 - REACH.x0) / CELL), H = Math.round((REACH.z1 - REACH.z0) / CELL);
 const GRID_PAD = 3.4;
+const CLOSE = 2.5;
+const NONE: never[] = [];
 /** Room to leave around something parked, and for the combine with its wide head. */
 const PARKED = 2.6, PARKED_WIDE = 3.7;
 const TURNS = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2);
@@ -51,13 +53,23 @@ const THROUGH_DITCH = 2;
 const THROUGH_CROP = 7;
 
 type Goal = Pt & { h?: number };
+/** Part of a building, with its heading's cosine and sine at hand: a long search asks about it a million times. */
+interface Solid { at: Pose; box: Box; cos: number; sin: number }
+const solids = (all: Building[], part: "solid" | "walls"): Solid[] => all.flatMap((b) => KINDS[b.kind][part].map((box) => ({ at: { x: b.x, z: b.z, h: b.h }, box, cos: Math.cos(b.h), sin: Math.sin(b.h) })));
+/** Is a spot within `pad` of it? */
+function touches({ at, box, cos, sin }: Solid, x: number, z: number, pad: number): boolean {
+  const dx = x - at.x, dz = z - at.z, f = dx * cos + dz * sin, s = dz * cos - dx * sin, df = Math.max(box[0] - f, f - box[2]), ds = Math.max(box[1] - s, s - box[3]);
+  return df > 0 && ds > 0 ? df * df + ds * ds < pad * pad : Math.max(df, ds) < pad;
+}
 const lengthOf = (p: PathPoint[]): number => p[p.length - 1]!.s;
 const lengthAlong = (p: Pt[]): number => p.reduce((sum, q, i) => i ? sum + Math.hypot(q.x - p[i - 1]!.x, q.z - p[i - 1]!.z) : 0, 0);
 
 export class Roads {
   private cost = bareCost();
-  private solid: { at: Pose; box: Box }[] = [];
-  private walls: { at: Pose; box: Box }[] = [];
+  private solid: Solid[] = [];
+  private walls: Solid[] = [];
+  /** What's solid within CLOSE of any spot in each square, so there's no need to measure to every building on the farm. */
+  private readonly close = new Map<number, Solid[]>();
   /** Is this ground planted, from fresh seed to ripe corn? The farm fills this in; null when there's none anywhere. */
   planted: ((x: number, z: number) => boolean) | null = null;
   /** Is this field being picked just now, so machines come and go on it? The farm fills this in. */
@@ -67,10 +79,23 @@ export class Roads {
   private parked: Pt[] = [];
   private room = PARKED;
 
+  /** The first look at which squares are in which field takes a moment. Better while the farm loads than when the first job is given. */
+  constructor() { FIELDS.forEach(cellsOf); }
+
   /** Call when buildings go up, move or come down. */
   setBuildings(all: Building[]): void {
-    this.solid = all.flatMap((b) => KINDS[b.kind].solid.map((box) => ({ at: b, box })));
-    this.walls = all.flatMap((b) => KINDS[b.kind].walls.map((box) => ({ at: b, box })));
+    this.solid = solids(all, "solid");
+    this.walls = solids(all, "walls");
+    this.close.clear();
+    for (const s of this.solid) {
+      const { at, box } = s, r = Math.max(...box.map(Math.abs)) * 1.5 + CLOSE + CELL * 2;
+      for (let z = at.z - r; z <= at.z + r; z += CELL) for (let x = at.x - r; x <= at.x + r; x += CELL) {
+        const c = cellAt(x, z), p = spot(c);
+        if (c < 0 || depthInBox(at, box, p.x, p.z) < -CLOSE - CELL) continue;
+        const here = this.close.get(c);
+        if (!here) this.close.set(c, [s]); else if (!here.includes(s)) here.push(s);
+      }
+    }
     this.cost = bareCost().slice();
     for (const { at, box } of this.solid) this.fence(at.x, at.z, Math.hypot(box[2] - box[0], box[3] - box[1]) + GRID_PAD, (x, z) => depthInBox(at, box, x, z) > -GRID_PAD, this.cost);
   }
@@ -86,7 +111,7 @@ export class Roads {
 
   /** Is a point within `pad` of something solid, in the woods, or off the land? Driving by hand, only a shed's walls count. */
   blocked(x: number, z: number, pad: number, byHand = false): boolean {
-    return offLand(x, z, pad) || (byHand ? this.walls : this.solid).some((s) => depthInBox(s.at, s.box, x, z) > -pad)
+    return offLand(x, z, pad) || (byHand ? this.walls : pad > CLOSE ? this.solid : this.close.get(cellAt(x, z)) ?? NONE).some((s) => touches(s, x, z, pad))
       || this.parked.some((p) => Math.hypot(p.x - x, p.z - z) < this.room + pad * 0.5);
   }
 
@@ -96,7 +121,7 @@ export class Roads {
   }
 
   private clear(from: Pose, to: Pose, hop = false): PathPoint[] | null {
-    return dubinsPaths(from, to, this.radius).find((path) => {
+    return dubinsFirst(from, to, this.radius, (path) => {
       let corn = 0, ditch = 0;
       for (let i = 0; i < path.length; i += 3) {
         const p = path[i]!;
@@ -105,7 +130,7 @@ export class Roads {
         if (hop && inDitch(p) && (ditch += 0.75) > THROUGH_DITCH) return false;
       }
       return !this.poseBlocked(path[path.length - 1]!);
-    }) ?? null;
+    });
   }
 
   /** Corner points of the easiest way between two spots (A* on a coarse grid). */

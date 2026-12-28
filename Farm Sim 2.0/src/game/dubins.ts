@@ -105,6 +105,12 @@ export function dubinsPaths(from: Pose, to: Pose, r: number): PathPoint[][] {
   return words(from, to, r).sort((a, b) => a.total - b.total).map((w) => sample(from, w, r));
 }
 
+/** The shortest drivable path that passes a test. Draws each one out only if the shorter ones fail. */
+export function dubinsFirst(from: Pose, to: Pose, r: number, ok: (path: PathPoint[]) => boolean): PathPoint[] | null {
+  for (const w of words(from, to, r).sort((a, b) => a.total - b.total)) { const path = sample(from, w, r); if (ok(path)) return path; }
+  return null;
+}
+
 /** The same ways, not drawn out yet: how long each is, and where it gets to after `s` meters. In no order. */
 export function dubinsWays(from: Pose, to: Pose, r: number): { total: number; at: (s: number) => Pose; path: () => PathPoint[] }[] {
   return words(from, to, r).map((w) => ({

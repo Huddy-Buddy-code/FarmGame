@@ -152,6 +152,9 @@ Moving the view must stay smooth at every zoom. The graphics card is the limit, 
 - Set the picture's size before every single measurement (a tab can quietly shrink it), check that corn is really standing (`soil.stand(day)`), and use a fresh browser tab for each version.
 - Check what else is using the card first (`nvidia-smi pmon -c 1`): the game open in another browser is enough to ruin the numbers.
 - Never work out what can't be seen. In the ground's shader use `speck`, `cloudy` and `stones`, which cost nothing once finer than a pixel, and keep yard and road work inside their `if`s. `thin` in `scatter.ts` hides plants too small to see; `Country.thin` draws the woods with fewer, bigger leaves from high up.
+- `seen.ts` works out what's in view. Scattered plants (`Patch`) and the ground (`Pieces`) are cut into squares, and only the squares in view are drawn. Give anything new that's scattered a `where`, so it's skipped off its fields too.
+- Lamps share a fixed set of lights (`Spots` in `lights.ts`). Never add a light with a machine: a different number of lights makes the card rebuild every shader, which froze the game for seconds.
+- Spread big redraws over several frames (the weed map in `weeds.ts`, the wide ground maps in `trace.ts`), and stop a search as soon as the answer can't change (`dubinsFirst`, `nextPass`).
 - The ground draws after everything solid, so nothing is spent on what trees and roofs hide.
 
 ## Commits

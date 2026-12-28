@@ -94,6 +94,14 @@ describe("weeds", () => {
     expect(f.jobFor(s)).toBe("harvest"); expect(f.whyNot("spray", s)).toBe("Already sprayed");
   });
 
+  it("are drawn the same a slice at a time as all at once", () => {
+    const { f, a } = farm(); weeds(f, "corner"); a.give({ kind: "spray", field: "corner" });
+    runUntil(f, () => f.soil("corner").treated > 0, 20000); run(f, 300);
+    const s = f.soil("corner"), n = 64, whole = new Uint8Array(n * n), bits = new Uint8Array(n * n), { center } = s.field, at = [center.x - 160, center.z - 160, 5, 5] as const;
+    s.picture(whole, n, ...at); for (let j = 0; j < n; j += 4) s.picture(bits, n, ...at, j, j + 4);
+    expect(bits).toEqual(whole); expect(new Set(whole).size).toBeGreaterThan(1);
+  });
+
   it("can't be sprayed too early, too late or in the wind, and the season is remembered", () => {
     const { f } = farm(), s = f.soil("corner");
     weeds(f, "corner"); const { from, to } = f.sprayDays(s);

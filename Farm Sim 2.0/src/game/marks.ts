@@ -62,7 +62,7 @@ export class Marks {
       // The longer it is, the less it may turn, or it would cut the corner of a wide bend.
       const straight = Math.cos(Math.min(0.08, 0.12 / s));
       if ((sx * mx + sz * mz) / (s * moved) > straight && (ex * qx + ez * qz) / (Math.hypot(ex, ez) * Math.hypot(qx, qz)) > straight) {
-        D.set([ax, az, bx, bz], o + 4); D[o + 9] = d; D[o + 11] = time;
+        D[o + 4] = ax; D[o + 5] = az; D[o + 6] = bx; D[o + 7] = bz; D[o + 9] = d; D[o + 11] = time;
         extended = true;
       }
     }

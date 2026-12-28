@@ -7,12 +7,14 @@
  */
 import * as THREE from "three";
 import { BIG_BOTTOMS, BOTTOMS, FURROW } from "../game/config";
+import { FIELDS } from "../game/land";
 import { CORN_GL, cornIs } from "./corn";
 import { WEED_GL, weedsAre } from "./weeds";
 import { NOISE } from "./kit";
 import { shade } from "./looks";
 import { SNOW_GL, lying } from "./snow";
 import { scatter } from "./scatter";
+import { Pieces } from "./seen";
 import { BEND, TRACE, traced } from "./trace";
 import { soften } from "./treeshade";
 
@@ -87,6 +89,9 @@ export const EARTH = /* glsl */ `uniform float uNow, uWet;
   }`;
 
 export interface SoilMaps { soil: THREE.Texture; now: { value: number } }
+
+/** The highest a ridge of soil gets, in meters. */
+const TALLEST = "0.42";
 
 /** Finest spacing of the ground mesh, and how many steps it reaches each way before doubling. */
 const STEP = 0.105, REACH = 192, RINGS = 3;
@@ -219,7 +224,9 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
 
         // Clods and ridges throw their own shadows across the soil.
         float h0 = relief(p), climb = uSun.y / max(length(uSun.xz), 0.05), dark = 0.0; vec2 toSun = normalize(uSun.xz);
-        float reach = 0.018 + px * 0.5; if (uDeep < 0.06 || plowed > 0.01) for (int i = 0; i < 11; i++) { dark = max(dark, (relief(p + toSun * reach) - h0 - reach * climb) / (0.012 + reach * 0.16)); reach *= 1.46; }
+        // Nothing out there stands higher than this, so past where the light clears it there's no shade to find.
+        float most = ${TALLEST} + amp - h0;
+        float reach = 0.018 + px * 0.5; if (uDeep < 0.06 || plowed > 0.01) for (int i = 0; i < 11; i++) { if (dark >= 1.0 || reach * climb > most) break; dark = max(dark, (relief(p + toSun * reach) - h0 - reach * climb) / (0.012 + reach * 0.16)); reach *= 1.46; }
         sunlit = 1.0 - clamp(dark, 0.0, 1.0) * mix(0.5, 1.0, plowed);
         nook = mix(1.0, (0.42 + 0.58 * smoothstep(-0.19, 0.06, big)) * (0.45 + 0.75 * smoothstep(0.08, 0.6, lump)), plowed);
         // Freshly sheared faces have a wet shine before they dry.
@@ -255,6 +262,16 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   return mesh;
+}
+/** Cut that sheet into pieces: each fine ring in 8 by 8, and one for each of the wide rings outside. */
+export function fieldPieces(mesh: THREE.Mesh): Pieces {
+  const corners = (REACH * 2 + 1) ** 2, wide = 97 ** 2;
+  return new Pieces(mesh, STEP, (x, z, corner) => {
+    const ring = Math.floor(corner / corners);
+    if (ring >= RINGS) return 1000 + Math.floor((corner - RINGS * corners) / wide);
+    const size = (REACH / 4) * 2 ** ring;
+    return ring * 100 + (Math.floor(z / size) + 4) * 8 + Math.floor(x / size) + 4;
+  }, FIELDS.map(() => true));
 }
 
 /** A lump of earth: a squashed, knocked-about ball. */
@@ -326,11 +343,11 @@ export class Curl {
 }
 
 /** Loose clods lying on the turned ground. Always there, shown once it's plowed. */
-export function looseClods(maps: SoilMaps, rnd: () => number): THREE.Group {
+export function looseClods(maps: SoilMaps, rnd: () => number, on: boolean[]): THREE.Group {
   const group = new THREE.Group();
   for (const [count, across, detail, lo, hi] of [[30000, 64, 0, 0.022, 0.065], [17000, 96, 1, 0.055, 0.15]] as const) {
     group.add(scatter({
-      across, count, shape: clodGeometry(2 + detail * 5, detail), uniforms: { uNow: maps.now, uWet: shade.uWet }, head: FIELD_HEIGHT, fragmentHead: EARTH,
+      across, count, where: on, shape: clodGeometry(2 + detail * 5, detail), uniforms: { uNow: maps.now, uWet: shade.uWet }, head: FIELD_HEIGHT, fragmentHead: EARTH,
       place: () => ({ x: rnd() * across, z: rnd() * across, turn: rnd() * 6.28, size: lo + (hi - lo) * rnd() ** 2.4, tall: 0.75 + rnd() * 0.4, leanX: 0, leanZ: 0, tone: rnd() }),
       vertex: /* glsl */ `vec4 f = trace(root, 0.0); f.b = min(f.b, 1.0);
         keep *= smoothstep(0.5, 0.8, f.g) * (1.0 - 0.75 * smoothstep(2.2, 2.8, f.g)) * (1.0 - 0.9 * smoothstep(0.2, 0.6, f.b));

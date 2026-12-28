@@ -160,7 +160,7 @@ const WEED_GL = /* glsl */ `vec3 weedColor(vec2 part, float luck, float x, vec2 
 export function roughGrass(plan: THREE.IUniform, home: string): THREE.Mesh {
   const rnd = seeded(61), across = 64;
   return scatter({
-    across, count: 17000, shape: weedShape(7, 1, 1), upright: true, fine: true, uniforms: { tPlan: plan, uGreen: shade.uGreen, ...yarded }, head: `attribute vec2 aPart; uniform sampler2D tPlan; uniform float uGreen; ${GRASS} ${YARD_GL} ${WEED_GL}`,
+    across, count: 17000, where: "off", tall: 2, shape: weedShape(7, 1, 1), upright: true, fine: true, uniforms: { tPlan: plan, uGreen: shade.uGreen, ...yarded }, head: `attribute vec2 aPart; uniform sampler2D tPlan; uniform float uGreen; ${GRASS} ${YARD_GL} ${WEED_GL}`,
     place: () => ({ x: rnd() * across, z: rnd() * across, turn: rnd() * 6.28, size: 0.7 + rnd() * 0.7, tall: 0.8 + rnd() * 0.5, leanX: (rnd() - 0.5) * 0.3, leanZ: (rnd() - 0.5) * 0.3, tone: rnd() }),
     vertex: /* glsl */ `vec4 land = landAt(root); vec4 plan = homePlan(root); vec3 grown = growthAt(root), wear = wearAt(root); float luck = hash21(aSpot.xy * 3.7);
       float edge = smoothstep(-1.7, -0.8, land.r) * step(land.r, 0.3), ditch = smoothstep(-5.6, -4.2, land.g) * smoothstep(-1.2, -2.2, land.g), wild_ = smoothstep(0.6, 0.72, vnoise(root * 0.13 + 80.0) * 0.7 + vnoise(root * 0.5) * 0.3) * smoothstep(-1.4, -2.2, land.g) * step(land.r, -0.5);

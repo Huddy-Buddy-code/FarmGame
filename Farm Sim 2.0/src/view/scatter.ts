@@ -6,6 +6,8 @@
  */
 import * as THREE from "three";
 import { NOISE } from "./kit";
+import { Patch } from "./seen";
+import type { Where } from "./seen";
 import { shade } from "./looks";
 import { lying } from "./snow";
 import { TRACE, traced } from "./trace";
@@ -19,11 +21,19 @@ const thinning: { mesh: THREE.Mesh; gone: number }[] = [];
 /** Skip what's too small to see from here. The camera sits just under `zoom` above the ground. */
 export function thin(zoom: number): void { for (const t of thinning) t.mesh.visible = zoom * 0.95 - 8 < t.gone; }
 
+export const patches: Patch[] = [];
+/** Hand over only the pieces in view. */
+export function sift(zoom: number): void { for (const p of patches) p.update(scatterAt.value.x, scatterAt.value.y, 1 + zoom * 0.05); }
+
 export interface Bit { x: number; z: number; turn: number; size: number; tall: number; leanX: number; leanZ: number; tone: number }
 
 interface Options {
   /** Width of the patch in meters. Bits repeat at this spacing, so make it big. */
   across: number; count: number; shape: THREE.BufferGeometry;
+  /** Where any of it can be. */
+  where: Where;
+  /** How far a piece reaches from its foot, its shadow included. */
+  tall?: number;
   place: (i: number) => Bit | null;
   /** GLSL. Given `root`, `tone`, `keep`, `lift` and the local `p`, change them and `tint`. */
   vertex: string;
@@ -46,8 +56,6 @@ export function scatter(o: Options): THREE.Mesh {
   g.setAttribute("position", o.shape.attributes.position!); g.setAttribute("normal", o.shape.attributes.normal!); g.setIndex(o.shape.index);
   for (let i = 0; i < o.count; i++) { const b = o.place(i); if (b) { spot.push(b.x, b.z, b.turn, b.size); more.push(b.tall, b.leanX, b.leanZ, b.tone); } }
   if (o.shape.attributes.aPart) g.setAttribute("aPart", o.shape.attributes.aPart);
-  g.setAttribute("aSpot", new THREE.InstancedBufferAttribute(new Float32Array(spot), 4)); g.setAttribute("aMore", new THREE.InstancedBufferAttribute(new Float32Array(more), 4));
-  g.instanceCount = spot.length / 4;
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, side: o.upright ? THREE.DoubleSide : THREE.FrontSide });
   const shape = (s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }): void => {
     Object.assign(s.uniforms, traced, { uAt: scatterAt, uWind: wind, uSnow: shade.uSnow, uDeep: lying.uDeep }, o.uniforms);
@@ -77,6 +85,7 @@ export function scatter(o: Options): THREE.Mesh {
   // Without its own key, three.js would reuse one kind's shader for another.
   m.customProgramCacheKey = () => o.vertex + (o.fragment ?? "") + o.across;
   const mesh = new THREE.Mesh(g, m);
+  patches.push(new Patch(mesh, o.across, spot, more, o.tall ?? 1.5, o.where));
   if (o.fine) { m.depthWrite = false; mesh.renderOrder = 1; }
   mesh.frustumCulled = false;
   if (o.fade === undefined) thinning.push({ mesh, gone: o.across * 0.72 });

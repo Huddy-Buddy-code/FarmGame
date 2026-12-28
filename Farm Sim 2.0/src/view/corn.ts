@@ -192,12 +192,14 @@ export class CornField {
   private readonly wide: THREE.Mesh;
   private readonly edges: THREE.Mesh;
   private readonly litter = FIELDS.map(() => 0.2);
+  /** Which fields have a crop standing. */
+  private readonly standing = FIELDS.map(() => false);
 
   constructor(r: THREE.WebGLRenderer, rnd: () => number) {
     const bit = (x: number, z: number, size = 1): Bit => ({ x, z, turn: rnd() * 6.283, size, tall: 1, leanX: 0, leanZ: 0, tone: rnd() });
     const GAP = 0.25, across = NEAR / GAP;
     this.near = scatter({
-      across: NEAR, count: across * (NEAR / 0.8), shape: plant(rnd, 8), upright: true, fade: "", uniforms: { ...cornIs, uSun: shade.uSun }, head: `attribute vec4 aPart; uniform vec3 uSun; ${IN_ROW} ${CORN_GL} ${LEVELS}`,
+      across: NEAR, count: across * (NEAR / 0.8), where: this.standing, tall: 4, shape: plant(rnd, 8), upright: true, fade: "", uniforms: { ...cornIs, uSun: shade.uSun }, head: `attribute vec4 aPart; uniform vec3 uSun; ${IN_ROW} ${CORN_GL} ${LEVELS}`,
       place: (i) => bit(((i % across) + 0.5 + (rnd() - 0.5) * 0.4) * GAP, (Math.floor(i / across) + 0.5) * 0.8 + (rnd() - 0.5) * 0.05),
       vertex: /* glsl */ `root = inRow(root); vec4 corn = cornAt(root), under = trace(root, 0.0);
         keep = (1.0 - wheaty) * step(0.0, landAt(root).r) * step(0.02 + 0.96 * hash21(floor(root * vec2(5.0, 1.25))), nearHere(root)) * step(0.03, corn.x) * step(2.3, under.g) * step(under.b, 1.2);
@@ -220,7 +222,7 @@ export class CornField {
     // Wheat, close up. Where it's been cut, the bottoms of the stems are left as stubble.
     const EACH = 0.28, many = NEAR / EACH;
     this.stems = scatter({
-      across: NEAR, count: many * many, shape: tuft(rnd, 5, EACH * 1.15), upright: true, fade: "", uniforms: { ...cornIs, uSun: shade.uSun }, head: `attribute vec4 aPart; uniform vec3 uSun; ${CORN_GL} ${LEVELS}`,
+      across: NEAR, count: many * many, where: FIELDS.map(() => true), tall: 2, shape: tuft(rnd, 5, EACH * 1.15), upright: true, fade: "", uniforms: { ...cornIs, uSun: shade.uSun }, head: `attribute vec4 aPart; uniform vec3 uSun; ${CORN_GL} ${LEVELS}`,
       place: (i) => bit(((i % many) + 0.5 + (rnd() - 0.5) * 0.8) * EACH, (Math.floor(i / many) + 0.5 + (rnd() - 0.5) * 0.8) * EACH),
       vertex: /* glsl */ `vec4 corn = cornAt(root), under = trace(root, 0.0);
         float stands = step(0.03, corn.x) * step(2.3, under.g) * step(under.b, 1.2), stub = step(under.g, 0.4) * step(0.12 + 0.5 * tone, min(corn.w, 1.0));
@@ -250,7 +252,7 @@ export class CornField {
     const cards = (size: number, long: number, apart: number, shows: string, round?: Bit[], between = false): THREE.Mesh => {
       const cols = Math.round(size / long), rows = Math.round(size / apart), varying = "varying vec3 vRow; varying vec2 vRoot, vSide; varying float vKind, vOdd;", wide = round ? "aSpot.z" : f1(long);
       return scatter({
-        across: size, count: round?.length ?? cols * rows, shape: card, upright: true, fade: "", shadow: true, noShadow: between ? "true" : round ? "aMore.y > 0.5" : `mod(floor(root.y / ${f1(apart)}), 2.0) > 0.5`, uniforms: { ...cornIs, tRow: photo, tUp: photoUp },
+        across: size, count: round?.length ?? cols * rows, where: this.standing, tall: 16, shape: card, upright: true, fade: "", shadow: true, noShadow: between ? "true" : round ? "aMore.y > 0.5" : `mod(floor(root.y / ${f1(apart)}), 2.0) > 0.5`, uniforms: { ...cornIs, tRow: photo, tUp: photoUp },
         head: `${varying} ${CORN_GL}`, fragmentHead: `${varying} uniform sampler2D tRow, tUp; uniform vec3 uAt; ${NOISE} ${CORN_GL} ${LEVELS}`,
         place: (i) => round?.[i] ?? bit(((i % cols) + 0.5) * long, (Math.floor(i / cols) + (between ? 1 : 0.5)) * apart),
         vertex: /* glsl */ `vec4 corn = cornAt(root);
@@ -296,7 +298,7 @@ export class CornField {
     let any = false, corn = false, wheat = false;
     farm.soils.forEach((s, i) => {
       const c = s.stand(farm.moment), v = cornIs.uCorn.value[i]!, w = s.crop === "wheat";
-      cornIs.uKind.value[i] = Number(w); wheat ||= w;
+      cornIs.uKind.value[i] = Number(w); wheat ||= w; this.standing[i] = c !== null && c.height > 0.02;
       this.litter[i] = c ? 1 : Math.min(this.litter[i]!, farm.moment < 110 ? 1 - (0.8 * farm.moment) / 110 : 1);
       if (!c) { v.set(0, 0, 0, this.litter[i]!); return; }
       any ||= c.height > 0.02; corn ||= !w;

@@ -16,7 +16,7 @@ import { beside } from "../game/tractor";
 import { Tractor } from "../game/tractor";
 import type { Tool, Unit } from "../game/tractor";
 import { Clutter } from "./clutter";
-import { CornField, YAW } from "./corn";
+import { CornField, YAW, cornIs } from "./corn";
 import { Country } from "./country";
 import { Effects } from "./effects";
 import { Finish } from "./finish";
@@ -25,6 +25,9 @@ import { CartModel, TrailerModel, pickupShape } from "./haulers";
 import { BigSprayerModel, SprayerModel } from "./sprayers";
 import { AirDrillModel, DiscModel, DrillModel } from "./tillage";
 import { BigPlanterModel, HARVESTER } from "./wide";
+import { sift } from "./scatter";
+import { look } from "./seen";
+import { Spots } from "./lights";
 import { seeded } from "./kit";
 import type { MachineSkin } from "./kit";
 import { Ground } from "./ground";
@@ -101,6 +104,7 @@ export class Stage {
   private readonly farm: Farm;
   readonly country = new Country();
   private readonly finish = new Finish();
+  private readonly spots = new Spots(this.scene);
   readonly skies = new Skies();
   private readonly was = new THREE.Vector3();
   private time = 0;
@@ -315,8 +319,9 @@ export class Stage {
     // Snow settles on machines left out, and shakes off the ones at work.
     const snow = this.skies.snow;
     for (const m of [...this.tractors, ...this.tools]) { const by = m.unit instanceof Tractor ? m.unit : m.unit.by; m.skin.frost = snow < 0.01 || by?.engineOn || farm.shedAt((by ?? m.unit).pose) ? 0 : snow; }
-    this.corn.update(farm, this.zoom); this.weeds.update(farm, this.zoom, real); this.country.thin(this.zoom);
+    this.corn.update(farm, this.zoom); this.weeds.update(farm, this.zoom); this.country.thin(this.zoom);
     // Loose clods are costly, and only show on turned ground that isn't under tall corn.
+    farm.soils.forEach((s, i) => { this.scenery.turned[i] = s.share(1) > 0 || (s.share(2) > 0 && (s.stand(farm.day)?.height ?? 9) < 1.2); this.scenery.stubbly[i] = s.share(0) > 0 && !cornIs.uKind.value[i]; });
     this.scenery.clods.visible = this.skies.snow < 0.5 && farm.soils.some((s) => (s.share(1) > 0 || (s.stand(farm.day)?.height ?? 9) < 1.2) && depthIn(s.field, this.focus) > -70);
     this.structures.update(farm, this.picked, real);
     this.clutter.update(farm);
@@ -348,6 +353,7 @@ export class Stage {
     this.camera.lookAt(this.eye);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
+    look(this.camera, this.eye.y); sift(this.zoom); this.ground.show(); this.spots.update();
     this.effects.uniforms.uPx.value = (window.innerHeight * this.renderer.getPixelRatio()) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     this.finish.render(this.renderer, this.scene, this.camera, this.eye, this.zoom, this.time, 1 - this.night * 0.88);
   }

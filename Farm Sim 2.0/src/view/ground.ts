@@ -15,8 +15,9 @@ import { NOISE, seeded } from "./kit";
 import { COUNTRY, PHOTO } from "./country";
 import { shade } from "./looks";
 import { groundMesh, level } from "./relief";
+import { Pieces } from "./seen";
 import { SNOW_GL, lying } from "./snow";
-import { Curl, MESH_JUMP, bakeSoil, buildField, lin } from "./soilart";
+import { Curl, MESH_JUMP, bakeSoil, buildField, fieldPieces, lin } from "./soilart";
 import type { SoilMaps } from "./soilart";
 import { BEND, TRACE, Traces, traced } from "./trace";
 import { soften } from "./treeshade";
@@ -109,6 +110,7 @@ export class Ground {
   private readonly now = { value: 0 };
   private readonly traces: Traces;
   private readonly field: THREE.Mesh;
+  private readonly fieldPieces: Pieces; private readonly topPieces: Pieces;
   private readonly middle = { value: new THREE.Vector2() };
   /** The earth rolling off each tractor's plow, made as they turn up. */
   private readonly curls: { curl: Curl; travelled: number; last: Pose | null; bite: number }[] = [];
@@ -124,11 +126,11 @@ export class Ground {
     traced.tLand.value = this.land;
     this.soilMaps = { soil: bakeSoil(renderer), now: this.now };
     this.field = buildField(this.soilMaps, this.middle);
-    this.group.add(this.field);
-    this.buildTop();
+    this.group.add(this.field); this.fieldPieces = fieldPieces(this.field);
+    this.topPieces = this.buildTop();
   }
 
-  private buildTop(): void {
+  private buildTop(): Pieces {
     const m = new THREE.MeshStandardMaterial({ roughness: 1 });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, traced, shade, yarded, shots, lying, { tPlan: { value: this.plan }, tSoil: { value: this.soilMaps.soil }, uFallen: shade.uFallen, tGrass: { value: this.grass } });
@@ -314,7 +316,11 @@ export class Ground {
     top.renderOrder = this.field.renderOrder = 0.5;
     top.receiveShadow = true;
     this.group.add(top);
+    return new Pieces(top, 1, (x, z) => Math.floor((x + 5e4) / 64) * 4096 + Math.floor((z + 5e4) / 64), "off");
   }
+
+  /** Draw only the ground in view. */
+  show(): void { this.fieldPieces.update(this.middle.value.x, this.middle.value.y); this.topPieces.update(0, 0); }
 
   /** Catch up with what the machines did. (x, z) is where the camera is looking. */
   update(farm: Farm, x: number, z: number): void {

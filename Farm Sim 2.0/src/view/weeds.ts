@@ -40,13 +40,13 @@ function weed(): THREE.BufferGeometry {
 
 export class Weeds {
   readonly mesh: THREE.Mesh;
-  private readonly seen: { soil: SoilGrid; version: number }[] = [];
-  private wait = 0;
+  private readonly weedy = FIELDS.map(() => false);
+  private readonly seen: { soil: SoilGrid; version: number; row: number }[] = [];
 
   constructor(rnd: () => number) {
     const GAP = 0.42, across = Math.round(NEAR / GAP);
     this.mesh = scatter({
-      across: NEAR, count: across * across, shape: weed(), upright: true, fade: "", uniforms: { ...cornIs, ...weedsAre }, head: `attribute vec4 aPart; ${CORN_GL} ${WEED_GL}`,
+      across: NEAR, count: across * across, where: this.weedy, shape: weed(), upright: true, fade: "", uniforms: { ...cornIs, ...weedsAre }, head: `attribute vec4 aPart; ${CORN_GL} ${WEED_GL}`,
       place: (i) => ({ x: ((i % across) + rnd()) * GAP, z: (Math.floor(i / across) + rnd()) * GAP, turn: rnd() * 6.283, size: 0.7 + rnd() * 0.7, tall: 0.7 + rnd() * 0.8, leanX: 0, leanZ: 0, tone: rnd() }),
       // They come up in patches, a few at first.
       vertex: /* glsl */ `vec2 weed = weedAt(root); vec4 under = trace(root, 0.0), corn = cornAt(root); float much = weed.x + weed.y, dying = step(weed.x, weed.y), patch_ = 0.45 * vnoise(root * 0.13) + 0.55 * vnoise(root * 0.6 + 4.0);
@@ -59,17 +59,19 @@ export class Weeds {
     this.mesh.receiveShadow = false;
   }
 
-  update(farm: Farm, zoom: number, real: number): void {
-    let any = false; this.wait -= real;
+  update(farm: Farm, zoom: number): void {
+    let any = false;
     farm.soils.forEach((s, i) => {
-      const w = s.growths(farm.moment); weedsAre.uWeed.value[i]!.set(w.green, w.dying); any ||= w.green + w.dying > 0.004;
-      const was = this.seen[i];
-      if (was?.soil === s && (was.version === s.treated || this.wait > 0)) return;
-      this.seen[i] = { soil: s, version: s.treated };
-      const b = cornIs.uBox.value[i]!; s.picture((done.image.data as Uint8Array).subarray(i * DOTS * DOTS, (i + 1) * DOTS * DOTS), DOTS, b.x, b.z, (b.y - b.x) / DOTS, (b.w - b.z) / DOTS);
-      done.addLayerUpdate(i); done.needsUpdate = true;
+      const w = s.growths(farm.moment); weedsAre.uWeed.value[i]!.set(w.green, w.dying); this.weedy[i] = w.green + w.dying > 0.004; any ||= this.weedy[i]!;
+      let was = this.seen[i];
+      // All at once the first time. After that a slice each frame, since doing the lot would hold up the picture.
+      const first = was?.soil !== s, rows = first ? DOTS : DOTS / 16;
+      if (first) was = this.seen[i] = { soil: s, version: s.treated, row: 0 };
+      else if (was!.row === DOTS && was!.version !== s.treated) { was!.version = s.treated; was!.row = 0; }
+      if (was!.row === DOTS) return;
+      const b = cornIs.uBox.value[i]!; s.picture((done.image.data as Uint8Array).subarray(i * DOTS * DOTS, (i + 1) * DOTS * DOTS), DOTS, b.x, b.z, (b.y - b.x) / DOTS, (b.w - b.z) / DOTS, was!.row, was!.row += rows);
+      if (was!.row === DOTS) { done.addLayerUpdate(i); done.needsUpdate = true; }
     });
-    if (this.wait <= 0) this.wait = 0.2;
     this.mesh.visible = any && zoom < 40;
   }
 }

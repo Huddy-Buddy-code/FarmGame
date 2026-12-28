@@ -234,6 +234,8 @@ export class Traces {
   });
   private printed = false;
   private winter = 0;
+  /** Which of the wide maps gets its smaller copies redone next. */
+  private turn = 0;
   private stale = false;
   private readonly empty = new THREE.Scene();
   private readonly cam = new THREE.Camera();
@@ -296,13 +298,15 @@ export class Traces {
       fresh.push(o);
       for (let k = 0; k < 8; k += 2) { x0 = Math.min(x0, f[o + k]!); x1 = Math.max(x1, f[o + k]!); z0 = Math.min(z0, f[o + k + 1]!); z1 = Math.max(z1, f[o + k + 1]!); }
     }
+    this.turn = (this.turn % (MAPS.length - 1)) + 1;
     this.levels.forEach((l, i) => {
       l.target.texture.generateMipmaps = false;
       const whole = i === MAPS.length - 1, cx = whole ? LAND.x0 + LAND.size / 2 : x, cz = whole ? LAND.z0 + LAND.size / 2 : z;
       for (const rect of l.center(cx, cz)) this.paint(l, rect, marks.data, marks.near(rect.x, rect.y, rect.x + rect.z, rect.y + rect.w).map((id) => id * STRIDE), true);
       if (fresh.length) for (const rect of l.pieces(x0, z0, x1, z1)) this.paint(l, rect, f, fresh, false);
       l.target.texture.generateMipmaps = true;
-      if (!l.stale) return;
+      // The nearest map every time. The wide ones take turns: that's a lot of dots to go over, and a few hundredths of a second late doesn't show from up there.
+      if (!l.stale || (i && i !== this.turn)) return;
       l.stale = false;
       r.setRenderTarget(l.target);
       r.render(this.empty, this.cam); // drawing nothing still refreshes the smaller copies used from afar

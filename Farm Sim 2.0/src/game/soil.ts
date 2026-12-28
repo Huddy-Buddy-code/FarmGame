@@ -289,9 +289,9 @@ export class SoilGrid {
   }
   /** Goes up whenever a spot is sprayed, or the crop that was sprayed is gone. */
   treated = 0;
-  /** Draw where it's been sprayed: `n` by `n` dots, the first at (x, z), so far apart each way. */
-  picture(out: Uint8Array, n: number, x: number, z: number, dx: number, dz: number): void {
-    for (let j = 0; j < n; j++) { const row = Math.floor((z + (j + 0.5) * dz - this.z0) / CELL); for (let i = 0; i < n; i++) { const c = Math.floor((x + (i + 0.5) * dx - this.x0) / CELL); out[j * n + i] = row >= 0 && row < this.rows && c >= 0 && c < this.cols && this.sprayed[row * this.cols + c] ? 255 : 0; } }
+  /** Draw where it's been sprayed: `n` by `n` dots, the first at (x, z), so far apart each way. Only the rows from `j0` up to `j1`. */
+  picture(out: Uint8Array, n: number, x: number, z: number, dx: number, dz: number, j0 = 0, j1 = n): void {
+    for (let j = j0; j < j1; j++) { const row = Math.floor((z + (j + 0.5) * dz - this.z0) / CELL); for (let i = 0; i < n; i++) { const c = Math.floor((x + (i + 0.5) * dx - this.x0) / CELL); out[j * n + i] = row >= 0 && row < this.rows && c >= 0 && c < this.cols && this.sprayed[row * this.cols + c] ? 255 : 0; } }
   }
   /** Winter took whatever was still standing. */
   lose(): boolean { if (!this.count[PLANTED]) return false; this.finish("harvest"); return true; }
@@ -336,7 +336,15 @@ export class SoilGrid {
     let lo = Infinity, hi = -Infinity, bare = 0, gap = 0, after = 0;
     // The same again for what's still whole, leaving out scraps missed at the corners.
     let first = Infinity, last = -Infinity, wide = 0, next = 0;
-    for (let a = from; a <= to; a += CELL) {
+    let start = from, end = to;
+    // A straight pass is only worth looking at where it crosses the field.
+    if (!lap) for (const [at, way, min, max] of [[s.at.x, Math.cos(s.h), this.x0, this.x0 + this.cols * CELL], [s.at.z, Math.sin(s.h), this.z0, this.z0 + this.rows * CELL]] as const) {
+      if (Math.abs(way) < 1e-6) continue;
+      const a = (min - half - at) / way, b = (max + half - at) / way;
+      start = Math.max(start, Math.min(a, b) - half); end = Math.min(end, Math.max(a, b) + half);
+    }
+    for (let a = from; a <= end; a += CELL) {
+      if (a < start) continue;
       const p = lap ? onLap(lap, a) : { x: s.at.x + Math.cos(s.h) * a, z: s.at.z + Math.sin(s.h) * a, h: s.h }, cos = Math.cos(p.h), sin = Math.sin(p.h);
       let here = 0;
       for (let c = -half + 0.2; c < half; c += CELL) {

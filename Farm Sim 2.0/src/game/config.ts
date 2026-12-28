@@ -110,7 +110,6 @@ export const FOLD_SECONDS = 9;
 /** Tools by kind: what to call one, and how far the ordinary one reaches. */
 export const TOOLS = Object.fromEntries((["plow", "disc", "planter", "drill", "sprayer", "wagon", "head"] as const).map((k) => [k, RIGS[k]])) as Record<ToolKind, Rig>;
 /** From the tractor's axle to the middle of the ordinary wagon. */
-export const WAGON_REACH = RIGS.wagon.pin! + RIGS.wagon.tongue!;
 export const PLOW_PIN = RIGS.bigplow.pin!, PLANTER_PIN = RIGS.bigplanter.pin!;
 /** Where the combine's auger lets grain fall: ahead of its axle, and off its left side. */
 export interface Auger { ahead: number; side: number }

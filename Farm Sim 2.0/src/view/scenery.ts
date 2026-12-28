@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { YARD, YARD_TREES } from "../game/config";
+import { FIELDS } from "../game/land";
 import { Kit, propMaterial, seeded } from "./kit";
 import type { Finish } from "./kit";
 import { GRASS } from "./grass";
@@ -257,14 +258,16 @@ export class Scenery {
 
   /** Loose clods on turned ground. Hidden when there's none in sight. */
   clods!: THREE.Group;
+  /** Which fields have turned ground, and which have stubble. */
+  readonly turned = FIELDS.map(() => false); readonly stubbly = FIELDS.map(() => false);
   private plants(ground: Ground, rnd: () => number): void {
     const bit = (across: number, size: number, tall: number, lean: number): Bit => ({ x: rnd() * across, z: rnd() * across, turn: rnd() * 6.28, size, tall, leanX: (rnd() - 0.5) * lean, leanZ: (rnd() - 0.5) * lean, tone: rnd() });
     // Cut corn stalks, in rows. They go under as the plow passes.
     const ACROSS = 96, STEP = 0.24, perRow = ACROSS / STEP, rows = ACROSS / 0.8;
     const stalk = new THREE.CylinderGeometry(0.026, 0.046, 0.34, 4, 1, true).translate(0, 0.17, 0);
-    this.clods = looseClods(ground.soilMaps, rnd);
+    this.clods = looseClods(ground.soilMaps, rnd, this.turned);
     this.group.add(this.clods, scatter({
-      across: ACROSS, count: perRow * rows, shape: stalk, upright: true,
+      across: ACROSS, count: perRow * rows, where: this.stubbly, shape: stalk, upright: true,
       place: (i) => (rnd() < 0.18 ? null : { ...bit(1, 1, 0.6 + rnd() * 0.8, 0.7), x: ((i % perRow) + 0.3 + rnd() * 0.4) * STEP, z: (Math.floor(i / perRow) + 0.5) * 0.8 + (rnd() - 0.5) * 0.12 }),
       head: `${IN_ROW} ${CORN_GL}`, uniforms: cornIs,
       vertex: /* glsl */ `root = inRow(root); vec4 soil = trace(root, 0.0), was = cornAt(root);
@@ -306,8 +309,8 @@ export class Scenery {
     const home = `(texture2D(tPlan, (root - ${vec(YARD.x0, YARD.z0)}) / ${vec(YARD.x1 - YARD.x0, YARD.z1 - YARD.z0)}) * step(0.0, min(min(root.x - ${YARD.x0.toFixed(1)}, ${YARD.x1.toFixed(1)} - root.x), min(root.y - ${YARD.z0.toFixed(1)}, ${YARD.z1.toFixed(1)} - root.y))))`;
     this.group.add(
       roughGrass({ value: ground.plan }, home),
-      scatter({ across: 96, count: 62000, shape: tuft(8, 0.34, 0.008), upright: true, fine: true, uniforms, head, place: () => bit(96, 0.85 + rnd() * 0.45, 1, 0.1), vertex }),
-      scatter({ across: 40, count: 46000, shape: tuft(9, 0.22, 0.0055), upright: true, fine: true, uniforms, head, place: () => bit(40, 0.75 + rnd() * 0.4, 1, 0.1), vertex }),
+      scatter({ across: 96, count: 62000, where: "off", shape: tuft(8, 0.34, 0.008), upright: true, fine: true, uniforms, head, place: () => bit(96, 0.85 + rnd() * 0.45, 1, 0.1), vertex }),
+      scatter({ across: 40, count: 46000, where: "off", shape: tuft(9, 0.22, 0.0055), upright: true, fine: true, uniforms, head, place: () => bit(40, 0.75 + rnd() * 0.4, 1, 0.1), vertex }),
     );
   }
 

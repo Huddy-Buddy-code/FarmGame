@@ -919,10 +919,12 @@ export class Tractor {
     const busy = this.farm.tractors.filter((o) => o !== this && o.field === soil);
     // Coming in to harvest, start by the landing rather than at the nearest corner.
     if (reap && depthIn(soil.field, from) < -2) from = { ...from, ...LAP_START[soil.field.id]! };
-    for (const strip of soil.passesFor(this.tool?.bottoms ?? BOTTOMS)) {
-      if (strip.done || strip === but || (strip.by !== null && strip.by !== this.id)) continue;
-      const rank = strip.lap ? (reap ? HEADLAND_STRIPS - strip.rank : 10 + strip.rank) * 1e6 : (reap ? 1e7 : 0) + (this.far ? 900 - strip.rank : strip.rank) * 1e4;
-      if (rank >= bestCost) continue;
+    const rankOf = (strip: Strip): number => strip.lap ? (reap ? HEADLAND_STRIPS - strip.rank : 10 + strip.rank) * 1e6 : (reap ? 1e7 : 0) + (this.far ? 900 - strip.rank : strip.rank) * 1e4;
+    // Likeliest first: measuring up a pass takes a moment, and most needn't be once a good one turns up.
+    const open = soil.passesFor(this.tool?.bottoms ?? BOTTOMS).filter((s) => !s.done && s !== but && (s.by === null || s.by === this.id)).sort((a, b) => rankOf(a) - rankOf(b));
+    for (const strip of open) {
+      const rank = rankOf(strip);
+      if (rank >= bestCost) break;
       const left = soil.remaining(strip);
       if (!left) continue;
       const length = left.hi - left.lo + lead + trail + runout;
