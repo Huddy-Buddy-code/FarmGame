@@ -9,7 +9,8 @@ import {
   AUGER, BIG_AUGER, BIG_BOTTOMS, BIG_HEAD, BIG_ROWS, BIG_TANK, BOTTOMS, COMBINE, COMBINE_TIRES, CUT_WIDTH, FOLD_SECONDS, FURROW, HEADLAND_STRIPS, LIFT_SECONDS, MAKES, OPS, PART_IDS, PART_INFO, PLANTER_PIN, PLOW_PIN, PLOW_WIDTH, PRICES, ROLLING, SERVICE, TOOLS, TRACTOR, WAGON, WAGON_REACH, WAGON_TIRES, WEAR_PER_HOUR, bottomAt, workOf,
 } from "./config";
 import type { Auger, Make, Op, PartId, Pose, Tire, ToolKind } from "./config";
-import { CORN, price } from "./crop";
+import { CROPS, price } from "./crop";
+import type { Crop } from "./crop";
 import { Dirt } from "./dirt";
 import { STEP, dubinsLength, dubinsPaths, guiding, joinPaths, straight, wrapPi } from "./dubins";
 import type { PathPoint } from "./dubins";
@@ -17,23 +18,25 @@ import { turnRound } from "./turns";
 import type { Farm } from "./farm";
 import { LAP_START, LINE_UP, depthIn } from "./land";
 import type { Pt } from "./land";
-import { CUT, FLATTENS, REAPED, SOWN, TIRE_FRONT, TIRE_REAR, track } from "./marks";
+import { CUT, FLATTENS, NARROW, REAPED, SOWN, TIRE_FRONT, TIRE_REAR, track } from "./marks";
 import type { Track } from "./marks";
 import { PLANTED, PLOWED, onLap } from "./soil";
 import type { Lap, SoilGrid, Strip } from "./soil";
 
 export type Order =
   | { kind: "move"; x: number; z: number }
-  /** Work a whole field. */
-  | { kind: Op; field: string }
-  /** Cart corn from the combine in a field to a bin or the elevator. */
+  /** Work a whole field. To plant, it says what with. It's corn if it doesn't. */
+  | { kind: Op; field: string; crop?: Crop }
+  /** Cart grain from the combine in a field to a bin or the elevator. */
   | { kind: "haul"; field: string; to: number }
-  /** Cart corn from a bin to the elevator until it's empty. */
+  /** Cart grain from a bin to the elevator until it's empty. */
   | { kind: "sell"; from: number }
   /** Go to a fuel tank, wash pad, workshop or grain bin and be served. */
   | { kind: "use"; building: number }
   | { kind: "fix"; parts: PartId[] }
   | { kind: "paint"; color: string }
+  /** Go to the shop and have the other header put on. */
+  | { kind: "swap"; head: Crop }
   /** Back into a shed. */
   | { kind: "park"; building: number; bay?: number }
   | { kind: "hitch"; tool: number }
@@ -75,7 +78,7 @@ export const beside = (p: Pose, f: number, left: number): Pose => ({ x: p.x + Ma
 /** Anything with a place of its own to park. */
 export type Unit = Tractor | Tool;
 
-/** Anything a tractor pulls. The combine's corn head is one too, but never comes off. */
+/** Anything a tractor pulls. The combine's header is one too. It only comes off in the shop. */
 export class Tool {
   by: Tractor | null = null;
   /** 1 is fully raised, 0 is at work in the ground. */
@@ -86,6 +89,10 @@ export class Tool {
   fade = 0.5;
   /** Bushels aboard: in the wagon, or the combine's tank. */
   grain = 0;
+  /** What kind, or the seed a planter's filled with. */
+  crop: Crop = "corn";
+  /** What a combine's header is made to cut. */
+  cuts: Crop = "corn";
   /** Where it goes when it's put away. For one in a shed, that's in its bay. */
   home: Pose;
   readonly dirt: Dirt;
@@ -100,8 +107,12 @@ export class Tool {
     this.dirt = new Dirt(kind === "wagon" ? { x0: -2, y0: 0, z0: -1.2, x1: 2, y1: 2.4, z1: 1.2 } : this.big && kind === "planter" ? { x0: -6, y0: -0.2, z0: -2.4, x1: -0.7, y1: 3.6, z1: 2.4 } : this.big ? { x0: -8.6, y0: -0.2, z0: -2.8, x1: -0.7, y1: 2.6, z1: 2.8 } : { x0: -3.8, y0: -0.2, z0: -1.4, x1: -0.7, y1: 2.2, z1: 1.4 }, this.big ? 0.5 : 0.3);
     this.wheels = kind === "wagon" ? WAGON_TIRES.map(() => track(TIRE_REAR)) : [];
   }
-  pack() { const { id, kind, name, bottoms, pose, home, shares, lift, wantDown, side, fade, grain, open } = this; return { id, kind, name, bottoms, open, pose, home, shares, lift, wantDown, side, fade, grain, dirt: this.dirt.cells }; }
+  pack() { const { id, kind, name, bottoms, pose, home, shares, lift, wantDown, side, fade, grain, crop, cuts, open } = this; return { id, kind, name, bottoms, open, pose, home, shares, lift, wantDown, side, fade, grain, crop, cuts, dirt: this.dirt.cells }; }
   unpack({ id: _, kind: _k, name: _n, bottoms: _b, dirt, ...rest }: ReturnType<Tool["pack"]>): void { Object.assign(this, rest); this.dirt.load(dirt); }
+  /** What to call it mid-sentence. */
+  get called(): string { return this.kind === "head" ? CROPS[this.cuts].head : TOOLS[this.kind].name; }
+  /** Take on another crop, once the last one's out. */
+  switchTo(crop: Crop): void { if (this.crop !== crop) { this.crop = crop; if (this.kind !== "planter") this.grain = 0; } }
   get room(): number { return this.kind === "head" && this.big ? BIG_TANK : TOOLS[this.kind].room; }
   /** Will it go under a roof? */
   get fits(): boolean { return !this.big; }
@@ -201,7 +212,7 @@ export class Tractor {
     this.wheels = this.tires.map((t) => track(t.rear ? TIRE_REAR : TIRE_FRONT));
     this.swaths = Array.from({ length: BIG_ROWS / BOTTOMS }, () => ({ track: track(kind === "combine" ? REAPED : SOWN), left: 0 }));
     this.dirt = new Dirt(make === "harvester" ? { x0: -6, y0: 0, z0: -1.9, x1: 3.6, y1: 3.8, z1: 1.9 } : kind === "combine" ? { x0: -4.6, y0: 0, z0: -1.4, x1: 3.4, y1: 3.2, z1: 1.4 } : make === "row" ? { x0: -1.4, y0: 0, z0: -1.25, x1: 2.9, y1: 2.3, z1: 1.25 } : { x0: -1.4, y0: 0, z0: -1.7, x1: 4.6, y1: 2.9, z1: 1.7 }, 0.42);
-    if (kind === "combine") { this.tool = new Tool(0, "head", "Corn head", this.pose, 1, old ? BOTTOMS : BIG_HEAD); this.tool.by = this; this.tool.wantDown = false; this.tool.lift = 1; }
+    if (kind === "combine") { this.tool = new Tool(0, "head", "Header", this.pose, 1, old ? BOTTOMS : BIG_HEAD); this.tool.by = this; this.tool.wantDown = false; this.tool.lift = 1; }
   }
 
   /** Everything worth saving about it. Orders are kept, not how far through one it was: it picks up from where it stands. */
@@ -286,7 +297,7 @@ export class Tractor {
   // ---- Taking orders --------------------------------------------------------
 
   /** Is this machine made for it? */
-  can(o: Order): boolean { if (o.kind === "hitch") { const p = this.farm.tools.find((q) => q.id === o.tool); return p ? this.pulls(p) : !this.combine; } return this.combine ? !["plow", "plant", "haul", "sell", "hitch", "drop", "stow"].includes(o.kind) : o.kind !== "harvest"; }
+  can(o: Order): boolean { if (o.kind === "hitch") { const p = this.farm.tools.find((q) => q.id === o.tool); return p ? this.pulls(p) : !this.combine; } return this.combine ? !["plow", "plant", "haul", "sell", "hitch", "drop", "stow"].includes(o.kind) : o.kind !== "harvest" && o.kind !== "swap"; }
 
   /** Do this now, or after everything else if `later`. */
   give(o: Order, later = false): void {
@@ -294,7 +305,7 @@ export class Tractor {
     if (this.driving) this.letGo();
     if (!later) {
       // Already on it? Carry on rather than start over.
-      if (this.order && this.order.kind === o.kind && "field" in o && "field" in this.order && o.field === this.order.field && !(o.kind === "haul" && this.order.kind === "haul" && o.to !== this.order.to)) { this.queue.length = 0; this.version++; return; }
+      if (this.order && this.order.kind === o.kind && "field" in o && "field" in this.order && o.field === this.order.field && !(o.kind === "plant" && this.order.kind === "plant" && o.crop !== this.order.crop) && !(o.kind === "haul" && this.order.kind === "haul" && o.to !== this.order.to)) { this.queue.length = 0; this.version++; return; }
       this.stop();
     }
     this.queue.push(o);
@@ -404,13 +415,13 @@ export class Tractor {
   private *carryOut(o: Order): Job {
     const farm = this.farm, building = "building" in o ? farm.buildings.find((b) => b.id === o.building) : undefined;
     if ("building" in o && !building) return;
-    if (o.kind !== "fix" && o.kind !== "paint" && !(o.kind === "use" && building === this.at)) this.at = null;
+    if (o.kind !== "fix" && o.kind !== "paint" && o.kind !== "swap" && !(o.kind === "use" && building === this.at)) this.at = null;
     switch (o.kind) {
       case "move":
         // Roll straight through to the next stop, if there is one.
         yield* this.travel(o, this.queue[0]?.kind === "move");
         break;
-      case "plow": case "plant": case "harvest": yield* this.fieldwork(o.kind, farm.soil(o.field)); break;
+      case "plow": case "plant": case "harvest": yield* this.fieldwork(o.kind, farm.soil(o.field), o.crop); break;
       case "haul": yield* this.haul(farm.soil(o.field), o.to); yield* this.leavePit(); break;
       case "sell": { const b = farm.buildings.find((q) => q.id === o.from); if (b) yield* this.sellFrom(b); yield* this.leavePit(); break; }
       case "use":
@@ -420,6 +431,7 @@ export class Tractor {
         break;
       case "fix": if (yield* this.toShop()) yield* this.repair(o.parts); break;
       case "paint": if (yield* this.toShop()) yield* this.repaint(o.color); break;
+      case "swap": yield* this.swapHead(o.head); break;
       case "park": yield* this.park(building!, o.bay); break;
       case "hitch": { const p = farm.tools.find((q) => q.id === o.tool); if (p && p !== this.tool) yield* this.backOnto(p); break; }
       case "drop": yield* this.fold(); this.unhook(); yield* this.comeOut(); if (!this.queue.length) yield* this.pullAhead(10); break;
@@ -441,7 +453,7 @@ export class Tractor {
     const p = this.tool;
     if (!p?.big) return;
     p.wantOpen = out; p.wantDown = false;
-    while (p.open !== Number(out)) { this.waiting = `${out ? "Unfolding" : "Folding up"} the ${TOOLS[p.kind].name}`; yield; }
+    while (p.open !== Number(out)) { this.waiting = `${out ? "Unfolding" : "Folding up"} the ${p.called}`; yield; }
     this.waiting = null;
   }
 
@@ -515,7 +527,7 @@ export class Tractor {
     yield* this.follow(straight(front, -room), this.spec.reverseSpeed, { reverse: true });
   }
 
-  /** Corn aboard goes to a bin before anything's put away. */
+  /** Grain aboard goes to a bin before anything's put away. */
   private *empty(): Job { while ((this.tool?.grain ?? 0) > 0.5) yield* this.deliver(this.farm.store(this)); }
 
   /** Park on its own spot, or close by if someone else is on it. */
@@ -585,7 +597,7 @@ export class Tractor {
     const s = KINDS[b.kind].service;
     if (s === "fuel") yield* this.refuel();
     if (s === "wash") yield* this.wash();
-    if (s === "grain") { if ((this.tool?.grain ?? 0) > 0.5) yield* this.dump(b); else this.farm.notice(`${this.name} has no corn to unload.`); }
+    if (s === "grain") { const p = this.tool; if ((p?.grain ?? 0) < 0.5) this.farm.notice(`${this.name} has no grain to unload.`); else if (this.farm.roomIn(b, p!.crop) > 0.01 || (b.crop ?? "corn") === p!.crop) yield* this.dump(b); else this.farm.notice(`The ${KINDS[b.kind].name.toLowerCase()} ${b.kind === "bins" ? "have" : "has"} ${b.crop ?? "corn"} in ${b.kind === "bins" ? "them" : "it"}. Take the ${p!.crop} somewhere else.`, "warn"); }
     if (s === "shop") this.farm.notice(`${this.name} is in the shop. Pick what to fix.`);
   }
 
@@ -642,6 +654,20 @@ export class Tractor {
     }
   }
 
+  /** Take the header off and put the other one on. */
+  private *swapHead(want: Crop): Job {
+    const p = this.tool!, { head } = CROPS[want], farm = this.farm;
+    if (p.cuts === want || !(yield* this.toShop())) return;
+    yield* this.fold();
+    for (let t = 0; t < SERVICE.swap; t += yield) {
+      this.work = { kind: "shop", label: `Fitting the ${head}`, done: t / SERVICE.swap, left: SERVICE.swap - t };
+      if (t > SERVICE.swap / 2) p.cuts = want;
+    }
+    this.work = null;
+    this.write(`Fitted the ${head}.`);
+    farm.notice(`${this.name} has the ${head} on.`, "good");
+  }
+
   private *repaint(color: string): Job {
     if (this.farm.money < PRICES.paint) { this.farm.notice("Not enough money for paint.", "warn"); return; }
     this.farm.money -= this.owed = PRICES.paint;
@@ -667,30 +693,36 @@ export class Tractor {
 
   // ---- Field work -------------------------------------------------------------
 
-  private *fieldwork(op: Op, soil: SoilGrid): Job {
+  private *fieldwork(op: Op, soil: SoilGrid, want: Crop = "corn"): Job {
     const farm = this.farm, name = soil.field.name.toLowerCase();
     // Someone may still be finishing the job before this one.
     for (let o; (o = farm.tractors.find((q) => q !== this && q.field === soil && q.op !== op)); ) { this.waiting = `Waiting for ${o.name} to finish ${OPS[o.op].doing.toLowerCase()}`; yield; }
     this.waiting = null;
     // Better to wait here than out in the mud.
-    if (!farm.whyNot(op, soil)) yield* this.sitOut(op, soil);
-    const no = farm.whyNot(op, soil);
+    // Whatever's in the ground already, there'll be more of the same.
+    const crop = op === "plant" && !soil.share(PLANTED) && !farm.tractors.some((o) => o !== this && o.field === soil) ? want : soil.crop;
+    if (!farm.whyNot(op, soil, crop)) yield* this.sitOut(op, soil, crop);
+    const no = farm.whyNot(op, soil, crop);
     if (no) { farm.notice(`${soil.field.name}: ${no[0]!.toLowerCase()}${no.slice(1)}.`, "warn"); return; }
     if (!(yield* this.fetch(OPS[op].tool))) return;
+    if (op === "harvest") {
+      if (this.tool!.crop !== crop) { yield* this.empty(); this.tool!.switchTo(crop); }
+      if (this.tool!.cuts !== crop) { yield* this.swapHead(crop); this.at = null; }
+    } else if (op === "plant") { soil.crop = crop; this.tool!.switchTo(crop); }
     this.field = soil; this.op = op;
     soil.begin(op);
     this.far = farm.tractors.some((o) => o !== this && o.field === soil && o.op === op && !o.far);
     this.jobAcres = this.acres - this.carried; this.carried = 0;
     for (;;) {
-      yield* this.sitOut(op, soil);
+      yield* this.sitOut(op, soil, crop);
       // Days may have been skipped since the last row.
-      const late = farm.outOfSeason(op);
+      const late = farm.outOfSeason(op, crop);
       if (late) { farm.notice(`${soil.field.name}: ${late[0]!.toLowerCase()}${late.slice(1)}.`, "warn"); this.noteWork(soil); return; }
       yield* this.topUp();
       let next = this.nextPass(soil);
       if (!next) break;
       const acres = (next.length * this.width) / 4046.86;
-      if (op === "plant" && farm.money < acres * CORN.seedPerAcre) { farm.notice(`Not enough money for seed. The ${name} is ${Math.round(soil.progress(op) * 100)}% planted.`, "warn"); this.noteWork(soil); return; }
+      if (op === "plant" && farm.money < acres * CROPS[crop].seedPerAcre) { farm.notice(`Not enough money for seed. The ${name} is ${Math.round(soil.progress(op) * 100)}% planted.`, "warn"); this.noteWork(soil); return; }
       if (op === "harvest") {
         if (this.meet?.strip !== next.strip) this.meet = this.callAhead(soil, next);
       }
@@ -712,18 +744,18 @@ export class Tractor {
       if (soil.done(op) && !farm.tractors.some((o) => o !== this && o.field === soil && o.op === op)) { soil.finish(op); farm.notice(`${soil.field.name} is in: ${Math.round(picked).toLocaleString("en-US")} bushels, ${Math.round(picked / soil.field.acres)} an acre.`, "good"); }
       yield* this.unloadCorn(soil);
     // Whoever is last calls it finished. Someone may still have a strip to do.
-    } else if (soil.done(op) && !farm.tractors.some((o) => o !== this && o.field === soil && o.op === op)) { soil.finish(op); farm.notice(op === "plow" ? `${soil.field.name} done. ${acres} acres turned.` : `${soil.field.name} is planted. ${acres} acres of corn.`, "good"); }
+    } else if (soil.done(op) && !farm.tractors.some((o) => o !== this && o.field === soil && o.op === op)) { soil.finish(op); farm.notice(op === "plow" ? `${soil.field.name} done. ${acres} acres turned.` : `${soil.field.name} is planted. ${acres} acres of ${crop}.`, "good"); }
     yield* this.clearField(soil);
   }
 
   /** Wait for a field to dry out, if it needs to. */
-  private *sitOut(op: Op, soil: SoilGrid): Job {
+  private *sitOut(op: Op, soil: SoilGrid, crop: Crop): Job {
     const farm = this.farm;
     let why = farm.tooWet(op);
     if (!why) return;
     farm.notice(`${soil.field.name}: ${why[0]!.toLowerCase()}${why.slice(1)}. ${this.name} will ${this.field ? "carry on" : "start"} ${farm.dryBy(op, true)}.`);
     this.rained = true;
-    while ((why = farm.tooWet(op, true)) && !farm.outOfSeason(op) && (op !== "harvest" || soil.corn(farm.day))) { this.waiting = `${why}. ${this.field ? "Carries on" : "Starts"} ${farm.dryBy(op, true)}`; yield; }
+    while ((why = farm.tooWet(op, true)) && !farm.outOfSeason(op, crop) && (op !== "harvest" || soil.stand(farm.day))) { this.waiting = `${why}. ${this.field ? "Carries on" : "Starts"} ${farm.dryBy(op, true)}`; yield; }
     this.rained = false; this.waiting = null;
   }
 
@@ -903,7 +935,7 @@ export class Tractor {
 
   /** Take what's aboard to a bin or the elevator, or the next best if that's full. */
   private *deliver(to: Building | null): Job {
-    const b = to && this.farm.roomIn(to) > 1 ? to : this.farm.store(this);
+    const b = to && this.farm.roomIn(to, this.tool!.crop) > 1 ? to : this.farm.store(this);
     yield* this.goTo(b);
     yield* this.dump(b);
     this.at = null;
@@ -911,18 +943,19 @@ export class Tractor {
 
   /** Pour the load out: stored in a bin, sold at the elevator. */
   private *dump(b: Building): Job {
-    const farm = this.farm, tool = this.tool!, start = tool.grain, sells = KINDS[b.kind].room === Infinity, rate = this.combine ? this.pours : SERVICE.dump;
+    const farm = this.farm, tool = this.tool!, start = tool.grain, { crop } = tool, sells = KINDS[b.kind].room === Infinity, rate = this.combine ? this.pours : SERVICE.dump;
     let paid = 0;
-    while (tool.grain > 0.01 && farm.roomIn(b) > 0.01) {
+    if (!sells && (b.crop ?? "corn") !== crop && (b.grain ?? 0) <= 0.5) { b.grain = 0; b.crop = crop; }
+    while (tool.grain > 0.01 && farm.roomIn(b, crop) > 0.01) {
       const aim = Math.min(tool.grain, farm.roomIn(b));
       this.work = { kind: "grain", label: sells ? "Selling" : "Unloading", done: 1 - tool.grain / start, left: aim / rate };
       this.pouring = true;
       const bu = Math.min(rate * (yield), aim);
       tool.grain -= bu;
-      if (sells) { const cash = bu * price(farm.day); farm.money += cash; paid += cash; farm.sold += bu; } else b.grain = (b.grain ?? 0) + bu;
+      if (sells) { const cash = bu * price(farm.day, crop); farm.money += cash; paid += cash; farm.sold += bu; } else b.grain = (b.grain ?? 0) + bu;
     }
     this.work = null; this.pouring = false;
-    if (sells && paid > 1) farm.notice(`${this.name} sold ${Math.round(start - tool.grain)} bushels for $${Math.round(paid).toLocaleString("en-US")}.`, "good");
+    if (sells && paid > 1) farm.notice(`${this.name} sold ${Math.round(start - tool.grain)} bushels of ${crop} for $${Math.round(paid).toLocaleString("en-US")}.`, "good");
     else if (!sells && farm.roomIn(b) < 1) farm.notice(`The ${KINDS[b.kind].name.toLowerCase()} ${b.kind === "bins" ? "are" : "is"} full.`, "warn");
   }
 
@@ -938,7 +971,8 @@ export class Tractor {
       const all = farm.combinesOn(id, true).filter((q) => q.tool!.grain > 0.5 || soil.share(PLANTED) > 0), wants = (q: Tractor): boolean => (q.calling || q.meet !== null) && !q.server && q.order !== null && "field" in q.order && q.order.field === id;
       const c = all.find((q) => q.server === this) ?? all.find((q) => q.calling && wants(q)) ?? all.find(wants) ?? all[0] ?? null;
       if (c?.server !== this) yield* this.topUp();
-      if (wagon.grain > wagon.room - (c?.calling ? 40 : WORTHWHILE) || (!c && wagon.grain > 0.5)) { yield* this.deliver(dest()); staged = false; continue; }
+      if (wagon.grain <= 0.5) wagon.switchTo(soil.crop);
+      if (wagon.crop !== soil.crop || wagon.grain > wagon.room - (c?.calling ? 40 : WORTHWHILE) || (!c && wagon.grain > 0.5)) { yield* this.deliver(dest()); staged = false; continue; }
       if (!c) break;
       if (wants(c)) {
         c.server = this;
@@ -1030,6 +1064,7 @@ export class Tractor {
       yield* this.topUp();
       if (wagon.grain < 0.5) {
         if ((b.grain ?? 0) < 0.5 || !farm.buildings.includes(b)) break;
+        wagon.switchTo(b.crop ?? "corn");
         yield* this.goTo(b);
         while (wagon.grain < wagon.room - 0.01 && (b.grain ?? 0) > 0.01) {
           const most = Math.min(wagon.room - wagon.grain, b.grain!);
@@ -1183,7 +1218,11 @@ export class Tractor {
     this.swaths.forEach((b, i) => {
       if (i >= many) return;
       const mid = (i - (many - 1) / 2) * PLOW_WIDTH, over = (dz: number): SoilGrid | undefined => farm.soils.find((g) => g.has(x(on, mid + dz), z(on, mid + dz))), soil = down ? over(0) ?? over(half - 0.3) ?? over(0.3 - half) : undefined;
-      const ready = soil !== undefined && (op === "plant" ? farm.money > 0 : soil.isRipe(farm.day));
+      // Seed goes in with more of the same. Nothing's cut with the wrong header, or on top of another crop.
+      if (op === "plant" && soil && !soil.share(PLANTED)) soil.crop = tool.crop;
+      const fits = op === "plant" || !soil || (tool.cuts === soil.crop && (tool.crop === soil.crop || tool.grain <= 0.5)), ready = soil !== undefined && fits && (op === "plant" ? farm.money > 0 : soil.isRipe(farm.day)), kind = op === "plant" ? SOWN + (soil?.crop === "wheat" ? NARROW : 0) : REAPED;
+      if (!fits && this.driving && !i && soil.at(x(on + look, mid), z(on + look, mid)) === want) { tool.wantDown = false; farm.notice(tool.cuts === soil.crop ? `Empty the ${tool.crop} out of the tank first.` : `That's ${soil.crop}. Have the ${CROPS[soil.crop].head} put on in the shop first.`, "warn"); }
+      if (b.track.kind !== kind) { farm.marks.lift(b.track); b.track.kind = kind; }
       if (ready && [-1.4, -0.7, 0, 0.7, 1.4].some((dz) => soil.at(x(on + look, mid + dz), z(on + look, mid + dz)) === want)) b.left = 0.7;
       if (!ready || b.left <= 0) { farm.marks.lift(b.track); return; }
       if (tool.grain >= tool.room && op === "harvest") { tool.wantDown = false; farm.marks.lift(b.track); if (this.driving && !i) farm.notice("The tank is full. Unload at a bin, or give the combine back to its driver."); return; }
@@ -1195,7 +1234,8 @@ export class Tractor {
       b.left -= Math.hypot(ax - was[0], az - was[1]);
       const acres = soil.work(op, { x: was[0], z: was[1] }, { x: ax, z: az }, q.h, 1, r - l);
       this.acres += acres;
-      if (op === "plant") { soil.sow(acres, farm.day); farm.money = Math.max(0, farm.money - acres * CORN.seedPerAcre); return; }
+      if (op === "plant") { soil.sow(acres, farm.day); farm.money = Math.max(0, farm.money - acres * CROPS[soil.crop].seedPerAcre); return; }
+      tool.switchTo(soil.crop);
       const bu = acres * farm.yield(soil);
       tool.grain = Math.min(tool.room, tool.grain + bu);
       soil.picked += bu;

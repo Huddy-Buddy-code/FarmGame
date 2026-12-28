@@ -5,6 +5,7 @@
  */
 import { TOOLS, WAGON_REACH } from "./config";
 import type { Auger, Pose } from "./config";
+import type { Crop } from "./crop";
 import type { Pt } from "./land";
 
 export type BuildKind = "leanto" | "shed" | "longshed" | "barn" | "fuel" | "wash" | "shop" | "bin" | "bins" | "elevator";
@@ -52,7 +53,7 @@ export const KINDS: Record<BuildKind, KindInfo> = {
 /** What's on the build menu. */
 export const FOR_SALE: BuildKind[] = ["leanto", "shed", "longshed", "bin", "fuel", "wash"];
 
-export interface Building { id: number; kind: BuildKind; x: number; z: number; h: number; /** Came with the farm and can't be moved. */ fixed?: boolean; /** Bushels in it. */ grain?: number }
+export interface Building { id: number; kind: BuildKind; x: number; z: number; h: number; /** Came with the farm and can't be moved. */ fixed?: boolean; /** Bushels in it. */ grain?: number; /** What kind. It's corn unless it says otherwise. */ crop?: Crop }
 export type Placed = Pick<Building, "kind" | "x" | "z" | "h">;
 
 /** From a building's own frame to the farm's. */

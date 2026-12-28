@@ -7,7 +7,8 @@ import { BAY, KINDS, bayAt, bayPose, depthInBox, into, outOf, overlap, spotOf } 
 import type { Box, Building, BuildKind, Placed, Service } from "./buildings";
 import { DAY_START_MIN, MAKES, OBSTACLES, PROPS, WARES, WEATHERING, YARD, YARD_TREES } from "./config";
 import type { Make, Op, Pose, ToolKind, Ware } from "./config";
-import { CORN, YEAR, dateText, dayOf, dryDay, luck, luckText } from "./crop";
+import { CORN, CROPS, WHEAT, YEAR, dateText, dayOf, dryDay, fitDay, luck, luckText } from "./crop";
+import type { Crop } from "./crop";
 import type { PathPoint } from "./dubins";
 import { FIELDS, LANDINGS, LINE_UP, REACH, depthIn, depthInRoad, fieldAt, wooded } from "./land";
 import type { Pt } from "./land";
@@ -262,7 +263,7 @@ export class Farm {
     return this.tools.filter((p) => p.kind === kind && !p.by && t.pulls(p) && !this.tractors.some((o) => o !== t && o.fetching === p)).sort((a, b) => b.bottoms - a.bottoms || far(a.pose, t.pose) - far(b.pose, t.pose))[0] ?? null;
   }
 
-  /** Tractors carting corn off a field right now. */
+  /** Tractors carting grain off a field right now. */
   haulers(field: string): Tractor[] { return this.tractors.filter((t) => t.order?.kind === "haul" && t.order.field === field && !t.stalled); }
   /** The combine on a field, or with `soon`, one that has it on its list. */
   combineOn(field: string, soon = false): Tractor | null { return this.combinesOn(field, soon)[0] ?? null; }
@@ -270,14 +271,16 @@ export class Farm {
     const is = (o: Order | null): boolean => o?.kind === "harvest" && o.field === field;
     return this.tractors.filter((t) => is(t.order) || (soon && t.queue.some(is))).sort((a, b) => Number(is(b.order)) - Number(is(a.order)));
   }
-  roomIn(b: Building): number { return (KINDS[b.kind].room ?? 0) - (b.grain ?? 0); }
-  /** The nearest bin with space, or the elevator if they're all full. */
-  store(t: Tractor): Building {
-    const open = this.buildings.filter((b) => KINDS[b.kind].service === "grain" && this.roomIn(b) > 1), bins = open.filter((b) => b.kind !== "elevator");
+  /** Space left in a bin. None for a crop that would mix with what's in there. */
+  roomIn(b: Building, crop?: Crop): number { return crop && b.kind !== "elevator" && (b.grain ?? 0) > 0.5 && (b.crop ?? "corn") !== crop ? 0 : (KINDS[b.kind].room ?? 0) - (b.grain ?? 0); }
+  /** The nearest bin with space for what it's carrying, or the elevator if there is none. */
+  store(t: Tractor, crop: Crop = t.tool?.crop ?? "corn"): Building {
+    const open = this.buildings.filter((b) => KINDS[b.kind].service === "grain" && this.roomIn(b, crop) > 1), bins = open.filter((b) => b.kind !== "elevator");
     return (bins.length ? bins : open).sort((a, b) => far(a, t.pose) - far(b, t.pose))[0]!;
   }
-  /** All the corn in store, and all the space there is for it. */
+  /** All the grain in store, or just one crop, and all the space there is for it. */
   get stored(): number { return this.buildings.reduce((n, b) => n + (b.grain ?? 0), 0); }
+  storedOf(crop: Crop): number { return this.buildings.reduce((n, b) => n + ((b.crop ?? "corn") === crop ? b.grain ?? 0 : 0), 0); }
   get storage(): number { return this.buildings.reduce((n, b) => n + (b.kind === "elevator" ? 0 : KINDS[b.kind].room ?? 0), 0); }
 
   /** On the landing by a field's entrance or, if that's taken, off its nearest corner. Clear of where machines turn and of anyone else standing or headed there. */
@@ -390,7 +393,7 @@ export class Farm {
     if (o.kind === "move") return o;
     if ("field" in o) return this.soil(o.field).field.center;
     if (o.kind === "hitch") return this.tools.find((p) => p.id === o.tool)?.hitch ?? null;
-    if (o.kind === "fix" || o.kind === "paint") { const s = this.buildings.find((b) => b.kind === "shop"); return s ? outOf(s, 10.6, 1.5) : null; }
+    if (o.kind === "fix" || o.kind === "paint" || o.kind === "swap") { const s = this.buildings.find((b) => b.kind === "shop"); return s ? outOf(s, 10.6, 1.5) : null; }
     if (o.kind === "home") return t.home;
     if (o.kind === "stow") return t.towing?.home ?? null;
     if (o.kind === "drop") return null;
@@ -440,7 +443,7 @@ export class Farm {
     if (b.fixed) return "That's been there longer than you have";
     if (this.tractors.some((t) => t.at === b || t.bound === b || t.berth?.building === b.id)) return "It's in use";
     for (let i = 0; i < KINDS[b.kind].bays; i++) { const { tractor, tool } = this.inBay(b, i); if (tractor || tool) return "Clear it out first"; }
-    if ((b.grain ?? 0) > 1) return "Empty the corn out first";
+    if ((b.grain ?? 0) > 1) return "Empty the grain out first";
     return null;
   }
 
@@ -473,28 +476,31 @@ export class Farm {
   // ---- Fields ---------------------------------------------------------------------
 
   /** Why a job can't be done on a field today, or null if it can. */
-  whyNot(op: Op, s: SoilGrid): string | null {
-    const corn = s.corn(this.day);
+  whyNot(op: Op, s: SoilGrid, crop: Crop = this.cropFor(s)): string | null {
+    const up = s.stand(this.day), { tooWet } = CROPS[s.crop];
     if (op === "harvest") {
-      if (!corn) return "Nothing to harvest";
+      if (!up) return "Nothing to harvest";
       if (!s.isRipe(this.day)) return s.ripe ? `Not ripe until ${dateText(s.ripe + 1)}` : "It won't ripen before winter";
-      return corn.moisture > CORN.tooWet ? `Too wet to pick until ${dateText(s.ripe! + (CORN.wet - CORN.tooWet) / CORN.dryPerDay + 1)}` : null;
+      return up.moisture > tooWet ? `Too wet to cut until ${dateText(fitDay(s.ripe!, s.crop))}` : null;
     }
-    if (op === "plow") return corn ? "There's corn growing" : this.outOfSeason(op) ?? (s.share(BEFORE.plow) <= 0 ? "Already plowed" : null);
-    if (s.next !== "plant") return corn ? "Already planted" : "Plow it first";
-    return this.outOfSeason(op);
+    if (op === "plow") return up ? `There's ${s.crop} growing` : this.outOfSeason(op) ?? (s.share(BEFORE.plow) <= 0 ? "Already plowed" : null);
+    if (s.next !== "plant") return up ? "Already planted" : "Plow it first";
+    return this.outOfSeason(op, crop);
   }
   /** Why it's the wrong time of year for a job, or null. */
-  outOfSeason(op: Op): string | null {
+  outOfSeason(op: Op, crop: Crop = "corn"): string | null {
     if (op === "plow") return this.day < dayOf(3, 10) || this.day > dayOf(12, 8) ? "The ground is frozen" : null;
-    if (op === "plant") return this.day < CORN.plantFrom ? `Too cold to plant until ${dateText(CORN.plantFrom)}` : this.day > CORN.plantTo ? "Too late for corn this year" : null;
+    const { plantFrom, plantTo } = CROPS[crop];
+    if (op === "plant") return this.day < plantFrom ? `Too cold for ${crop} until ${dateText(plantFrom)}` : this.day > plantTo ? `Too late for ${crop} this year` : null;
     return null;
   }
+  /** What to plant on a field unless told otherwise: more of the same if it's been started, or else corn, or wheat before it's warm enough for that. */
+  cropFor(s: SoilGrid): Crop { return s.share(PLANTED) > 0 ? s.crop : this.day < CORN.plantFrom ? "wheat" : "corn"; }
 
   /** Dry bushels an acre on a field if it were picked today, after what the summer and any storms did to it. */
-  yield(s: SoilGrid): number { return s.yield(this.day, this.weather.off ? luck(this.year) : this.weather.luck(this.year, this.day)) * (1 - this.flattened(s)); }
-  /** Share of a field's ripe corn that storms have laid flat. */
-  flattened(s: SoilGrid): number { const c = s.corn(this.day); return c && c.progress >= 1 && s.ripe ? this.weather.flattened(this.year, s.ripe, this.hour / 24 + 1) : 0; }
+  yield(s: SoilGrid): number { return s.yield(this.day, this.weather.off ? luck(this.year) : this.weather.luck(this.year, s.crop === "wheat" ? Math.min(this.day, s.ripe ?? this.day) : this.day)) * (1 - this.flattened(s)); }
+  /** Share of a field's ripe crop that storms have laid flat. */
+  flattened(s: SoilGrid): number { const c = s.stand(this.day); return c && c.progress >= 1 && s.ripe ? this.weather.flattened(this.year, s.ripe, this.hour / 24 + 1) : 0; }
 
   /** Why the weather won't let a job go on, or null. Once `stopped`, it has to dry out a bit more to start again. */
   tooWet(op: Op, stopped = false): string | null {
@@ -519,14 +525,15 @@ export class Farm {
     add("Tomorrow", 1); add("Next week", 7);
     // The first morning the ground will carry a machine.
     if (this.tooWet("plant", true)) add("When the ground is dry", Math.ceil((this.hour + this.weather.waitFor("plant", this.year, this.hour, true) - DAY_START_MIN / 60) / 24) + 1 - this.day);
-    const corn = this.soils.filter((s) => s.corn(this.day)), ripe = corn.flatMap((s) => s.ripe ?? []), dry = corn.flatMap((s) => dryDay(s.planted) ?? []);
-    if (!corn.length && this.day < CORN.plantFrom) add("Planting time", until(CORN.plantFrom));
-    if (ripe.length) {
-      add("When the corn is ripe", until(Math.max(...ripe) + (CORN.wet - CORN.tooWet) / CORN.dryPerDay + 1), `${dateText(Math.max(...ripe) + 10)}, still wet`);
-      add("When the corn is dry", until(Math.min(Math.max(...dry), CORN.fallsFrom)), `${dateText(Math.min(Math.max(...dry), CORN.fallsFrom))}, full weight`);
+    const up = this.soils.filter((s) => s.stand(this.day));
+    for (const { name, plantFrom, fallsFrom, peakDay } of [WHEAT, CORN]) {
+      const mine = up.filter((s) => s.crop === name), ripe = mine.flatMap((s) => s.ripe ?? []), dry = Math.min(Math.max(...mine.flatMap((s) => dryDay(s.planted, name) ?? [])), fallsFrom), fit = fitDay(Math.max(...ripe), name);
+      if (up.length < this.soils.length && this.day < plantFrom) add(`Time to plant ${name}`, until(plantFrom));
+      if (ripe.length) { add(`When the ${name} is ripe`, until(fit), `${dateText(fit)}, still wet`); add(`When the ${name} is dry`, until(dry), `${dateText(dry)}, full weight`); }
+      const late = up.length > 0 && this.day > peakDay;
+      if (this.storedOf(name) > 1 && this.day !== peakDay) add(`When ${name} sells highest`, (peakDay - this.day + YEAR) % YEAR, `${dateText(peakDay)}${late ? ", loses what's standing" : ""}`, late);
     }
-    if (this.stored > 1 && this.day !== CORN.peakDay) add("When corn sells highest", (CORN.peakDay - this.day + YEAR) % YEAR, `${dateText(CORN.peakDay)}${corn.length && this.day > CORN.peakDay ? ", loses what's standing" : ""}`, corn.length > 0 && this.day > CORN.peakDay);
-    add("Next spring", YEAR - this.day + dayOf(4, 10), corn.length ? "Loses the corn still standing" : dateText(dayOf(4, 10)), corn.length > 0);
+    add("Next spring", YEAR - this.day + dayOf(4, 10), up.length ? "Loses what's still standing" : dateText(dayOf(4, 10)), up.length > 0);
     return out.sort((a, b) => a.days - b.days);
   }
 
@@ -536,7 +543,7 @@ export class Farm {
     this.passing = { from: this.minutes, days, done: 0, seconds: Math.min(16, 1.4 + days * 0.11) };
     return true;
   }
-  /** For trying things out: be on any day of this year, at any time, at once. Nothing wears or weathers, and corn is as it would be that day. */
+  /** For trying things out: be on any day of this year, at any time, at once. Nothing wears or weathers, and crops are as they would be that day. */
   jump(day: number, minutes = this.minutes): void {
     // Soil that was turned before then has had time to dry.
     if (day > this.day) this.clock = Math.max(this.clock, this.marks.newest + 3);
@@ -580,7 +587,7 @@ export class Farm {
     if (this.day <= YEAR) return;
     this.day = 1;
     this.year++;
-    for (const s of this.soils) if (s.lose()) this.notice(`Winter took the corn on the ${s.field.name.toLowerCase()}.`, "warn");
+    for (const s of this.soils) if (s.lose()) this.notice(`Winter took the ${s.crop} on the ${s.field.name.toLowerCase()}.`, "warn");
     // Snow and frost wipe the ground clean, except where it's been plowed.
     for (const t of this.tractors) t.liftTracks();
     this.marks.keep((kind, x, z) => kind === CUT && fieldAt(x, z) !== null && this.soils.some((s) => s.field === fieldAt(x, z) && !s.share(BEFORE.plow)));
@@ -589,10 +596,10 @@ export class Farm {
 
   /** A line on how the crop is doing, for the panels. */
   outlook(s: SoilGrid): string | null {
-    const c = s.corn(this.day);
+    const c = s.stand(this.day);
     if (!c) return null;
     if (c.progress >= 1) return `Ripe, ${c.moisture.toFixed(0)}% water. About ${Math.round(this.yield(s))} bushels an acre${this.flattened(s) > 0.01 ? `, after storms laid ${Math.round(this.flattened(s) * 100)}% of it flat` : ""}.`;
-    const what = c.height < 0.05 ? "Not up yet" : c.height < 1 ? `Knee-high at ${Math.round(c.height * 39.4)} inches` : `${(c.height * 3.28).toFixed(0)} feet tall`;
+    const what = c.height < 0.05 ? "Not up yet" : c.height < 1 ? `${s.crop === "corn" ? "Knee-high at " : ""}${Math.round(c.height * 39.4)} inches${s.crop === "corn" ? "" : " tall"}` : `${(c.height * 3.28).toFixed(0)} feet tall`;
     return `${c.height < 0.45 && c.height >= 0.05 ? `Up ${Math.round(c.height * 39.4)} inches` : what}. ${s.ripe ? `Ripe about ${dateText(s.ripe + 1)}${this.day > 200 ? `, after ${this.weather.off ? luckText(this.year) : this.weather.luckText(this.year, this.day)}` : ""}.` : "It went in too late to ripen."}`;
   }
 

@@ -64,7 +64,7 @@ export const FOLD_SECONDS = 9;
 export const BIG_TANK = 420;
 /** Grain room in bushels, and how far a tool reaches behind the tractor's axle. */
 export const TOOLS: Record<ToolKind, { name: string; room: number; tail: number }> = {
-  plow: { name: "plow", room: 0, tail: 5 }, planter: { name: "planter", room: 0, tail: 4.6 }, wagon: { name: "wagon", room: 480, tail: 9.2 }, head: { name: "corn head", room: 240, tail: 5.8 },
+  plow: { name: "plow", room: 0, tail: 5 }, planter: { name: "planter", room: 0, tail: 4.6 }, wagon: { name: "wagon", room: 480, tail: 9.2 }, head: { name: "header", room: 240, tail: 5.8 },
 };
 /** The wagon trails from a pin: how far behind the tractor's axle that is, and from there to its own axle. */
 export const WAGON = { pin: 1.45, tongue: 4.85 };
@@ -165,7 +165,7 @@ export const COMBINE_TIRES: Tire[] = [1, -1].flatMap((s) => [{ dx: 0, dz: s * 1.
 export const WAGON_TIRES: Tire[] = [1, -1].map((s) => ({ dx: 0, dz: s * 0.98, w: 0.34, rear: false }));
 
 /** Seconds each service takes at 1x. */
-export const SERVICE = { gallonsPerSecond: 0.8, washBase: 20, washPerDirt: 80, paint: 150,
+export const SERVICE = { gallonsPerSecond: 0.8, washBase: 20, washPerDirt: 80, paint: 150, /** Taking one header off a combine and putting on the other. */ swap: 120,
   /** Bushels a second: combine to wagon, and wagon to bin or back. */
   unload: 2.5, bigUnload: 4.5, dump: 4 };
 

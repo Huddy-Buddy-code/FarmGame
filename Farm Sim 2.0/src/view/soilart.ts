@@ -182,11 +182,14 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         soil = mix(soil, stalk1 * 0.82, clamp(s1in * some, 0.0, 1.0) * 0.95);
 
         // Stubble ground: crusted soil under a mat of stalks and leaf, thinner between rows.
-        float row = 0.5 + 0.5 * cos((run_.y - 0.4) * 7.854 + (patchy - 0.5) * 1.2) * (1.0 - smoothstep(0.12, 0.32, px));
+        vec4 corn = cornAt(p); float often = 7.854 * (1.0 + 3.0 * wheaty), blur = 1.0 / (1.0 + 3.0 * wheaty);
+        float row = 0.5 + 0.5 * cos((run_.y - 0.4) * often + (patchy - 0.5) * 1.2) * (1.0 - smoothstep(0.12 * blur, 0.32 * blur, px));
+        // Wheat leaves clean, bright straw.
+        vec3 straw = mix(vec3(1.0), vec3(1.26, 1.16, 0.96), wheaty); stalk1 *= straw; stalk2 *= straw;
         vec3 crust = mix(${lin("#493d2b")}, ${lin("#716247")}, clamp(tone * 0.5 + lump * 0.6 + (broad - 0.5), 0.0, 1.0)) * (0.7 + 0.5 * grain) * (1.0 - 0.45 * uWet);
         // Fresh behind the combine it's all husks and leaf. A winter rots most of that away.
-        vec4 corn = cornAt(p); float husks = min(corn.w, 1.0) * (1.0 - 0.45 * smoothstep(0.2, 0.7, f.b));
-        crust = mix(crust, mix(${lin("#8d744a")}, ${lin("#c9b07c")}, clamp(grain * 0.7 + (patchy - 0.35), 0.0, 1.0)) * (0.55 + 0.6 * lump), husks * (0.42 + 0.3 * row));
+        float husks = min(corn.w, 1.0) * (1.0 - 0.45 * smoothstep(0.2, 0.7, f.b));
+        crust = mix(crust, mix(${lin("#8d744a")}, ${lin("#c9b07c")}, clamp(grain * 0.7 + (patchy - 0.35), 0.0, 1.0)) * straw * (0.55 + 0.6 * lump), husks * (0.42 + 0.3 * row));
         float cover = clamp(0.75 * husks + 0.36 + 0.5 * row - 0.2 + ((patchy - 0.5) * 2.4 + (broad - 0.5) * 1.2) * (1.0 - 0.6 * smoothstep(0.03, 0.2, px)) + (vnoise(p * 3.1) - 0.5) * 0.7, 0.04, 1.0) * (1.0 - 0.6 * smoothstep(0.2, 0.7, f.b));
         vec2 off = -uSun.xz * 0.012; float under = max(smoothstep(0.12, 0.3, textureLod(tSoil, (p - off) / ${TILE.toFixed(1)}, lodS).b), smoothstep(0.12, 0.3, textureLod(tSoil, TURN * (p - off) / 2.1 + 0.37, lodS).b));
         crust *= 1.0 - 0.5 * under * cover * (1.0 - far);
@@ -198,11 +201,11 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         float lip = 1.0 - smoothstep(0.3, 2.2, inside + (patchy - 0.5) * 2.0);
         mat_ = mix(mat_, crust, lip * 0.7);
         // Under corn it's shaded; from high up, the corn is painted on.
-        float shut = smoothstep(0.3, 1.7, corn.x); roofed = bed * max(smoothstep(0.3, 1.0, corn.x), smoothstep(0.05, 0.2, corn.x) * smoothstep(0.06, 0.2, px)); float line = 0.5 + 0.5 * cos((run_.y - 0.4) * 7.854), thin = 1.0 - smoothstep(0.1, 0.35, px);
-        line = mix(0.4, pow(line, 3.0), thin);
+        float up_ = closes(corn.x), shut = smoothstep(0.3, 1.7, up_); roofed = bed * max(smoothstep(0.3, 1.0, up_), smoothstep(0.05, 0.2, up_) * smoothstep(0.06, 0.2, px)); float line = 0.5 + 0.5 * cos((run_.y - 0.4) * often), thin = 1.0 - smoothstep(0.1 * blur, 0.35 * blur, px);
+        line = mix(mix(0.4, 0.7, wheaty), pow(line, 3.0 - 2.0 * wheaty), thin);
         vec3 leafy = cornFar(corn, cornTone(p, corn.y)) * (1.0 - 0.3 * cornLaid(p, corn.w));
         soil = mix(soil, mix(soil * 0.45, leafy * 0.42, 0.65), shut * bed); // light comes down through the leaves in their color
-        soil = mix(soil, leafy * mix(1.0, 0.75 + 0.3 * line, shut), bed * smoothstep(0.03, 0.2, corn.x) * mix(line * smoothstep(0.03, 0.12, px) * min(1.0, 0.35 + corn.x), smoothstep(0.12, 0.3, px), shut));
+        soil = mix(soil, leafy * mix(1.0, 0.75 + 0.3 * line, shut), bed * smoothstep(0.03, 0.2, up_) * mix(line * smoothstep(0.03, 0.12, px) * min(1.0, 0.35 + up_), smoothstep(mix(0.12, 0.04, wheaty), mix(0.3, 0.1, wheaty), px), shut));
         diffuseColor.rgb = mix(mat_, soil, plowed);
 
         // Lie of the ground, from its true height on every side.

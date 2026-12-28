@@ -252,9 +252,9 @@ export class Stage {
       const t = m.unit, w = t.work;
       if (t.pouring && Math.hypot(t.pose.x - this.focus.x, t.pose.z - this.focus.z) < this.zoom * 1.6 + 20) {
         // From the combine's spout, or the wagon's chute, or down out of a bin.
-        if (t.combine) { const p = beside(t.pose, t.auger!.ahead, t.auger!.side); this.effects.grain(p.x, p.z, t.large ? 3.7 : 3.1, t.at ? 0.5 : 2.4, real); }
-        else if (w?.label === "Loading") { const p = beside(t.pose, -WAGON_REACH, 0); this.effects.grain(p.x, p.z, 3.6, 2.4, real); }
-        else if (t.tool) { const p = beside(t.tool.pose, 0, 1.72); this.effects.grain(p.x, p.z, 0.85, 0.2, real); }
+        if (t.combine) { const p = beside(t.pose, t.auger!.ahead, t.auger!.side); this.effects.grain(t.tool!.crop, p.x, p.z, t.large ? 3.7 : 3.1, t.at ? 0.5 : 2.4, real); }
+        else if (w?.label === "Loading") { const p = beside(t.pose, -WAGON_REACH, 0); this.effects.grain(t.tool!.crop, p.x, p.z, 3.6, 2.4, real); }
+        else if (t.tool) { const p = beside(t.tool.pose, 0, 1.72); this.effects.grain(t.tool!.crop, p.x, p.z, 0.85, 0.2, real); }
       }
       if (!w || !t.at) continue;
       if (w.kind === "wash") {
@@ -292,7 +292,7 @@ export class Stage {
     for (const m of [...this.tractors, ...this.tools]) { const by = m.unit instanceof Tractor ? m.unit : m.unit.by; m.skin.frost = snow < 0.01 || by?.engineOn || farm.shedAt((by ?? m.unit).pose) ? 0 : snow; }
     this.corn.update(farm, this.zoom); this.country.thin(this.zoom);
     // Loose clods are costly, and only show on turned ground that isn't under tall corn.
-    this.scenery.clods.visible = this.skies.snow < 0.5 && farm.soils.some((s) => (s.share(1) > 0 || (s.corn(farm.day)?.height ?? 9) < 1.2) && depthIn(s.field, this.focus) > -70);
+    this.scenery.clods.visible = this.skies.snow < 0.5 && farm.soils.some((s) => (s.share(1) > 0 || (s.stand(farm.day)?.height ?? 9) < 1.2) && depthIn(s.field, this.focus) > -70);
     this.structures.update(farm, this.picked, real);
     this.clutter.update(farm);
     if (dt > 0) this.service(real);

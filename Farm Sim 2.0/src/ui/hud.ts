@@ -6,7 +6,8 @@ import { FOR_SALE, KINDS, bayAt, bayPose } from "../game/buildings";
 import type { Building, BuildKind } from "../game/buildings";
 import { OPS, PART_IDS, PART_INFO, PRICES, SPEEDS, TOOLS, WARES } from "../game/config";
 import type { PartId, Ware } from "../game/config";
-import { CORN, dateText, dayOf, price, seasonName } from "../game/crop";
+import { CROPS, dateText, dayOf, price, seasonName } from "../game/crop";
+import type { Crop } from "../game/crop";
 import { REFUND } from "../game/farm";
 import type { Farm, Tone } from "../game/farm";
 import { forecast } from "../game/forecast";
@@ -22,6 +23,7 @@ import { describe, span } from "./controls";
 import type { Choice, Command, Controls } from "./controls";
 import { Minimap } from "./minimap";
 
+const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 const PAINTS: [string, string][] = [["#2f6f9f", "Marlow blue"], ["#a8321f", "Barn red"], ["#c8772a", "Harvest orange"], ["#5d6b3c", "Olive"], ["#7a7f82", "Primer grey"], ["#e2ddcb", "Cream"], ["#2b3238", "Coal"], ["#c2410c", "Blaze orange"]];
 
 const money = (v: number): string => `$${Math.floor(v).toLocaleString("en-US")}`;
@@ -261,7 +263,7 @@ export class Hud {
     if (d.buy) this.buy(d.buy as Ware);
     if (d.fix) c.order({ kind: "fix", parts: [d.fix as PartId] }, later);
     if (d.paint) c.order({ kind: "paint", color: d.paint }, later);
-    if (d.field) c.start(f.soil(d.field));
+    if (d.field) c.start(f.soil(d.field), d.crop as Crop | undefined);
     if (d.day) { f.jump(Number(d.day)); this.toast(`${dateText(f.day)}.`); }
     const who = f.units.find((m) => tag(m) === d.who);
     if (d.skip) this.skipAhead(Number(d.skip));
@@ -289,15 +291,16 @@ export class Hud {
       case "move": if (building) c.startPlacing(building.kind, building); break;
       case "remove": if (building && f.remove(building)) this.toast(`Taken down. ${money(KINDS[building.kind].price * REFUND)} back.`); break;
       case "park": if (unit && building) { c.wake(); unit.give({ kind: "park", building: building.id }, later); } break;
+      case "swap": if (unit) { const head: Crop = unit.tool!.cuts === "corn" ? "wheat" : "corn"; unit.give({ kind: "swap", head }, later || unit.busy); c.wake(); } break;
       case "todoFuel": case "todoWash": case "todoFix": if (unit) { c.pick([unit]); c.run(d.act === "todoFuel" ? "fuel" : d.act === "todoWash" ? "wash" : "repair", later); } break;
     }
     b.blur();
     this.refresh();
   }
 
-  /** Let days go by, looking over the corn if there's any to watch. */
+  /** Let days go by, looking over the crops if there's any to watch. */
   private skipAhead(days: number): void {
-    const f = this.farm, corn = f.soils.filter((s) => s.corn(f.day)).sort((a, b) => b.field.acres - a.field.acres)[0];
+    const f = this.farm, corn = f.soils.filter((s) => s.stand(f.day)).sort((a, b) => b.field.acres - a.field.acres)[0];
     this.toggleSkip(false);
     if (!f.skip(days)) return;
     if (corn && days > 14 && !f.soils.some((s) => s.at(this.stage.focus.x, this.stage.focus.z) === 2)) { const { poly, center } = corn.field, p = poly.reduce((a, b) => b.z - b.x > a.z - a.x ? b : a); this.stage.goTo(p.x + (center.x - p.x) * 0.25, p.z + (center.z - p.z) * 0.25, 48); }
@@ -331,8 +334,8 @@ export class Hud {
 
   /** A few words on the state of a field. */
   private fieldLabel(s: SoilGrid): string {
-    const f = this.farm, c = s.corn(f.day), pct = (op: "plow" | "plant" | "harvest"): string => `${Math.round(s.progress(op) * 100)}%`;
-    if (c) return s.share(1) > 0.003 && !s.share(0) ? `${pct("plant")} planted` : s.progress("harvest") > 0.003 ? `${pct("harvest")} picked` : c.progress >= 1 ? `Ripe corn, ${c.moisture.toFixed(0)}% water` : c.height < 0.05 ? "Planted" : c.height < 0.6 ? `Corn, ${Math.round(c.height * 39.4)} inches` : `Corn, ${(c.height * 3.28).toFixed(0)} feet`;
+    const f = this.farm, c = s.stand(f.day), pct = (op: "plow" | "plant" | "harvest"): string => `${Math.round(s.progress(op) * 100)}%`;
+    if (c) return s.share(1) > 0.003 && !s.share(0) ? `${pct("plant")} planted` : s.progress("harvest") > 0.003 ? `${pct("harvest")} picked` : c.progress >= 1 ? `Ripe ${s.crop}, ${c.moisture.toFixed(0)}% water` : c.height < 0.05 ? "Planted" : c.height < (s.crop === "corn" ? 0.6 : 9) ? `${cap(s.crop)}, ${Math.round(c.height * 39.4)} inches` : `${cap(s.crop)}, ${(c.height * 3.28).toFixed(0)} feet`;
     return !s.share(0) ? "Plowed" : s.share(1) > 0.003 ? `${pct("plow")} plowed` : `${s.field.acres.toFixed(0)} acres`;
   }
 
@@ -416,7 +419,7 @@ export class Hud {
     if (t.driving) return t.cutting ? `You're ${OPS[t.cutting].doing.toLowerCase()}` : "You're driving";
     if (t.work) return `${t.work.label} · ${Math.round(t.work.done * 100)}%`;
     if (t.waiting) return t.waiting;
-    if (t.field) return `${t.at || t.bound ? (t.bound?.kind === "fuel" || t.at?.kind === "fuel" ? "Going for fuel" : "Taking corn in") : `${OPS[t.op].doing} the ${t.field.field.name.toLowerCase()}`} · ${Math.round(t.field.progress(t.op) * 100)}% done`;
+    if (t.field) return `${t.at || t.bound ? (t.bound?.kind === "fuel" || t.at?.kind === "fuel" ? "Going for fuel" : `Taking ${t.tool?.crop} in`) : `${OPS[t.op].doing} the ${t.field.field.name.toLowerCase()}`} · ${Math.round(t.field.progress(t.op) * 100)}% done`;
     if (t.order) return describe(this.farm, t.order);
     return this.farm.shedAt(t.pose) ? "Parked under cover" : t.at ? `At the ${KINDS[t.at.kind].name.toLowerCase()}` : "Parked outside";
   }
@@ -436,8 +439,9 @@ export class Hud {
     out.push(`<p class="status">${esc(this.status(t))}</p>`);
     if (t.stalled) out.push(`<button class="main" data-cmd="rescue">Carry out a can of fuel · ${money(PRICES.fuelCan)}</button>`);
     out.push(this.gauge("Fuel", t.fuel / t.spec.tankGal, `${t.fuel.toFixed(0)} gal`, 0.15), this.gauge("Clean", clean, clean > 0.95 ? "Spotless" : clean > 0.6 ? "Dusty" : clean > 0.3 ? "Muddy" : "Caked"));
-    if (t.tool?.room) out.push(this.gauge(t.combine ? "Tank" : "Wagon", t.tool.grain / t.tool.room, `${num(t.tool.grain)} bu`, 0));
+    if (t.tool?.room) out.push(this.gauge(t.combine ? "Tank" : "Wagon", t.tool.grain / t.tool.room, `${num(t.tool.grain)} bu${t.tool.grain > 0.5 ? ` ${t.tool.crop}` : ""}`, 0));
     out.push(`<div class="parts">${PART_IDS.map((p) => { const v = t.condition(p), i = PART_INFO[p]; return v === null ? "" : `<div title="${i.effect}">${this.gauge(i.name, v, `${Math.round(v * 100)}%`, 0.25, v < 0.5 ? `<button class="fix" data-fix="${p}" title="${i.job}">Fix ${money(i.price)}</button>` : "")}</div>`; }).join("")}</div>`);
+    if (t.combine) { const other = CROPS[t.tool!.cuts === "corn" ? "wheat" : "corn"], due = t.has((o) => o.kind === "swap"); out.push(`<div class="live"><button class="quiet" disabled><b>Header</b><span>${cap(CROPS[t.tool!.cuts].head)}, for ${t.tool!.cuts}</span></button><button class="quiet" data-act="swap" data-unit="${t.id}"${due ? " disabled" : ""} title="Done in the shop. It also swaps by itself when it's sent to cut ${other.name}.">${due ? "Swapping" : `Put on the ${other.head}`}</button></div>`); }
     out.push(this.commands([t]), this.homeRow(t), t.towing ? this.homeRow(t.towing) : "");
     return out.join("");
   }
@@ -450,7 +454,7 @@ export class Hud {
   /** A tool standing on its own. */
   private toolCard(p: Tool): string {
     const f = this.farm, home = f.atHome(p), out = [`<h1>${esc(p.name)}</h1><p class="status">${home ? "In its place" : "Not in its place"}${f.shedAt(p.pose) ? ", under cover" : ""}</p>`];
-    if (p.room) out.push(this.gauge("Corn", p.grain / p.room, `${num(p.grain)} bu`, 0));
+    if (p.room) out.push(this.gauge(cap(p.grain > 0.5 ? p.crop : "Grain"), p.grain / p.room, `${num(p.grain)} bu`, 0));
     if (p.kind === "plow") out.push(this.gauge("Shares", p.shares, `${Math.round(p.shares * 100)}%`));
     out.push(this.homeRow(p), `<p class="model">Tractors bring it back here when they put it away. ${this.ctl.farm.shedAt(p.home) ? "" : "Paint fades out in the weather."}</p>`);
     if (!home) out.push(`<button class="main" data-act="fetch" data-who="${tag(p)}">Take it home</button>`);
@@ -472,28 +476,28 @@ export class Hud {
       if (free.length) out.push(`<div class="acts">${free.map((t) => `<button data-act="park" data-id="${b.id}" data-unit="${t.id}">Park ${esc(t.name)} here</button>`).join("")}</div>`);
       out.push('<p class="model">Pick who lives in each bay. They come back to it when they go home. Paint doesn\'t fade under a roof.</p>');
     } else if (k.service === "grain") {
-      const now = price(f.day), have = b.grain ?? 0, up = `Corn is $${now.toFixed(2)} a bushel today. It usually peaks in early July, near $${price(CORN.peakDay).toFixed(2)}.`;
-      if (b.kind === "elevator") out.push(`<p class="status">$${now.toFixed(2)} a bushel</p><p class="model">Pays when you dump. The price is lowest from fall to spring and peaks in early July, near $${price(CORN.peakDay).toFixed(2)}.</p>${f.sold > 50 ? `<p class="model">You've sold ${num(f.sold)} bushels here.</p>` : ""}<p class="model">Pick a loaded wagon or combine and right-click here to sell.</p>`);
-      else out.push(this.gauge("Corn", have / k.room!, `${num(have)} bu`, 0), `<p class="model">Holds ${num(k.room!)} bushels.${have > 1 ? ` What's in it is worth ${money(have * now)} now.` : ""} ${up}</p>${have > 1 ? `<button class="main" data-act="sell" data-id="${b.id}">Haul it to the elevator</button>` : ""}`);
+      const crop = b.crop ?? "corn", now = price(f.day, crop), have = b.grain ?? 0, best = (c: Crop): string => `It usually peaks in ${c === "corn" ? "early July" : "February"}, near $${price(CROPS[c].peakDay, c).toFixed(2)}.`;
+      if (b.kind === "elevator") out.push(`${(["corn", "wheat"] as const).map((c) => `<p class="status">${cap(c)}: $${price(f.day, c).toFixed(2)} a bushel</p><p class="model">${best(c)}</p>`).join("")}<p class="model">Pays when you dump.</p>${f.sold > 50 ? `<p class="model">You've sold ${num(f.sold)} bushels here.</p>` : ""}<p class="model">Pick a loaded wagon or combine and right-click here to sell.</p>`);
+      else out.push(this.gauge(have > 1 ? cap(crop) : "Empty", have / k.room!, `${num(have)} bu`, 0), `<p class="model">Holds ${num(k.room!)} bushels of one crop at a time.${have > 1 ? ` What's in it is worth ${money(have * now)} now. ${cap(crop)} is $${now.toFixed(2)} a bushel today. ${best(crop)}` : ""}</p>${have > 1 ? `<button class="main" data-act="sell" data-id="${b.id}">Haul it to the elevator</button>` : ""}`);
     } else out.push(`<p class="model">${k.service === "fuel" ? `Diesel at $${PRICES.fuelPerGal.toFixed(2)} a gallon.` : k.service === "wash" ? "Washing is free." : "Repairs and paint happen here."} Pick a tractor and right-click to send it.</p>`);
     if (!b.fixed) out.push(`<div class="acts"><button data-act="move" data-id="${b.id}">Move or turn</button><button data-act="remove" data-id="${b.id}">Take down · ${money(k.price * REFUND)} back</button></div>`);
     return out.join("");
   }
 
   private fieldCard(): string {
-    const f = this.farm, s = this.ctl.field!, on = f.tractors.filter((t) => t.field === s).map((t) => esc(t.name)), op = f.jobFor(s), no = f.whyNot(op, s), c = s.corn(f.day);
-    const t = this.ctl.crewFor(s)[0], out = [`<h1>${s.field.name}</h1><p class="model">${s.field.acres.toFixed(1)} acres${c ? " of corn" : s.share(0) > 0 ? " of corn stubble" : ", plowed and ready to plant"}${on.length ? `. ${on.join(" and ")} on it now.` : ""}</p>`];
+    const f = this.farm, s = this.ctl.field!, on = f.tractors.filter((t) => t.field === s).map((t) => esc(t.name)), op = f.jobFor(s), c = s.stand(f.day), rules = CROPS[s.crop], seeds = op !== "plant" ? [] : (["corn", "wheat"] as const).filter((q) => f.whyNot(op, s, q) === null && (!s.share(2) || q === s.crop)), no = seeds.length ? null : f.whyNot(op, s);
+    const t = this.ctl.crewFor(s)[0], out = [`<h1>${s.field.name}</h1><p class="model">${s.field.acres.toFixed(1)} acres${c ? ` of ${s.crop}` : s.share(0) > 0 ? ` of ${s.crop} stubble` : ", plowed and ready to plant"}${on.length ? `. ${on.join(" and ")} on it now.` : ""}</p>`];
     if (c) {
       const each = f.yield(s);
       out.push(`<p class="status">${esc(f.outlook(s) ?? "")}</p>`);
       if (c.progress < 1) out.push(this.gauge("Growth", c.progress, `${Math.round(c.progress * 100)}%`, 0));
-      else out.push(`<p class="model">${num(each * s.field.acres * s.share(2))} bushels standing, worth ${money(each * s.field.acres * s.share(2) * price(f.day))} today. ${f.day >= CORN.fallsFrom ? "Stalks are going down, so it loses a little every day." : c.moisture > CORN.dry ? "Wet corn loses weight in drying, so waiting pays until it's at 15%." : "It's dry. Get it in before the stalks go down in November."}</p>`);
+      else out.push(`<p class="model">${num(each * s.field.acres * s.share(2))} bushels standing, worth ${money(each * s.field.acres * s.share(2) * price(f.day, s.crop))} today. ${f.day >= rules.fallsFrom ? `${s.crop === "corn" ? "Stalks are going down" : "The heads are shattering"}, so it loses a little every day.` : c.moisture > rules.dry ? `Wet ${s.crop} loses weight in drying, so waiting pays until it's at ${rules.dry}%.` : `It's dry. Get it in before ${s.crop === "corn" ? "the stalks go down in November" : "the heads shatter in September"}.`}</p>`);
     }
     if (op !== "harvest" || s.progress("harvest") > 0.003) out.push(this.gauge(OPS[op].past[0]!.toUpperCase() + OPS[op].past.slice(1), s.progress(op), `${Math.round(s.progress(op) * 100)}%`, 0));
     const wet = no ? null : f.tooWet(op);
     if (wet) out.push(`<p class="model wetnote">${wet} just now. It should be fit ${f.dryBy(op, true)}.</p>`);
     if (no) { if (op === "plant" || (op === "harvest" && c && c.progress >= 1)) out.push(`<p class="model">${no}.</p>`); } else if (t && (!on.length || op !== "harvest")) {
-      out.push(`<p class="model">${esc(t.name)} could ${OPS[op].name.toLowerCase()} ${s.progress(op) > 0.005 ? "the rest" : "it"} in about ${span(forecast(t, [{ kind: op, field: s.field.id }]).seconds)}${on.length ? ", on a share of the rows" : op === "harvest" ? " alone, or quicker with wagons hauling" : ""}.${op === "plant" ? ` Seed and fertilizer come to ${money(s.share(1) * s.field.acres * CORN.seedPerAcre)}.` : ""}</p><button class="main" data-field="${s.field.id}">${OPS[op].name} it</button>`);
+      out.push(`<p class="model">${esc(t.name)} could ${OPS[op].name.toLowerCase()} ${s.progress(op) > 0.005 ? "the rest" : "it"} in about ${span(forecast(t, [{ kind: op, field: s.field.id }]).seconds)}${on.length ? ", on a share of the rows" : op === "harvest" ? " alone, or quicker with wagons hauling" : ""}.${op === "harvest" && !f.combinesOn(s.field.id, true).length && t.combine && t.tool!.cuts !== s.crop ? ` That includes putting on the ${rules.head}.` : ""}${seeds.length ? ` Seed and fertilizer come to ${seeds.map((q) => `${money(s.share(1) * s.field.acres * CROPS[q].seedPerAcre)} for ${q}`).join(", or ")}.` : ""}</p>${seeds.length ? seeds.map((q) => `<button class="main" data-field="${s.field.id}" data-crop="${q}">Plant ${q}</button>`).join("") : `<button class="main" data-field="${s.field.id}">${OPS[op].name} it</button>`}`);
     }
     return out.join("");
   }
@@ -516,13 +520,13 @@ export class Hud {
       const d = w.daily(f.year, f.day + i), ok = workable(w, op, f.year, f.day + i), fell = d.snow > 0.4 ? `${d.snow.toFixed(0)}" snow` : d.rain > 0.02 ? `${d.rain.toFixed(1)}" rain` : d.windy ? "Windy" : "Dry";
       return `<li title="Fields fit to work ${Math.round(ok * 24)} hours of the day"><b>${i ? dateText(d.day) : "Today"}</b>${skyIcon(d.kind)}<span>${Math.round(d.high)}° <i>${Math.round(d.low)}°</i></span><em>${fell}</em><u><s style="width:${Math.round(ok * 100)}%"></s></u></li>`;
     }).join("");
-    return `${now}<p class="status">${esc(note)}</p>${this.gauge("Soil water", s.wet, groundText(s), 0)}<ol class="ahead">${days}</ol><p class="model">The green bar is how much of the day the ground is dry enough to work.${f.soils.some((q) => (q.corn(f.day)?.progress ?? 0) > 0.85) ? " Storms lay some ripe corn flat, so get it in ahead of one." : f.day > 151 && f.day < 244 ? ` The corn has had ${w.summer(f.year, f.day) < 11 ? "too little rain" : w.summer(f.year, f.day) > 18 ? "too much rain" : "about the right rain"} so far.` : ""}</p>`;
+    return `${now}<p class="status">${esc(note)}</p>${this.gauge("Soil water", s.wet, groundText(s), 0)}<ol class="ahead">${days}</ol><p class="model">The green bar is how much of the day the ground is dry enough to work.${f.soils.some((q) => (q.stand(f.day)?.progress ?? 0) > 0.85) ? " Storms lay some of a ripe crop flat, so get it in ahead of one." : f.day > 151 && f.day < 244 && f.soils.some((q) => q.crop === "corn" && q.stand(f.day)) ? ` The corn has had ${w.summer(f.year, f.day) < 11 ? "too little rain" : w.summer(f.year, f.day) > 18 ? "too much rain" : "about the right rain"} so far.` : ""}</p>`;
   }
 
   /** Dates to skip to. */
   private skipPanel(): string {
     const f = this.farm, busy = f.tractors.some((t) => t.busy), slide = (name: string, now: string, attr: string, max: number, v: number, min = 0): string => `<label class="slide"><span>${name}<b>${now}</b></span><input type="range" min="${min}" max="${max}" value="${Math.round(v)}" ${attr} aria-label="${name}" /></label>`;
-    const test = `<h2>Testing</h2><p class="model">Jump straight to any day or hour. Nothing wears out, and corn looks as it would that day.</p>${slide("Day", dateText(f.day), 'data-jump="1"', 365, f.day, 1)}${slide("Hour", hourText(f.minutes), 'data-hour="1"', 1439, f.minutes)}<div class="days">${SEASONS.map(([n, d]) => `<button data-day="${d}">${n}</button>`).join("")}</div><div class="acts"><button data-act="rush"${busy ? "" : " disabled"}>${this.ctl.rushing ? "Stop" : "Finish every job now"}</button><button data-act="money">Add ${money(TEST_MONEY)}</button></div>${f.weather.off ? "" : `<p class="model">Bring on some weather:</p><div class="days">${CALLS.map(([k, n]) => `<button data-call="${k}">${n}</button>`).join("")}</div>`}`;
+    const test = `<h2>Testing</h2><p class="model">Jump straight to any day or hour. Nothing wears out, and crops look as they would that day.</p>${slide("Day", dateText(f.day), 'data-jump="1"', 365, f.day, 1)}${slide("Hour", hourText(f.minutes), 'data-hour="1"', 1439, f.minutes)}<div class="days">${SEASONS.map(([n, d]) => `<button data-day="${d}">${n}</button>`).join("")}</div><div class="acts"><button data-act="rush"${busy ? "" : " disabled"}>${this.ctl.rushing ? "Stop" : "Finish every job now"}</button><button data-act="money">Add ${money(TEST_MONEY)}</button></div>${f.weather.off ? "" : `<p class="model">Bring on some weather:</p><div class="days">${CALLS.map(([k, n]) => `<button data-call="${k}">${n}</button>`).join("")}</div>`}`;
     return `<h2>Skip ahead</h2><p class="model">${busy ? "Machines hold still while the days go by, then carry on." : "Let the days go by and watch the farm change."}</p><ul>${f.dates.map((d) => `<li><button data-skip="${d.days}"><b>${d.label}</b><em>${d.days} day${d.days > 1 ? "s" : ""}</em><span${d.warn ? ' class="warn"' : ""}>${d.note}</span></button></li>`).join("")}</ul>${test}`;
   }
 
@@ -533,18 +537,18 @@ export class Hud {
     for (const t of f.tractors) if (t.fuel / t.spec.tankGal < 0.15 && !t.work && t.bound?.kind !== "fuel" && !t.has((o) => o.kind === "use" && f.buildings.some((b) => b.id === o.building && b.kind === "fuel"))) row(`Refuel ${esc(t.name)}`, `${t.fuel.toFixed(0)} gallons left`, `data-act="todoFuel" data-unit="${t.id}"`, "hot");
     const due = f.passing || f.weather.off ? null : rainIn(f.weather, f.year, f.hour, 20);
     if (due && due.hours > 0) { const h = Math.floor((f.minutes / 60 + due.hours) % 24); row(`${due.storm ? "Storm" : due.snow ? "Snow" : "Rain"} coming`, `Around ${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`, 'data-act="sky"', due.storm ? "hot" : ""); }
-    // Ripe corn comes first.
+    // Ripe crops come first.
     for (const s of [...f.soils].sort((a, b) => Number(f.jobFor(b) === "harvest") - Number(f.jobFor(a) === "harvest"))) {
-      const op = f.jobFor(s), a = s.field.acres, name = s.field.name.toLowerCase(), c = s.corn(f.day);
+      const op = f.jobFor(s), a = s.field.acres, name = s.field.name.toLowerCase(), c = s.stand(f.day), crop = op === "plant" ? f.cropFor(s) : s.crop, rules = CROPS[crop];
       if (f.whyNot(op, s) || f.tractors.some((t) => t.has((o) => o.kind === op && o.field === s.field.id))) continue;
       // Once it's too late to get a crop in, plowing can wait for fall.
-      if (op === "plow" && f.day > CORN.plantTo && f.day < dayOf(9, 1)) continue;
+      if (op === "plow" && f.day > CROPS.corn.plantTo && f.day < dayOf(9, 1) && s.crop === "corn") continue;
       const part = s.progress(op) > 0.003 ? `, ${Math.round(s.progress(op) * 100)}% done` : "";
       if (op === "plow") row(`Plow the ${name}`, `${a.toFixed(0)} acres${part}`, `data-field="${s.field.id}"`);
-      if (op === "plant") row(`Plant the ${name}`, `${a.toFixed(0)} acres${part}. ${money(s.share(1) * a * CORN.seedPerAcre)} of seed and fertilizer`, `data-field="${s.field.id}"`, f.day > CORN.bestTo ? "hot" : "");
-      if (op === "harvest") row(`Harvest the ${name}`, `${c!.moisture.toFixed(0)}% water, about ${num(f.yield(s) * a * s.share(2))} bushels${part}`, `data-field="${s.field.id}"`, f.day >= CORN.fallsFrom - 10 ? "hot" : c!.moisture <= CORN.dry + 1 ? "good" : "");
+      if (op === "plant") row(`Plant ${crop}, ${name}`, `${a.toFixed(0)} acres${part}. ${money(s.share(1) * a * rules.seedPerAcre)} of seed and fertilizer`, `data-field="${s.field.id}" data-crop="${crop}"`, f.day > rules.bestTo ? "hot" : "");
+      if (op === "harvest") row(`Harvest the ${name}`, `${c!.moisture.toFixed(0)}% water, about ${num(f.yield(s) * a * s.share(2))} bushels${part}`, `data-field="${s.field.id}"`, f.day >= rules.fallsFrom - 10 ? "hot" : c!.moisture <= rules.dry + 1 ? "good" : "");
     }
-    for (const b of f.buildings) if ((b.grain ?? 0) > 200 && !f.tractors.some((t) => t.has((o) => o.kind === "sell" && o.from === b.id))) row(`Sell the corn in the ${KINDS[b.kind].name.toLowerCase()}`, `${num(b.grain!)} bushels at $${price(f.day).toFixed(2)}, ${money(b.grain! * price(f.day))}`, `data-act="sell" data-id="${b.id}"`, price(f.day) > CORN.price * 1.09 ? "good" : "");
+    for (const b of f.buildings) { const crop = b.crop ?? "corn", now = price(f.day, crop); if ((b.grain ?? 0) > 200 && !f.tractors.some((t) => t.has((o) => o.kind === "sell" && o.from === b.id))) row(`Sell the ${crop} in the ${KINDS[b.kind].name.toLowerCase()}`, `${num(b.grain!)} bushels at $${now.toFixed(2)}, ${money(b.grain! * now)}`, `data-act="sell" data-id="${b.id}"`, now > CROPS[crop].price * 1.09 ? "good" : ""); }
     for (const t of f.tractors) { const worn = this.ctl.worn(t).filter((p) => t.condition(p)! < 0.4 && !t.has((o) => o.kind === "fix" && o.parts.includes(p))); if (worn.length) row(`Repair ${esc(t.name)}`, worn.map((p) => PART_INFO[p].name).join(", "), `data-act="todoFix" data-unit="${t.id}"`, worn.some((p) => t.condition(p)! < 0.15) ? "hot" : ""); }
     if (f.units.some((m) => !f.shedAt(m.home) && m.fits)) {
       const b = f.buildings.find((q) => this.spare(q) > 0), n = b ? this.spare(b) : 0;
@@ -594,7 +598,7 @@ export class Hud {
 
   private keys(t: Tractor): string {
     const k = (key: string, text: string): string => `<span><kbd>${key}</kbd>${text}</span>`, out = [k("W A S D", "Drive")];
-    if (t.tool && t.tool.kind !== "wagon") out.push(k("Space", `${t.tool.wantDown ? "Raise" : "Lower"} the ${TOOLS[t.tool.kind].name}`));
+    if (t.tool && t.tool.kind !== "wagon") out.push(k("Space", `${t.tool.wantDown ? "Raise" : "Lower"} the ${t.tool.called}`));
     if (t.toolHere) out.push(k("H", `Hitch the ${TOOLS[t.toolHere.kind].name}`));
     if (t.beside) out.push(k("E", `Use the ${KINDS[t.beside.kind].name.toLowerCase()}`));
     out.push(k("F", "Hand it back"));

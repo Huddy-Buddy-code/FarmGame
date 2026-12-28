@@ -8,7 +8,7 @@ A ground-up rebuild. The old game in the parent folder is reference only; nothin
 A 2.5D farm you run like a strategy game, on real land at true size. Fixed camera angle, real 3D machines. Pick tractors, right-click to send them, queue up jobs, and place buildings. Take the wheel when you feel like it. Services happen on their own once a tractor arrives; you wait, you don't hold a button.
 
 ## What's in it so far
-A yard and four real fields (about 58 acres). Two tractors, a combine, two plows, a planter and two grain wagons. A full corn year: plow, plant, watch it grow, harvest with wagons hauling, then store or sell. Every machine and tool has a home to go back to, in the yard or in a shed or barn bay. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
+A yard and four real fields (about 58 acres). Two tractors, a combine, two plows, a planter and two grain wagons. Two crops, corn and spring wheat, each through a full year: plow, plant, watch it grow, harvest with wagons hauling, then store or sell. Every machine and tool has a home to go back to, in the yard or in a shed or barn bay. Orders and queues, fuel, washing, repairs, paint, a logbook, and sheds, grain bins, fuel tanks and wash pads you can place, turn, move and sell.
 The farm saves itself. Not yet: sound, weeds and spraying, cattle, hired hands, selling or trading in machines.
 
 ## The corn year
@@ -88,7 +88,7 @@ Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to `most` of e
 - Big tools fold for the road (`Tool.open`, `Tractor.fold`), standing still at the field to do it. They're too tall for a roof (`fits`), so they live outdoors, and so does the harvester.
 - The big plow and planter swing on a pin behind the tractor. `Tool.frame` is where one really points, and it works the ground from there (`toolPose`), not from the tractor.
 - A strip is four bottoms or rows. Big tools do two or four strips at once: `soil.passesFor` groups the ordinary strips, so big and little machines can share a field. Each four rows shut off on their own, and the harvester's end snouts reach out 30 cm, since a wide head sits skewed in a bend.
-- `CombinePlan` in `harvest.ts` is what sets one combine apart from another. Its corn head is a separate `Head`, with its own fold, so a grain head can be swapped in once there's a grain crop.
+- `CombinePlan` in `harvest.ts` is what sets one combine apart from another. Its corn head is a separate `Head`, with its own fold, and the grain header (`grainhead.ts`) goes on in its place.
 - `Tractor.auger` is where the spout reaches. Everything about unloading works from it.
 - Each tractor adds four lights to the scene, which every surface pays for. That's the reason for the limits; time panning before raising it.
 
@@ -116,6 +116,15 @@ Lights stay in the scene at zero when off, since adding or removing one rebuilds
 - `src/view/scatter.ts` does the same for stalks, grass and clods: one patch that wraps around the camera. Things fade by distance from the camera, before the patch ends, so its square edge never shows.
 - Turned soil starts dark and dries paler over the day. Jumping ahead with `J` dries it too. The map of the whole land is too coarse for furrows (its dots are as wide as one), so `trace.ts` draws averages there (`uDot`), measured from the finer maps; if you change the furrow's shape, measure again, or wide bands or a color step will show from afar. The plow throws soil toward ground that's already turned.
 
+## Wheat
+
+- Rules for each crop are in `CROPS` (`crop.ts`): `CORN` and `WHEAT`. Wheat goes in from March 20, is ripe around the start of August and shatters from September. It costs less to plant than corn and earns less.
+- A field's crop is `soil.crop`. A field that's part planted always gets more of the same.
+- The header a combine has on is `Tool.cuts`. Sent to cut the other crop, it empties its tank and goes to the shop for the other header first (`Tractor.swapHead`); the panel has a button for it too.
+- Grain never mixes: `Tool.crop` and `Building.crop` say what's aboard or in store, and `roomIn(b, crop)` is 0 for the wrong one.
+- Saves from before wheat have none of these, which means corn.
+- `corn.ts` draws both crops. Wheat has its own pictures on the same cards, an extra card between each two rows, and stems of its own close up, which are also its stubble. In shaders, `cornAt` sets `wheaty`.
+
 ## Corn
 `src/view/corn.ts` draws it three ways: whole plants near the camera, cut-out pictures of rows further off, and painted ground from way up. The pictures are taken at load from the game's own camera angle. `cornTone` sets how patchy a stand looks, and is shared by all three. The levels swap plant by plant with distance and share one set of colors and shading (`cornColor`, `cornDeep`, `cornFar`), so the switch doesn't show. Ground under tall corn is painted shaded and ignores the corn's shadow. Tires only knock corn down once it's standing (`FLATTENS` in `marks.ts`). All of them read the soil maps, so corn disappears exactly where the combine has cut. `season()` in `crop.ts` sets how green the grass and trees are.
 
@@ -128,7 +137,7 @@ Lights stay in the scene at zero when off, since adding or removing one rebuilds
 ## Speed
 Moving the view must stay smooth at every zoom. The graphics card is the limit, not the rules or the panels.
 - Time it while **panning**, at zooms 60, 150, 420 and 900, with tall corn in every field, at 3440x1440. A still camera hides problems. Use the card's own timer (`EXT_disjoint_timer_query_webgl2`), and take turns with the version before.
-- Set the picture's size before every single measurement (a tab can quietly shrink it), check that corn is really standing (`soil.corn(day)`), and use a fresh browser tab for each version.
+- Set the picture's size before every single measurement (a tab can quietly shrink it), check that corn is really standing (`soil.stand(day)`), and use a fresh browser tab for each version.
 - Check what else is using the card first (`nvidia-smi pmon -c 1`): the game open in another browser is enough to ruin the numbers.
 - Never work out what can't be seen. In the ground's shader use `speck`, `cloudy` and `stones`, which cost nothing once finer than a pixel, and keep yard and road work inside their `if`s. `thin` in `scatter.ts` hides plants too small to see; `Country.thin` draws the woods with fewer, bigger leaves from high up.
 - The ground draws after everything solid, so nothing is spent on what trees and roofs hide.

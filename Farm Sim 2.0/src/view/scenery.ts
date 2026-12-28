@@ -6,6 +6,7 @@ import { Kit, propMaterial, seeded } from "./kit";
 import type { Finish } from "./kit";
 import { GRASS } from "./grass";
 import type { Ground } from "./ground";
+import { CORN_GL, cornIs } from "./corn";
 import { IN_ROW } from "./trace";
 import { shade, SNOW } from "./looks";
 import { Grove } from "./trees";
@@ -265,9 +266,9 @@ export class Scenery {
     this.group.add(this.clods, scatter({
       across: ACROSS, count: perRow * rows, shape: stalk, upright: true,
       place: (i) => (rnd() < 0.18 ? null : { ...bit(1, 1, 0.6 + rnd() * 0.8, 0.7), x: ((i % perRow) + 0.3 + rnd() * 0.4) * STEP, z: (Math.floor(i / perRow) + 0.5) * 0.8 + (rnd() - 0.5) * 0.12 }),
-      head: IN_ROW,
-      vertex: /* glsl */ `root = inRow(root); vec4 soil = trace(root, 0.0);
-        keep *= step(0.55, landAt(root).r) * (1.0 - step(0.4, soil.g));
+      head: `${IN_ROW} ${CORN_GL}`, uniforms: cornIs,
+      vertex: /* glsl */ `root = inRow(root); vec4 soil = trace(root, 0.0), was = cornAt(root);
+        keep *= (1.0 - wheaty) * step(0.55, landAt(root).r) * (1.0 - step(0.4, soil.g));
         p.y *= 1.0 - 0.85 * smoothstep(0.2, 0.5, soil.b);
         tint = mix(vec3(0.584, 0.423, 0.181), vec3(0.266, 0.165, 0.061), tone);
         float odd = fract(root.x * 7.31 + root.y * 3.7); p.xz *= 0.6; p.y *= 0.3 + 0.7 * odd; tint *= (0.5 + 0.35 * odd) * (0.35 + 2.6 * p.y); lift -= uDeep;`,

@@ -81,10 +81,10 @@ const CUT_FRAG = /* glsl */ `varying vec2 vUv, vP; varying float vT, vSeed, vKin
     if (vKind > ${SOWN}.5) { // Cut over by the combine: back to bare ground and stubble.
       gl_FragColor = vec4((vnoise(vP * 3.0) - 0.5) * 0.02, 0.0, 0.0, vT); return;
     }
-    if (vKind > ${CUT}.5) { // Planted: worked down fine, with a pressed groove along each of the four rows.
-      float r = abs(fract(vUv.x * 4.0) - 0.5) * 0.8, crumbs = vnoise(vP * 9.0) * 0.6 + vnoise(vP * 23.0) * 0.4;
+    if (vKind > ${CUT}.5) { // Planted: worked down fine, with a pressed groove along each of the four rows. Wheat has four times as many, and shallower.
+      float fine = step(0.1, fract(vKind)), r = abs(fract(vUv.x * 4.0 * (1.0 + 3.0 * fine)) - 0.5) * 0.8 * (1.0 - 0.5 * fine), crumbs = vnoise(vP * 9.0) * 0.6 + vnoise(vP * 23.0) * 0.4;
       float ridge = 0.045 * smoothstep(0.03, 0.08, r) * (1.0 - smoothstep(0.1, 0.27, r)), slot = -0.035 * (1.0 - smoothstep(0.015, 0.05, r)) * (0.7 + 0.3 * step(0.3, fract(vUv.y * 5.0)));
-      gl_FragColor = vec4(-0.015 + ridge + slot + (crumbs - 0.5) * 0.045 + (vnoise(vP * 1.7) - 0.5) * 0.03, 3.0, 0.0, vT); return;
+      gl_FragColor = vec4(-0.015 + (ridge + slot) * (1.0 - 0.55 * fine) + (crumbs - 0.5) * 0.045 + (vnoise(vP * 1.7) - 0.5) * 0.03, 3.0, 0.0, vT); return;
     }
     float q = vUv.x * ${CUT_WIDTH.toFixed(3)}, d = vUv.y, n1 = vnoise(vP * 2.3), n2 = vnoise(vP * 7.0 + 3.0), n3 = vnoise(vP * 17.0 + 9.0);
     if (q < 0.05 * n2 || q > ${CUT_WIDTH.toFixed(3)} - 0.2 * n2 - 0.1 * n1) discard;

@@ -124,7 +124,7 @@ describe("a season", () => {
     expect(a.busy).toBe(false);
     expect(s.share(1)).toBeLessThan(0.2);
     plantNow(f, "front", dayOf(5, 1));
-    const seen = [dayOf(7, 10), dayOf(10, 20), dayOf(6, 1), dayOf(7, 10)].map((d) => { f.jump(d, 720); return f.soil("front").corn(f.day)!.height; });
+    const seen = [dayOf(7, 10), dayOf(10, 20), dayOf(6, 1), dayOf(7, 10)].map((d) => { f.jump(d, 720); return f.soil("front").stand(f.day)!.height; });
     expect(seen[0]).toBe(seen[3]);
     expect(seen[2]).toBeLessThan(seen[0]!);
     expect(f.minutes).toBe(720);

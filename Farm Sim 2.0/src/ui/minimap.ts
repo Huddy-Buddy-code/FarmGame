@@ -59,8 +59,8 @@ export class Minimap {
     g.drawImage(this.base, 0, 0);
     for (const s of f.soils) {
       this.line(g, s.field.poly, true);
-      // Bare, plowed brown, then green corn turning tan.
-      const c = s.corn(f.day), t = c?.tan ?? 0, up = Math.min(1, (c?.height ?? 0) / 0.8), mix = (a: number, b: number, k: number): number => a + (b - a) * k;
+      // Bare, plowed brown, then green crops turning gold.
+      const c = s.stand(f.day), t = c?.tan ?? 0, up = Math.min(1, (c?.height ?? 0) / (s.crop === "corn" ? 0.8 : 0.28)), mix = (a: number, b: number, k: number): number => a + (b - a) * k;
       g.fillStyle = `rgba(58, 38, 24, ${0.12 + 0.75 * (s.share(1) + s.share(2))})`; g.fill();
       if (c) { g.fillStyle = `rgba(${mix(78, 196, t)}, ${mix(118, 164, t)}, ${mix(44, 96, t)}, ${0.92 * up * s.share(2)})`; g.fill(); }
       g.strokeStyle = "rgba(255, 244, 214, 0.75)"; g.lineWidth = 2; g.stroke();

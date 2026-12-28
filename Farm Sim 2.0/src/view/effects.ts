@@ -1,4 +1,5 @@
 /** Dust, smoke, water, sparks, flying soil, and the gulls that follow a plow. */
+import type { Crop } from "../game/crop";
 import * as THREE from "three";
 import { BOTTOMS, PLOW_BACK, bottomAt } from "../game/config";
 import type { Farm } from "../game/farm";
@@ -9,7 +10,7 @@ import { clodGeometry } from "./soilart";
 const MAX = 2400;
 interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; grow: number; life: number; color: THREE.Color; alpha: number; gravity: number; drag: number; hard: number }
 
-const WATER = new THREE.Color("#dceaf0"), SPARK = new THREE.Color(6, 3.2, 0.9), DUST = new THREE.Color("#a8916f"), SOIL = new THREE.Color("#3f2c20"), HUSK = new THREE.Color("#cbb27c"), GRAIN = new THREE.Color("#dba53a"), POWDER = new THREE.Color("#e9f0f7");
+const WATER = new THREE.Color("#dceaf0"), SPARK = new THREE.Color(6, 3.2, 0.9), DUST = new THREE.Color("#a8916f"), SOIL = new THREE.Color("#3f2c20"), HUSK = new THREE.Color("#cbb27c"), GRAIN = { corn: new THREE.Color("#dba53a"), wheat: new THREE.Color("#c79c63") }, CHAFF = new THREE.Color("#e0c078"), POWDER = new THREE.Color("#e9f0f7");
 const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 
 export class Effects {
@@ -101,10 +102,10 @@ export class Effects {
     for (let i = 0; i < 26; i++) this.emit({ x: at.x, y: at.y, z: at.z, vx: rand(-3, 3), vy: rand(0.5, 4), vz: rand(-1, 3.5), size: 0.09, life: rand(0.25, 0.7), color: SPARK, alpha: 1, gravity: 9, hard: 1 });
   }
 
-  /** Corn falling from a spout to wherever it lands. */
-  grain(x: number, z: number, y0: number, y1: number, dt: number): void {
+  /** Grain falling from a spout to wherever it lands. */
+  grain(crop: Crop, x: number, z: number, y0: number, y1: number, dt: number): void {
     const fall = Math.sqrt((2 * Math.max(0.2, y0 - y1)) / 9.8);
-    for (let i = this.count("grain", 420, dt); i > 0; i--) { const t = Math.random() * fall; this.emit({ x: x + rand(-0.1, 0.1), y: y0 - 4.9 * t * t, z: z + rand(-0.1, 0.1), vx: rand(-0.25, 0.25), vy: -9.8 * t, vz: rand(-0.25, 0.25), size: rand(0.07, 0.15), life: fall - t + 0.03, color: GRAIN, alpha: 1, gravity: 9.8, drag: 0, hard: 1 }); }
+    for (let i = this.count("grain", 420, dt); i > 0; i--) { const t = Math.random() * fall; this.emit({ x: x + rand(-0.1, 0.1), y: y0 - 4.9 * t * t, z: z + rand(-0.1, 0.1), vx: rand(-0.25, 0.25), vy: -9.8 * t, vz: rand(-0.25, 0.25), size: rand(0.07, 0.15), life: fall - t + 0.03, color: GRAIN[crop], alpha: 1, gravity: 9.8, drag: 0, hard: 1 }); }
     if (Math.random() < dt * 14) this.emit({ x, y: y1 + 0.2, z, vx: rand(0.1, 0.7), vy: rand(0.1, 0.5), vz: rand(-0.4, 0.3), size: 0.5, grow: 1.1, life: rand(0.8, 1.8), color: HUSK, alpha: 0.12 });
   }
 
@@ -151,7 +152,7 @@ export class Effects {
       // Husks and leaf blowing out of the back, and dust off the head.
       for (let i = this.count("husk", 90 * few * (t.large ? 1.7 : 1), dt); i > 0; i--) {
         const [x, z] = world(t.large ? -6.4 : -5.7, rand(-0.7, 0.7) * (t.large ? 1.6 : 1)), out = rand(0.6, 2.6);
-        this.emit({ x, y: rand(1.0, 1.6), z, vx: -cos * out + rand(-0.5, 0.9), vy: rand(-0.3, 0.9), vz: -sin * out + rand(-0.6, 0.5), size: rand(0.05, 0.16), life: rand(0.6, 1.3), color: HUSK, alpha: 0.9, gravity: 3.2, drag: 1.3, hard: 0.8 });
+        this.emit({ x, y: rand(1.0, 1.6), z, vx: -cos * out + rand(-0.5, 0.9), vy: rand(-0.3, 0.9), vz: -sin * out + rand(-0.6, 0.5), size: t.tool?.crop === "wheat" ? rand(0.03, 0.08) : rand(0.05, 0.16), life: rand(0.6, 1.3), color: t.tool?.crop === "wheat" ? CHAFF : HUSK, alpha: 0.9, gravity: 3.2, drag: 1.3, hard: 0.8 });
       }
       for (let i = this.count("haze", 26 * this.dust * few, dt); i > 0; i--) {
         const [x, z] = Math.random() < 0.5 ? world(rand(2.6, 4.4) + (t.large ? 0.7 : 0), rand(-0.53, 0.53) * t.width) : world(-rand(5, 6.5), rand(-1, 1));

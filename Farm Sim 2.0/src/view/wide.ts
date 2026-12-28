@@ -6,6 +6,7 @@ import { wrapPi } from "../game/dubins";
 import type { Tool } from "../game/tractor";
 import type { CombinePlan, Head } from "./harvest";
 import { headPart } from "./harvest";
+import { bigGrain } from "./grainhead";
 import { Kit, MachineSkin } from "./kit";
 import { BLACK, CAST, IRON, PAINT, RUBBER, STEEL, dishGeo, tireGeo } from "./machines";
 import { DARK, LED, PLASTIC, SILVER, arch, loft, posts, slab } from "./shapes";
@@ -179,6 +180,6 @@ export const HARVESTER: CombinePlan = {
   shape: harvesterShape, decal: [-2.3, 2.3, 1.5, 1.9], load: [2.9, 2.6, -1.5, 3.79, 4.4], driver: [1.16, 2.7], front: [[2.835, 4.0]], frontZ: [0.3, 0.58, 0.86], rear: [-6.05, 3.36, 1.05],
   lamps: { ahead: [0.3, 0.86].flatMap((z) => [[2.9, 4.0, z], [2.9, 4.0, -z]] as [number, number, number][]), far: [[2.9, 4.0, 0], [21, 0, 0]], near: [[2.9, 3.95, 0], [8.5, 0, 0]],
     back: [[-6.1, 3.36, 1.05], [-10.5, 0, 3.4]], tail: [-6.4, 2.5, 1.2], beacons: [[0.85, 4.6, 0.95], [0.85, 4.6, -0.95]] },
-  auger: BIG_AUGER, augerAt: [4.1, -1.35], head: foldingHead, headAt: [1.7, 1.42],
+  auger: BIG_AUGER, augerAt: [4.1, -1.35], heads: { corn: foldingHead, wheat: bigGrain }, headAt: [1.7, 1.42],
   big: { r: 1.08, w: 0.6, z: [1.22, 1.98] }, small: { x: -4.7, z: 1.25, r: 0.74, w: 0.5 }, rim: "#d9540f", exhaust: [-4.05, 4.6, -0.6],
 };

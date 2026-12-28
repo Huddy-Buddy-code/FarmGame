@@ -2,7 +2,7 @@
 import { BIG_ROWS, BOTTOMS, HEADLAND_STRIPS, PLOW_WIDTH, ROW } from "./config";
 import type { Op, Pose } from "./config";
 import { bushels, growth, ripeDay, stand } from "./crop";
-import type { Stand } from "./crop";
+import type { Crop, Stand } from "./crop";
 import { wrapPi } from "./dubins";
 import { depthIn, earlierOutline } from "./land";
 import type { Edge, Field, Pt } from "./land";
@@ -77,7 +77,9 @@ export class SoilGrid {
   private count: [number, number, number];
   /** The job the strips are being ticked off for. */
   private op: Op = "plow";
-  /** The day the corn went in, on average. */
+  /** What's growing on it, or was last. */
+  crop: Crop = "corn";
+  /** The day it went in, on average. */
   planted = 0;
   /** Squares there were to harvest, and bushels picked off them so far. */
   private sown = 0;
@@ -182,11 +184,11 @@ export class SoilGrid {
   private set(n: number, state: number): void { this.count[this.state[n]!]!--; this.state[n] = state; this.count[state]!++; }
 
   /** Everything worth saving about it. */
-  pack() { const { op, planted, sown, picked } = this; return { op, planted, sown, picked, state: this.state.slice(), shape: SHAPE }; }
+  pack() { const { op, crop, planted, sown, picked } = this; return { op, crop, planted, sown, picked, state: this.state.slice(), shape: SHAPE }; }
   unpack(s: ReturnType<SoilGrid["pack"]>): void {
     const { op, planted, sown, picked } = s, state = s.shape === SHAPE ? s.state : this.reshaped(s.state, earlierOutline(this.field, s.shape));
     if (state.length !== this.state.length) return;
-    Object.assign(this, { op, planted, sown, picked });
+    Object.assign(this, { op, planted, sown, picked, crop: (s.crop as Crop | undefined) ?? "corn" }); // before there was wheat, it was all corn
     this.state.set(state);
     this.count = [0, 0, 0];
     this.state.forEach((v, n) => { if (this.zone[n]) this.count[v]!++; });
@@ -213,7 +215,7 @@ export class SoilGrid {
     for (let i = 0; i < marks.count; i++) {
       const o = i * STRIDE, kind = D[o + 12]!;
       if (kind < CUT) continue;
-      const q = [0, 2, 6, 4].map((k) => ({ x: D[o + k]!, z: D[o + k + 1]! })), xs = q.map((p) => p.x), zs = q.map((p) => p.z), to = kind === CUT ? PLOWED : kind === SOWN ? PLANTED : STUBBLE;
+      const q = [0, 2, 6, 4].map((k) => ({ x: D[o + k]!, z: D[o + k + 1]! })), xs = q.map((p) => p.x), zs = q.map((p) => p.z), to = kind === CUT ? PLOWED : Math.floor(kind) === SOWN ? PLANTED : STUBBLE;
       for (let j = Math.max(0, Math.floor((Math.min(...zs) - this.z0) / CELL)); j <= Math.min(this.rows - 1, (Math.max(...zs) - this.z0) / CELL); j++) for (let c = Math.max(0, Math.floor((Math.min(...xs) - this.x0) / CELL)); c <= Math.min(this.cols - 1, (Math.max(...xs) - this.x0) / CELL); c++) {
         const p = this.cell(c, j), sides = q.map((a, k) => { const b = q[(k + 1) % 4]!; return ((b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x)) / Math.max(0.01, Math.hypot(b.x - a.x, b.z - a.z)); });
         if (sides.every((v) => v > -0.1) || sides.every((v) => v < 0.1)) now[j * this.cols + c] = to;
@@ -226,12 +228,12 @@ export class SoilGrid {
     this.planted = day;
   }
 
-  /** The corn on it, if there is any. */
-  corn(day: number): Stand | null { return this.count[PLANTED] ? stand(this.planted, day) : null; }
-  get ripe(): number | null { return ripeDay(this.planted); }
-  isRipe(day: number): boolean { return this.count[PLANTED] > 0 && growth(this.planted, day) >= 1; }
+  /** The crop standing on it, if there is one. */
+  stand(day: number): Stand | null { return this.count[PLANTED] ? stand(this.planted, day, this.crop) : null; }
+  get ripe(): number | null { return ripeDay(this.planted, this.crop); }
+  isRipe(day: number): boolean { return this.count[PLANTED] > 0 && growth(this.planted, day, this.crop) >= 1; }
   /** Bushels an acre, picked today. */
-  yield(day: number, fortune: number): number { return bushels(this.planted, day, fortune); }
+  yield(day: number, fortune: number): number { return bushels(this.planted, day, fortune, this.crop); }
   /** Winter took whatever was still standing. */
   lose(): boolean { if (!this.count[PLANTED]) return false; this.finish("harvest"); return true; }
 
@@ -259,7 +261,7 @@ export class SoilGrid {
     }
     return (did / this.total) * this.field.acres;
   }
-  /** Note the day some corn went in. */
+  /** Note the day some seed went in. */
   sow(acres: number, day: number): void { const all = this.share(PLANTED) * this.field.acres; if (all > 0) this.planted += (day - this.planted) * Math.min(1, acres / all); }
 
   /** The stretch of a strip still to be done, or null. It's measured from the middle of a row, or from the start of a lap, where it may run on past the end and round again. */

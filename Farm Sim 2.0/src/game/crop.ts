@@ -1,5 +1,5 @@
 /**
- * The calendar and the corn: when things grow, ripen, dry and sell. All plain
+ * The calendar and the crops: when things grow, ripen, dry and sell. All plain
  * sums on the day of the year, so skipping ahead lands in the same place as
  * waiting.
  */
@@ -15,7 +15,15 @@ export function dateText(day: number): string {
 }
 export const seasonName = (day: number): string => day < 60 || day >= 335 ? "Winter" : day < 152 ? "Spring" : day < 244 ? "Summer" : "Fall";
 
-export const CORN = {
+export type Crop = "corn" | "wheat";
+interface Rules {
+  name: Crop; /** What a combine wears to cut it. */ head: string;
+  seedPerAcre: number; bushelsPerAcre: number; plantFrom: number; bestFrom: number; bestTo: number; plantTo: number; latePerDay: number;
+  wet: number; dryPerDay: number; dry: number; tooWet: number; shrink: number; fallsFrom: number; fallsPerDay: number;
+  price: number; peak: number; peakDay: number; /** Growing weather it takes to ripen, and meters tall. */ need: number; tall: number;
+}
+export const CORN: Rules = {
+  name: "corn", head: "corn header", need: 110, tall: 2.65,
   /** Seed and fertilizer, for each acre planted. */
   seedPerAcre: 230,
   bushelsPerAcre: 200,
@@ -32,21 +40,34 @@ export const CORN = {
   /** A bushel at harvest. It climbs through winter to a peak in early July. */
   price: 4.4, peak: 0.12, peakDay: dayOf(7, 5),
 };
+/** Spring wheat. It goes in while it's still cold and comes off in early August. It costs less to grow than corn, and brings in less. */
+export const WHEAT: Rules = {
+  name: "wheat", head: "grain header", need: 88, tall: 0.92,
+  seedPerAcre: 120, bushelsPerAcre: 80,
+  plantFrom: dayOf(3, 20), bestFrom: dayOf(3, 25), bestTo: dayOf(4, 25), plantTo: dayOf(5, 15), latePerDay: 0.012,
+  wet: 24, dryPerDay: 1, dry: 13.5, tooWet: 20, shrink: 0.02,
+  /** Left too long, the heads shatter and spill. */
+  fallsFrom: dayOf(8, 31), fallsPerDay: 0.012,
+  price: 6.4, peak: 0.12, peakDay: dayOf(2, 10),
+};
+export const CROPS: Record<Crop, Rules> = { corn: CORN, wheat: WHEAT };
 
 /** Growing weather runs from mid-March to late October, warmest in early July. */
-const FIRST = 75, SPAN = 225, NEED = 110;
+const FIRST = 75, SPAN = 225;
 const angle = (day: number): number => (Math.PI * Math.min(SPAN, Math.max(0, day - FIRST))) / SPAN;
 
-/** How far along corn is: 0 when planted, 1 when ripe. */
-export const growth = (planted: number, day: number): number => day <= planted ? 0 : ((Math.cos(angle(planted)) - Math.cos(angle(day))) * SPAN) / Math.PI / NEED;
+/** How far along a crop is: 0 when planted, 1 when ripe. */
+export const growth = (planted: number, day: number, crop: Crop = "corn"): number => day <= planted ? 0 : ((Math.cos(angle(planted)) - Math.cos(angle(day))) * SPAN) / Math.PI / CROPS[crop].need;
 
 /** The day it ripens, or null if winter comes first. */
-export function ripeDay(planted: number): number | null {
-  const c = Math.cos(angle(planted)) - (NEED * Math.PI) / SPAN;
+export function ripeDay(planted: number, crop: Crop = "corn"): number | null {
+  const c = Math.cos(angle(planted)) - (CROPS[crop].need * Math.PI) / SPAN;
   return c < -1 ? null : FIRST + (Math.acos(c) * SPAN) / Math.PI;
 }
 /** The day it's dry enough to sell without losing any. */
-export const dryDay = (planted: number): number | null => { const r = ripeDay(planted); return r && r + (CORN.wet - CORN.dry) / CORN.dryPerDay; };
+export const dryDay = (planted: number, crop: Crop = "corn"): number | null => { const r = ripeDay(planted, crop), c = CROPS[crop]; return r && r + (c.wet - c.dry) / c.dryPerDay; };
+/** The day after it ripens that it's fit to cut. */
+export const fitDay = (ripe: number, crop: Crop): number => { const c = CROPS[crop]; return ripe + (c.wet - c.tooWet) / c.dryPerDay + 1; };
 
 const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -58,13 +79,14 @@ export interface Stand {
   /** Percent water. */
   moisture: number;
 }
-export function stand(planted: number, day: number): Stand {
-  const progress = growth(planted, day), ripe = ripeDay(planted), after = ripe === null ? -99 : day - ripe;
+export function stand(planted: number, day: number, crop: Crop = "corn"): Stand {
+  const c = CROPS[crop], progress = growth(planted, day, crop), ripe = ripeDay(planted, crop), after = ripe === null ? -99 : day - ripe;
   const cold = smooth(290, 315, day); // frost kills it, ripe or not
   return {
-    progress, height: 2.65 * smooth(0.045, 0.66, progress) ** 1.25,
-    tan: Math.max(cold, 0.3 * smooth(0.86, 1, progress) + 0.7 * smooth(0, 26, after)),
-    moisture: Math.max(CORN.dry - 1, CORN.wet - Math.max(0, after) * CORN.dryPerDay),
+    progress, height: c.tall * smooth(0.045, 0.66, progress) ** 1.25,
+    // Wheat is gold by the time it's ripe. Corn takes another month.
+    tan: Math.max(cold, crop === "wheat" ? smooth(0.78, 1.02, progress) : 0.3 * smooth(0.86, 1, progress) + 0.7 * smooth(0, 26, after)),
+    moisture: Math.max(c.dry - 1, c.wet - Math.max(0, after) * c.dryPerDay),
   };
 }
 
@@ -73,19 +95,19 @@ export const luck = (year: number): number => { const r = Math.abs(Math.sin(year
 export const luckText = (year: number): string => { const v = luck(year); return v < 0.92 ? "a dry summer" : v < 1.04 ? "a fair summer" : "good rains"; };
 
 /** Share of a full crop, from when it was planted. */
-export const timely = (planted: number): number => Math.max(0.4, 1 - Math.max(0, planted - CORN.bestTo) * CORN.latePerDay - Math.max(0, CORN.bestFrom - planted) * 0.01);
+export const timely = (planted: number, crop: Crop = "corn"): number => { const c = CROPS[crop]; return Math.max(0.4, 1 - Math.max(0, planted - c.bestTo) * c.latePerDay - Math.max(0, c.bestFrom - planted) * 0.01); };
 /** Share still on the stalk this late in the year. */
-export const upright = (day: number): number => Math.max(0.3, 1 - Math.max(0, day - CORN.fallsFrom) * CORN.fallsPerDay);
+export const upright = (day: number, crop: Crop = "corn"): number => Math.max(0.3, 1 - Math.max(0, day - CROPS[crop].fallsFrom) * CROPS[crop].fallsPerDay);
 /** Share of the weight that's worth anything after drying. */
-export const afterDrying = (moisture: number): number => 1 - Math.max(0, moisture - CORN.dry) * CORN.shrink;
+export const afterDrying = (moisture: number, crop: Crop = "corn"): number => 1 - Math.max(0, moisture - CROPS[crop].dry) * CROPS[crop].shrink;
 
 /** Dry bushels an acre, picked on this day. `fortune` is what the year's weather did for it, as a share of a normal crop. */
-export const bushels = (planted: number, day: number, fortune: number): number => CORN.bushelsPerAcre * timely(planted) * fortune * upright(day) * afterDrying(stand(planted, day).moisture);
+export const bushels = (planted: number, day: number, fortune: number, crop: Crop = "corn"): number => CROPS[crop].bushelsPerAcre * timely(planted, crop) * fortune * upright(day, crop) * afterDrying(stand(planted, day, crop).moisture, crop);
 
 /** Dollars a bushel. */
-export function price(day: number): number {
-  const gap = Math.abs(((day - CORN.peakDay + YEAR * 1.5) % YEAR) - YEAR / 2);
-  return CORN.price * (1 + CORN.peak * (1 - smooth(10, 95, gap)));
+export function price(day: number, crop: Crop = "corn"): number {
+  const c = CROPS[crop], gap = Math.abs(((day - c.peakDay + YEAR * 1.5) % YEAR) - YEAR / 2);
+  return c.price * (1 + c.peak * (1 - smooth(10, 95, gap)));
 }
 
 export interface Season {
