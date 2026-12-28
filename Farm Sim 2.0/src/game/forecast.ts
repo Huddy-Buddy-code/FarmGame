@@ -72,7 +72,7 @@ export function forecast(t: Tractor, plan?: Order[], crew = 1): Forecast {
   const moving = (s: number): number => { wear(s, 0.2); burn((t.burn(t.spec.fuelRoad, parts.oil) * s) / 3600); return s; };
   const drive = (to: Pt): number => { const d = Math.hypot(to.x - at.x, to.z - at.z) * WINDING; at = to; return d < 1 ? 0 : moving(d / (road * t.pull(null, parts)) + START_STOP); };
   /** The rest of the leg it's on right now. */
-  const rest = (): number => { const p = t.path; return p ? moving((p[p.length - 1]!.s - t.along) / Math.max(1.5, Math.min(road * t.pull(null), Math.abs(t.speed) + 3))) : 0; };
+  const rest = (): number => { const p = t.path; return p ? moving((p[p.length - 1]!.s - t.along) / Math.max(1.5, Math.min(road * t.pull(null), Math.abs(t.speed) + 3))) : t.thinking ? moving((Math.hypot(t.thinking.x - t.pose.x, t.thinking.z - t.pose.z) * WINDING) / (road * t.pull(null, parts)) + START_STOP) : 0; };
   const nearest = (service: "fuel" | "shop"): Building | null => farm.nearest(t, service);
   /** Whoever is at a station now has to finish first. */
   const line = (b: Building): number => t.waiting ? farm.tractors.reduce((s, o) => s + (o !== t && (o.at === b || o.bound === b) ? o.work?.left ?? 20 : 0), 0) : 0;

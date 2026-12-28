@@ -323,10 +323,19 @@ export class Tractor {
   get onPlowed(): boolean { return this.farm.soils.some((s) => s.at(this.pose.x, this.pose.z) === PLOWED); }
   /** Tightest turn it takes on a route. A wagon needs more room. */
   /** What a route has to leave room for. */
-  get shape(): Shape { const s = shapeOf(this.spec, this.combine ? null : this.tool); return this.reach ? { ...s, half: 3.3 } : s; }
-  /** Where it's about to be along its path: as far as it would take to stop, and a bit. The first is where it is. `ease` leaves some space around it. */
-  coming(reverse: boolean, ease = 1): Solid[] {
-    const { path, spec: { nose, tail }, reach } = this, half = Math.max(this.spec.half, this.combine || !this.tool || this.tool.trails || this.tool.rig.pin ? 0 : this.tool.rig.half), v = Math.abs(this.speed), far = this.along + 1.5 + v * 0.4 + (v * v) / (4.8 * this.spec.accel), back = this.tool && !this.tool.trails && !this.tool.rig.pin && !this.combine ? this.tool.tail : tail, out: Solid[] = [];
+  get shape(): Shape {
+    const tool = this.combine ? null : this.tool;
+    if (!this.cut || this.cut.tool !== tool) { const s = shapeOf(this.spec, tool); this.cut = { tool, shape: s, size: Math.max(this.spec.nose, this.spec.tail, tool ? tool.rig.tail : 0, s.tow ? s.tow.pin + s.tow.tongue + Math.max(...s.tow.body.at.map(Math.abs)) + s.tow.body.r : 0) + 1.5 }; }
+    const { shape } = this.cut;
+    if (this.reach) return { ...shape, half: 3.3 };
+    return shape.tow && tool ? { ...shape, tow: { ...shape.tow, now: tool.trails ? tool.pose : tool.frame } } : shape;
+  }
+  private cut: { tool: Tool | null; shape: Shape; size: number } | null = null;
+  /** Meters around it that it could be in within the time it takes to stop. */
+  get around(): number { const v = Math.abs(this.speed); if (!this.cut) void this.shape; return this.cut!.size + 4 + v * 1.4 + (v * v) / (4.8 * this.spec.accel); }
+  /** Where it's about to be along its path: as far as it would take to stop, and a bit. The first is where it is. `ease` leaves some space around it, and `sooner` looks that many seconds further. */
+  coming(reverse: boolean, ease = 1, sooner = 0): Solid[] {
+    const { path, spec: { nose, tail }, reach } = this, half = Math.max(this.spec.half, this.combine || !this.tool || this.tool.trails || this.tool.rig.pin ? 0 : this.tool.rig.half), v = Math.abs(this.speed), far = this.along + 1.5 + v * (0.4 + sooner) + (v * v) / (4.8 * this.spec.accel), back = this.tool && !this.tool.trails && !this.tool.rig.pin && !this.combine ? this.tool.tail : tail, out: Solid[] = [];
     if (!path) return out;
     const { tow } = this.shape;
     let at = tow?.now ?? null, from: Pt = this.pose;
@@ -336,7 +345,7 @@ export class Tractor {
       const q = path[i]!, p = { x: q.x - Math.sin(q.h) * over, z: q.z + Math.cos(q.h) * over, h: q.h };
       out.push(solid(p.x, p.z, p.h, [-back - (reverse ? 0.4 * ease : 0), -half - 0.15 * ease, nose + (reverse ? 0 : 0.4 * ease), half + 0.15 * ease], ""));
       if (reach) out.push(solid(p.x, p.z, p.h, [nose - 1.6, -3.3 - 0.1 * ease, nose + 0.4 * ease, 3.3 + 0.1 * ease], ""));
-      next += 1.4;
+      next += out.length < 3 ? 0.5 : 1.4;
       if (tow && at && !reverse) {
         at = towed(tow, at, p, apart(p, from)); from = p;
         out.push(solid(at.x, at.z, at.h, tow.eases ? [2 * tow.pin - this.tool!.rig.tail, -this.tool!.rig.half, 2 * tow.pin - 1.2, this.tool!.rig.half] : [this.tool!.reach - this.tool!.rig.tail + 0.1, -this.tool!.rig.half, this.tool!.rig.box[3], this.tool!.rig.half], ""));
@@ -427,7 +436,7 @@ export class Tractor {
   private reset(): void {
     if (this.order?.kind === "cattle" || this.tool?.door) { this.farm.herd?.letGo(); if (this.tool) this.tool.door = false; }
     if (this.pass) this.pass.by = null;
-    this.job = null; this.order = null; this.path = null; this.field = null; this.pass = null; this.work = null; this.waiting = null; this.bound = null; this.fetching = null; this.hitching = null; this.berth = null; this.lane = null;
+    this.job = null; this.order = null; this.path = null; this.thinking = null; this.field = null; this.pass = null; this.work = null; this.waiting = null; this.bound = null; this.fetching = null; this.hitching = null; this.berth = null; this.lane = null;
     this.held = this.barge = 0;
     this.farm.money += this.owed; this.owed = 0; // not done, so not charged
     this.calling = this.pouring = this.ready = this.full = false; this.server = this.meet = null;
@@ -536,14 +545,26 @@ export class Tractor {
     return roads.room.among(farm.others(this), () => roads.fits(shape, path, Math.min(0.2, roads.slack(shape, this.pose) - 0.05)));
   }
 
+  /** Work at a route, a bit each step. */
+  private *think(to: Pt, way: Generator<void, PathPoint[], void>): Generator<void, PathPoint[], number> {
+    for (;;) {
+      const r = way.next();
+      this.thinking = r.done ? null : to;
+      if (r.done) return r.value;
+      yield;
+    }
+  }
+  /** Where it's working out how to get to, if that's taking a moment. */
+  thinking: Pt | null = null;
+
   /** Work out a route, or wait a while for one to open up. Null if there's no way there. */
   private *findWay(to: Pt & { h?: number }, only = false): Generator<void, PathPoint[] | null, number> {
     const { farm } = this, { roads } = farm;
     for (let tries = 0; ; tries++) {
-      const path = farm.route(this, to);
+      const path = yield* this.think(to, farm.routing(this, to));
       if (!roads.forced || tries > 4) { this.waiting = null; return path; }
       if (only) return null;
-      const idle = farm.tractors.filter((o) => o !== this && !o.busy && !o.driving && !o.stalled && Math.min(apart(o.pose, this.pose), apart(o.pose, to)) < 25);
+      const idle = farm.tractors.filter((o) => o !== this && !o.busy && !o.driving && !o.stalled && !farm.shedAt(o.pose) && Math.min(apart(o.pose, this.pose), apart(o.pose, to)) < 25);
       if ((this.order?.kind === "move" || this.order?.kind === "home") && (!idle.length || tries > 1)) { this.waiting = null; farm.notice(`${this.name} can't find a way there.`, "warn"); return null; }
       if (tries === 1) farm.notice(`${this.name} can't get through. Something's in the way.`, "warn");
       this.waiting = "Looking for a way through";
@@ -559,18 +580,32 @@ export class Tractor {
     if (!soil || depthIn(soil.field, this.pose) < -12 || depthIn(soil.field, to) < -12) yield* this.fold();
     for (let tries = 0, by: Tractor | null = null; ; tries++) {
       // There may be no way round whoever that was, and then there's only waiting.
-      let path: PathPoint[] | null = by && this.farm.route(this, to, by);
+      let path: PathPoint[] | null = by && (yield* this.think(to, this.farm.routing(this, to, by)));
       const round: boolean = !by || !this.farm.roads.forced;
+      // Each stuck behind the other, one of them has to back off and let the other by. If that one's boxed in, it's up to the other.
+      if (by && !round && tries > 1 && (this.id > by.id || tries > 4) && !this.pass && [false, true].some((back) => this.farm.inTheWay(by!, back) === this)) {
+        yield* this.moveAside(by);
+        for (let t = 0; t < 12; ) t += yield;
+        by = null;
+        continue;
+      }
+      // Too close to something parked to get round it: back up a little and have another go.
+      if (by && !by.busy && !by.driving && tries > 1 && !this.tool?.trails && this.clearLine(this.pose, -4)) {
+        yield* this.follow(straight(this.pose, -4), this.spec.reverseSpeed, { reverse: true, patience: 5 });
+        path = null;
+      }
       if (!path || !round) path = yield* this.findWay(to, until !== undefined);
       if (!path) return;
       by = null;
+      // Others may be finding their way meanwhile, so note now how this one went.
+      const forced = this.farm.roads.forced;
       // Where it changes between going ahead and backing up, it stops first.
       for (let i = 0; !by && i < path.length - 1; ) {
         const back: boolean = path[i + 1]!.back ?? false;
         let j = i + 1;
         while (j < path.length - 1 && (path[j + 1]!.back ?? false) === back) j++;
         const leg: PathPoint[] = i || j < path.length - 1 ? path.slice(i, j + 1).map((p) => ({ ...p, s: p.s - path[i]!.s })) : path;
-        by = yield* this.follow(leg, back ? this.spec.reverseSpeed : vmax, { reverse: back, coast: coast && j === path.length - 1, until, patience: this.farm.roads.forced ? Infinity : 5 + Math.min(tries, 8) * 4 });
+        by = yield* this.follow(leg, back ? this.spec.reverseSpeed : vmax, { reverse: back, coast: coast && j === path.length - 1, until, patience: forced ? Infinity : 5 + Math.min(tries, 8) * 4 });
         if (until?.()) return;
         i = j;
       }
@@ -722,17 +757,17 @@ export class Tractor {
   clearOff(): void { this.at = null; this.job = this.moveAside(); this.advance(0); }
 
   /** Make room for someone: straight ahead if that's open, or else to the nearest spot it can get to. */
-  private *moveAside(): Job {
+  private *moveAside(by: Tractor | null = null): Job {
     const from = { ...this.pose };
-    yield* this.pullAhead(16);
+    if (!by) yield* this.pullAhead(16);
     if (apart(this.pose, from) > 6) return;
     let tries = 0;
     for (const d of [12, 18, 26]) for (let i = 0; i < 8; i++) {
       // Off to the sides first, then ahead and behind.
       const h = from.h + (Math.PI / 4) * [2, 6, 1, 7, 3, 5, 0, 4][i]!, at = ahead({ x: from.x, z: from.z, h }, d), to = this.farm.openSpot(this, at.x, at.z);
-      if (!to || apart(to, at) > 3) continue;
-      const path = this.farm.route(this, to);
-      if (!this.farm.roads.forced) { yield* this.travel(to); return; }
+      if (!to || apart(to, at) > 3 || (by && apart(to, by.pose) < 12)) continue;
+      const path = yield* this.think(to, this.farm.routing(this, to));
+      if (!this.farm.roads.forced) { yield* this.travel(to, false, this.spec.turnSpeed, () => false); return; }
       if (!path.length || ++tries > 3) return;
     }
   }

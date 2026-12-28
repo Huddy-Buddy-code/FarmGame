@@ -72,4 +72,14 @@ describe("solid things", () => {
     for (let s = 0; s < 200 && !idle(a)(); s++) run(f, 1);
     expect(outline(a).some((o) => f.standing.some((s) => hits(o, s)))).toBe(false); expect(a.busy).toBe(false);
   });
+
+  it("a hard search is done a bit at a time, and comes to the same thing", () => {
+    const { f } = farm(), g = f.tractors.find((t) => t.combine)!, from = { x: 40, z: 0, h: 0 }, to = { x: -39.5, z: -33.4, h: 0 };
+    const way = f.roads.planning(from, to, f.others(g), g.radius, g.shape);
+    let bits = 1, got = way.next();
+    // Something else is worked out in between.
+    for (; !got.done; bits++) { f.route(f.tractors[0]!, { x: 60, z: -54 }); got = way.next(); }
+    expect(bits).toBeGreaterThan(1);
+    expect(got.value).toEqual(f.roads.plan(from, to, f.others(g), g.radius, g.shape));
+  });
 });

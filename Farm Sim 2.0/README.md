@@ -145,7 +145,8 @@ Nothing drives through anything: walls, trees, brush, poles, fences, bales, clut
 
 - **What's solid:** `src/game/solid.ts`. Add anything new that stands on the ground to `SCENERY` (or `CLUTTER`), or give a building `walls`. The views draw from the same lists, so what you see is what you hit.
 - **Finding a way:** `route.ts`. A map of how far it is to the nearest solid thing makes checking a spot one look. It first tries a direct curve, then a quick way along the map, and only if a machine and what it tows won't fit does it search with real steering, backing up included.
-- **Other machines:** parked ones are routed round. Moving ones are watched for as far as it takes to stop (`Tractor.coming`, `Farm.inTheWay`). Blocked for a few seconds, a machine finds another way, and asks idle ones to move over.
+- **Other machines:** parked ones are routed round. Moving ones are watched for as far as it takes to stop (`Tractor.coming`, `Farm.inTheWay`). Blocked for a few seconds, a machine finds another way, and asks idle ones to move over. Two stuck behind each other: one backs off, and if it can't, the other does.
+- **Keeping it fast:** a hard search is a generator (`Roads.planning`) that does a little each step, so the picture never waits for it. Others may be searching in between, so read `roads.forced` right after your own search ends. A spot shut in on all sides is spotted at once (`shutIn`) instead of searching the whole farm.
 - **Homes:** `whyNotHome` refuses spots a tractor couldn't hitch up in, or that block the pump, wash pad or shop.
 - Tests: `collide.sim.ts`, which checks every outline all through a run (`bumps.ts`).
 

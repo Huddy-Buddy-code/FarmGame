@@ -107,9 +107,31 @@ export function dubinsPaths(from: Pose, to: Pose, r: number): PathPoint[][] {
   return words(from, to, r).sort((a, b) => a.total - b.total).map((w) => sample(from, w, r));
 }
 
-/** The shortest drivable path that passes a test. Draws each one out only if the shorter ones fail. */
-export function dubinsFirst(from: Pose, to: Pose, r: number, ok: (path: PathPoint[]) => boolean): PathPoint[] | null {
-  for (const w of words(from, to, r).sort((a, b) => a.total - b.total)) { const path = sample(from, w, r); if (ok(path)) return path; }
+/** A way that isn't drawn out: `at` moves it to any distance along, without leaving anything behind to clean up. */
+export class Walk {
+  x = 0; z = 0; h = 0;
+  /** Which way it's facing, as cosine and sine. */
+  cos = 1; sin = 0;
+  total = 0;
+  private r = 1;
+  private word: Word | null = null;
+  private readonly bases: Pose[] = [];
+
+  set(from: Pose, w: Word, r: number): void {
+    this.word = w; this.r = r; this.total = w.total;
+    this.bases[0] = from; this.bases[1] = advance(from, w.turns[0], w.lens[0], r); this.bases[2] = advance(this.bases[1], w.turns[1], w.lens[1], r);
+  }
+  at(s: number): void {
+    const { turns, lens } = this.word!, i = s <= lens[0] ? 0 : s <= lens[0] + lens[1] ? 1 : 2, turn = turns[i]!, p = this.bases[i]!, ds = i === 0 ? s : i === 1 ? s - lens[0] : s - lens[0] - lens[1];
+    this.h = p.h + (turn * ds) / this.r; this.cos = Math.cos(this.h); this.sin = Math.sin(this.h);
+    if (turn) { this.x = p.x + turn * this.r * (this.sin - Math.sin(p.h)); this.z = p.z - turn * this.r * (this.cos - Math.cos(p.h)); }
+    else { this.x = p.x + this.cos * ds; this.z = p.z + this.sin * ds; }
+  }
+}
+const walk = new Walk();
+/** The shortest drivable path that passes a test, not drawn out until it's wanted. */
+export function dubinsFirst(from: Pose, to: Pose, r: number, ok: (way: Walk) => boolean): { total: number; path: () => PathPoint[] } | null {
+  for (const w of words(from, to, r).sort((a, b) => a.total - b.total)) { walk.set(from, w, r); if (ok(walk)) return { total: w.total, path: () => sample(from, w, r) }; }
   return null;
 }
 
@@ -122,7 +144,21 @@ export function dubinsWays(from: Pose, to: Pose, r: number): { total: number; at
 }
 
 export function dubinsLength(from: Pose, to: Pose, r: number): number {
-  return Math.min(...words(from, to, r).map((w) => w.total));
+  const dx = (to.x - from.x) / r, dz = (to.z - from.z) / r, d2 = dx * dx + dz * dz, d = Math.sqrt(d2), theta = d > 1e-9 ? Math.atan2(dz, dx) : 0, a = wrapTau(from.h - theta), b = wrapTau(to.h - theta);
+  const sa = Math.sin(a), sb = Math.sin(b), ca = Math.cos(a), cb = Math.cos(b), cab = ca * cb + sa * sb, clean = (v: number): number => { const w = wrapTau(v); return TAU - w < 1e-6 ? 0 : w; };
+  let best = Infinity;
+  const lsl = 2 + d2 - 2 * cab + 2 * d * (sa - sb), rsr = 2 + d2 - 2 * cab + 2 * d * (sb - sa), lsr = -2 + d2 + 2 * cab + 2 * d * (sa + sb), rsl = -2 + d2 + 2 * cab - 2 * d * (sa + sb);
+  if (lsl >= 0) { const t = Math.atan2(cb - ca, d + sa - sb); best = clean(t - a) + Math.sqrt(lsl) + clean(b - t); }
+  if (rsr >= 0) { const t = Math.atan2(ca - cb, d - sa + sb); best = Math.min(best, clean(a - t) + Math.sqrt(rsr) + clean(t - b)); }
+  if (lsr >= 0) { const p = Math.sqrt(lsr); if (p < best) { const t = Math.atan2(-ca - cb, d + sa + sb) - Math.atan2(-2, p); best = Math.min(best, clean(t - a) + p + clean(t - b)); } }
+  if (rsl >= 0) { const p = Math.sqrt(rsl); if (p < best) { const t = Math.atan2(ca + cb, d - sa - sb) - Math.atan2(2, p); best = Math.min(best, clean(a - t) + p + clean(b - t)); } }
+  // Three turns in a row are only ever the shortest close by.
+  if (d < 4) {
+    const rlr = (6 - d2 + 2 * cab + 2 * d * (sa - sb)) / 8, lrl = (6 - d2 + 2 * cab + 2 * d * (sb - sa)) / 8;
+    if (Math.abs(rlr) <= 1) { const p = wrapTau(TAU - Math.acos(rlr)), t = wrapTau(a - Math.atan2(ca - cb, d - sa + sb) + p / 2); best = Math.min(best, clean(t) + clean(p) + clean(a - b - t + p)); }
+    if (Math.abs(lrl) <= 1) { const p = wrapTau(TAU - Math.acos(lrl)), t = wrapTau(-a + Math.atan2(cb - ca, d + sa - sb) + p / 2); best = Math.min(best, clean(t) + clean(p) + clean(b - a - t + p)); }
+  }
+  return best * r;
 }
 
 export function straight(from: Pose, length: number): PathPoint[] {

@@ -129,7 +129,7 @@ export class Overlay {
       // Work out where the queued legs will run, one a frame so nothing hitches.
       const next = tr.todo.shift();
       if (next) {
-        const end = t.path?.[t.path.length - 1], from = tr.at ?? { ...((t.order && farm.whereTo(t.order, t)) || t.pose), h: end?.h ?? t.pose.h }, leg = farm.roads.plan(from, next);
+        const end = t.path?.[t.path.length - 1], from = tr.at ?? { ...((t.order && farm.whereTo(t.order, t)) || t.pose), h: end?.h ?? t.pose.h }, leg = farm.roads.plan(from, next, [], undefined, undefined, true);
         tr.legs.push(...thin(leg)); tr.at = leg[leg.length - 1]!;
         tr.later.set(tr.legs);
       }

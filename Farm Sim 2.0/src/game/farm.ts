@@ -16,7 +16,7 @@ import { FIELDS, LANDINGS, LINE_UP, REACH, depthIn, depthInRoad, fieldAt, wooded
 import type { Pt } from "./land";
 import { CUT, DISCED, Marks, STRIDE } from "./marks";
 import { Roads } from "./route";
-import { CLUTTER, SCENERY, TRUNKS, buildingSolids, clutter, fenced, hits, shapeOf, solid, straightBehind } from "./solid";
+import { CLUTTER, SCENERY, TRUNKS, buildingSolids, clutter, fenced, hits, overlapOf, shapeOf, solid, straightBehind } from "./solid";
 import type { Solid } from "./solid";
 import { CATTLE } from "./stock";
 import { BEFORE, PLANTED, PLOWED, SoilGrid } from "./soil";
@@ -268,12 +268,17 @@ export class Farm {
   }
 
   route(t: Tractor, to: Pt & { h?: number }, also: Tractor | null = null, from: Pose | null = null): PathPoint[] {
+    const way = this.routing(t, to, also, from);
+    for (;;) { const r = way.next(); if (r.done) return r.value; }
+  }
+  /** `route`, a bit at a time. */
+  routing(t: Tractor, to: Pt & { h?: number }, also: Tractor | null = null, from: Pose | null = null): Generator<void, PathPoint[], void> {
     // Go round a crop, unless it's being sprayed, and round fresh plowing too, unless there's more work to do on it.
     const kept = this.soils.flatMap((s) => { const mine = t.order !== null && "field" in t.order && t.order.field === s.field.id; return s.share(PLANTED) > 0 && !(mine && t.order!.kind === "spray" && t.field === s) ? [{ s, state: PLANTED }] : s.share(PLOWED) > 0.98 && !(mine && t.field === s) && !(mine && t.order!.kind === "plant") ? [{ s, state: PLOWED }] : []; });
     this.roads.planted = kept.length ? (x, z) => kept.some(({ s, state }) => s.at(x, z) === state) : null;
     this.roads.working = ({ id }) => this.combineOn(id, true) !== null || (t.order?.kind === "haul" && t.order.field === id);
     const { shape } = t;
-    return this.roads.plan(from ?? t.pose, to, this.others(t, also), t.radius, from && shape.tow ? { ...shape, tow: { ...shape.tow, now: null } } : shape);
+    return this.roads.planning(from ?? t.pose, to, this.others(t, also), t.radius, from && shape.tow ? { ...shape, tow: { ...shape.tow, now: null } } : shape);
   }
   /** The nearest spot to a point where a machine could stop, clear of any that are parked. */
   openSpot(t: Tractor, x: number, z: number): Pt | null { return this.roads.room.among(this.others(t), () => this.roads.standable(x, z, t.shape)); }
@@ -293,21 +298,26 @@ export class Farm {
       return by(q, 7 + w) || (crossing && (by(next, 17 + w) || (turning && by(turn, 14 + w)))) || (!o.cutting && by(o.pose, 15 + w));
     });
     if (c) return c;
-    let mine: Solid[] | null = null, tight: Solid[] | null = null, me: Solid[] | null = null;
+    // Above a crawl, look up to a second further ahead for anyone crossing. Creeping about, that only makes them shy.
+    const near = t.around, sooner = (m: Tractor): number => Math.max(0, Math.min(1, (Math.abs(m.speed) - 2) / 4));
+    let mine: Solid[] | null = null, tight: Solid[] | null = null, wide: Solid[] | null = null, me: Solid[] | null = null;
     return this.tractors.find((o) => {
       const dx = o.pose.x - x, dz = o.pose.z - z;
-      if (o === t || dx * dx + dz * dz > 1000) return false;
+      if (o === t || dx * dx + dz * dz > (near + o.around) ** 2) return false;
       // The way was planned to clear anything parked, however closely.
       const close = o.busy || o.driving ? (mine ??= t.coming(reverse)) : (tight ??= t.coming(reverse, 0));
       me ??= outline(t);
-      const it = outline(o), meets = (a: Solid[], b: Solid[]): boolean => a.some((s) => b.some((q) => hits(s, q)));
+      const it = outline(o), deepest = (a: Solid[], b: Solid[]): number => a.reduce((m, s) => b.reduce((n, q) => Math.max(n, overlapOf(s, q)), m), 0), meets = (a: Solid[], b: Solid[]): boolean => a.some((s) => b.some((q) => hits(s, q)));
       if (meets(close, it)) {
-        // Already touching, it's free to go. Already close, it only matters if this would bring them together.
-        if (meets(me, it)) return false;
+        // Already close, or even touching, it only matters if this would bring them any closer together.
+        if (deepest(me, it)) {
+          const next = tight ??= t.coming(reverse, 0), here = 1 + Number(!!t.reach) + Number(!reverse && !!t.shape.tow);
+          return deepest(next.slice(here), it) > deepest(next.slice(0, here), it) + 0.03;
+        }
         return !meets(close.slice(0, t.reach ? 2 : 1), it) || meets(tight ??= t.coming(reverse, 0), it);
       }
       // About to cross: the one at work goes first, or else the first tractor.
-      return o.path !== null && Math.abs(o.speed) > (o.yielding ? 0.3 : 0.05) && (Number(o.pass !== null) - Number(t.pass !== null) || t.id - o.id) > 0 && meets(close, o.coming(o.speed < 0));
+      return o.path !== null && Math.abs(o.speed) > (o.yielding ? 0.3 : 0.05) && (Number(o.pass !== null) - Number(t.pass !== null) || t.id - o.id) > 0 && meets(wide ??= t.coming(reverse, 1, sooner(t)), o.coming(o.speed < 0, 1, sooner(o)));
     }) ?? null;
   }
 

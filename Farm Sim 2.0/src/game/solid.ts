@@ -82,16 +82,21 @@ export const buildingSolids = (all: Building[], sheds: boolean): Solid[] => all.
 export const fenced = (r: Rect, what: string): Solid => slab(r.x0, r.z0, r.x1, r.z1, what);
 
 /** Do two outlines overlap? */
-export function hits(a: Solid, b: Solid): boolean {
+export const hits = (a: Solid, b: Solid): boolean => overlapOf(a, b) > 0;
+/** How far one outline would have to move to be clear of another: 0 if it already is. */
+export function overlapOf(a: Solid, b: Solid): number {
   const dx = a.at.x - b.at.x, dz = a.at.z - b.at.z, r = a.r + b.r;
-  if (dx * dx + dz * dz > r * r) return false;
+  if (dx * dx + dz * dz > r * r) return 0;
+  let least = Infinity;
   for (const [cos, sin] of [[a.cos, a.sin], [-a.sin, a.cos], [b.cos, b.sin], [-b.sin, b.cos]] as const) {
     let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
     for (const p of a.pts) { const d = p.x * cos + p.z * sin; if (d < a0) a0 = d; if (d > a1) a1 = d; }
     for (const p of b.pts) { const d = p.x * cos + p.z * sin; if (d < b0) b0 = d; if (d > b1) b1 = d; }
-    if (a1 <= b0 || b1 <= a0) return false;
+    const over = Math.min(a1 - b0, b1 - a0);
+    if (over <= 0) return 0;
+    if (over < least) least = over;
   }
-  return true;
+  return least;
 }
 /** How far a spot is from an outline: 0 or less inside it. */
 export const gapTo = (s: Solid, x: number, z: number): number => -depthInBox(s.at, s.box, x, z);
