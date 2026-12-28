@@ -6,6 +6,7 @@ The rules of the farm, and where each one lives in the code. How it's built is i
 
 - The game starts April 18. Plant April 15 to June 5; April 20 to May 10 yields best.
 - **Skip ahead** (click the date) lets days go by in a few seconds. Working machines hold still, then carry on; a field job stops if its season has passed.
+- **Next day** (in the bar, or `N`) plays on to 7:30 the next morning as fast as the computer can, and everyone works through it (`Controls.nextDay`, `rush`). With nobody busy it just skips the day. Press it again, or `Esc`, to stop.
 - Corn ripens in about 125 days. It starts wet and dries in the field to 15%; wet corn weighs in lighter. From November the stalks go down and it loses more every day.
 - Goldie the combine holds 240 bushels, a wagon 480, the old bins 4,500. With no wagon around, the combine takes its own load in.
 - **Unloading on the go:** at about 75% full the combine calls a wagon, which drives beside it on the side that's already cut. The wagon stops about 30 m before the end of the row and waits there until the combine has turned and is well into the next one. It can only ride along on every other row, and not on the field edges, where the combine still stops to unload. The numbers are `ROLLING` in `config.ts`.
@@ -30,7 +31,7 @@ The rules of the farm, and where each one lives in the code. How it's built is i
 - **Corn:** summer rain moves the yield between 84% and 110%, best near 14 inches from June through August. Storms can lay ripe corn flat, never more than 15% of it in a year. The first week of a new farm is always dry.
 - **Machines:** mud builds faster on wet ground, and paint fades faster in rain and snow. Sheds keep it off.
 - **On screen:** the bar shows the sky now; click it (or press `V`) for five days ahead. The Jobs times already count waiting for dry ground.
-- **Menu:** "Turn the weather off" makes it fair and dry for good.
+- "Turn the weather off", in the forecast panel, makes it fair and dry for good.
 - The tests in `tests/help/help.ts` switch the weather off, so they can count on dry ground. `weather.test.ts` and `weather.work.test.ts` test the weather itself.
 
 ## Cattle
@@ -53,7 +54,7 @@ Eight cows and their calves to start with, in a fenced pasture west of the house
 
 ## Big machines
 
-Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to `most` of each: the 380 Dually, the 640 Quad (it bends in the middle to steer), the 8-bottom plow, the 16-row planter, the 880 Harvester, and the tools below. `MAKES` holds what each machine can do. The models are in `bigrigs.ts` and `wide.ts`.
+Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `most` of each: the 380 Dually, the 640 Quad (it bends in the middle to steer), the 8-bottom plow, the 16-row planter, the 880 Harvester, and the tools below. `MAKES` holds what each machine can do. The models are in `bigrigs.ts` and `wide.ts`.
 
 - Only the big tractors can pull the big plow and planter (`Tractor.pulls`). They can pull everything else too.
 - Big tools fold for the road (`Tool.open`, `Tractor.fold`), standing still at the field to do it. They're too tall for a roof (`fits`), so they live outdoors, and so does the harvester.
@@ -74,6 +75,14 @@ Bought from **Build > Buy machines** (`WARES` in `config.ts`), up to `most` of e
 - **Grain cart:** 1,000 bushels with its own auger, behind a big tractor. **Gooseneck trailer:** 460 bushels at road speed, behind the pickup only (`truck`).
 - **Pickup:** carries fuel to machines that run low in the field, by itself when it's idle (`Tractor.refill`). It's nobody's real model; keep it, and every machine, free of real names and badges.
 - Shiny metal (roughness 0.2 or less) is left out of the worn-iron photo in `kit.ts`, so chrome and aluminum stay bright.
+
+## The panels
+
+- **The bar:** date (skip ahead), weather, speed, **Next day**, money, **Buy**, **Menu**. One panel opens at a time, under the bar, and `Esc` closes it.
+- **Buy** has a tab each for buildings, machines, tools and cattle. **Menu** has saving, the list of keys (`HELP` in `hud.ts`: keep it true) and how the farm looks.
+- **The card** (bottom left) is whatever's picked. It should always offer what you'd want to do next: a tank, wash pad or shop lists who needs it, and a field has its next job.
+- Say only what's true today: a crop that isn't ripe is "on course for" its bushels.
+- The bar is close to its limit. After adding to it, check it against To Do at every width in the `@media` rules.
 
 ## Saving
 

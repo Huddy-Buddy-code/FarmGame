@@ -4,11 +4,11 @@
  */
 import { KINDS } from "../game/buildings";
 import type { Building, BuildKind } from "../game/buildings";
-import { OPS, PART_IDS, PART_INFO, SPEEDS, TOOLS, toolFor } from "../game/config";
+import { DAY_START_MIN, OPS, PART_IDS, PART_INFO, SPEEDS, TOOLS, toolFor } from "../game/config";
 import type { PartId, Pose, ToolKind } from "../game/config";
 import type { Farm } from "../game/farm";
 import { forecast } from "../game/machines/forecast";
-import { CROPS, ROTATION } from "../game/crops/crop";
+import { CROPS, ROTATION, dateText } from "../game/crops/crop";
 import type { Crop } from "../game/crops/crop";
 import type { Pt } from "../game/land/land";
 import type { SoilGrid } from "../game/land/soil";
@@ -39,6 +39,8 @@ export class Controls {
   herd = false;
   /** Everyone's playing out their jobs as fast as the computer can go. */
   rushing = false;
+  /** Rushing to the next morning, from this day, rather than to the end of the jobs. */
+  private from: number | null = null;
   /** Waiting for a click on the field to work. */
   choosing = false;
   placing: Placing | null = null;
@@ -253,8 +255,8 @@ export class Controls {
     const f = this.farm, all = this.picked, one = all[0];
     if (!one) return;
     switch (c) {
-      case "field": this.choosing = !this.choosing; return;
-      case "unload": for (const t of all) if ((t.tool?.grain ?? 0) > 0.5) t.give({ kind: "use", building: f.store(t).id }, later); break;
+      case "field": if (!all.some((t) => !t.truck)) this.say(`${one.name} can't do field work.`, "warn"); else this.choosing = !this.choosing; return;
+      case "unload": if (!all.some((t) => (t.tool?.grain ?? 0) > 0.5)) this.say(`${one.name} has nothing aboard.`); for (const t of all) if ((t.tool?.grain ?? 0) > 0.5) t.give({ kind: "use", building: f.store(t).id }, later); break;
       case "fuel": case "wash": for (const t of all) { const b = f.nearest(t, c); if (b) this.errand(t, { kind: "use", building: b.id }, later); else this.say(`You don't have a ${c === "fuel" ? "fuel tank" : "wash pad"}. Build one.`, "warn"); } break;
       case "repair": for (const t of all) { const parts = this.worn(t); if (parts.length) this.errand(t, { kind: "fix", parts }, later); else this.say(`${t.name} doesn't need anything yet.`); } break;
       case "home": for (const t of all) if (!later && !t.busy && !t.towing && f.atHome(t)) this.say(`${t.name} is home already.`); else t.give({ kind: "home" }, later); break;
@@ -364,11 +366,31 @@ export class Controls {
     if (this.tool?.by) this.tool = null;
   }
 
-  /** Play out every job on the list, as much of it as fits in a frame. Stops when everyone's done, or stuck. */
+  /** Rushing through a day, rather than through every job. */
+  get toMorning(): boolean { return this.rushing && this.from !== null; }
+  finishAll(): void { this.from = null; this.rushing = !this.rushing; }
+  /** On to tomorrow morning. Anyone with a job works through the day and night. Again to stop. */
+  nextDay(): void {
+    const f = this.farm;
+    if (this.rushing) { this.rushing = false; return; }
+    if (f.passing) return;
+    if (f.driver) { this.say("Hand the wheel back first (F)."); return; }
+    this.cancel();
+    if (!f.tractors.some((t) => t.busy && !t.stalled)) { f.skip(1); return; }
+    this.from = f.day; this.rushing = true;
+  }
+
+  /** Play time out, as much of it as fits in a frame. Stops when everyone's done or stuck, or in the morning. */
   rush(): void {
-    const f = this.farm, until = performance.now() + 26;
+    const f = this.farm, until = performance.now() + 26, going = (): boolean => f.tractors.some((t) => t.busy && !t.stalled);
     if (f.driver || f.passing) this.rushing = false;
-    while (this.rushing && performance.now() < until) { f.update(f.tractors.some((t) => t.busy && !t.stalled && !t.rainedOff) ? 0.5 : 60); if (!f.tractors.some((t) => t.busy && !t.stalled)) { this.rushing = false; this.say("All done.", "good"); } }
+    while (this.rushing && performance.now() < until) {
+      f.update(f.tractors.some((t) => t.busy && !t.stalled && !t.rainedOff) ? 0.5 : 60);
+      if (this.from === null ? going() : f.day === this.from || f.minutes < DAY_START_MIN) continue;
+      this.rushing = false;
+      if (this.from === null) this.say("All done.", "good");
+      else { const n = f.tractors.filter((t) => t.busy && !t.stalled).length; this.say(`${dateText(f.day)}. ${n ? `${n} still working.` : "Nobody has a job left."}`, "good"); }
+    }
   }
 
   key(code: string, shift: boolean): boolean {
@@ -376,6 +398,7 @@ export class Controls {
     if (code === "Escape") { if (this.rushing) this.rushing = false; else if (!this.cancel()) this.pick([]); return true; }
     if (code === "Space") { if (d) d.toggleTool(); else this.pause(); return true; }
     if (code === "KeyF") { this.wheel(); return true; }
+    if (code === "KeyN") { this.nextDay(); return true; }
     if (d) {
       if (code === "KeyH" && d.toolHere) d.attach(d.toolHere);
       const b = d.beside;
@@ -393,7 +416,7 @@ export class Controls {
 }
 
 /** Why nothing here can pull a tool. */
-const needs = (p: Tool): string => p.rig.truck ? "Only a pickup can pull that. Buy one from the Build menu." : p.big ? "Only a big tractor can pull that. Buy one from the Build menu." : "Only a tractor can pull that.";
+const needs = (p: Tool): string => p.rig.truck ? "Only a pickup can pull that. Buy one from the Buy menu." : p.big ? "Only a big tractor can pull that. Buy one from the Buy menu." : "Only a tractor can pull that.";
 
 /** To follow on mid-sentence: only the first letter changes, so dates keep their capitals. */
 const small = (s: string): string => s[0]!.toLowerCase() + s.slice(1);

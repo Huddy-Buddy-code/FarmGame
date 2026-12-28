@@ -97,6 +97,7 @@ async function start(): Promise<void> {
     held.add(e.code);
     if (e.repeat) return;
     if (!e.key.startsWith("Shift") && hud.closeMenu() && e.code === "Escape") return;
+    if (e.code === "Escape" && !ctl.placing && !ctl.choosing && !ctl.rushing && hud.closePanels()) return;
     if (e.code === "KeyL") hud.nextLook();
     else if (e.code === "KeyM") hud.toggleMenu();
     else if (e.code === "KeyB") hud.toggleBuild();

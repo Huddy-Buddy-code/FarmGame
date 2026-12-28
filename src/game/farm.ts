@@ -471,6 +471,7 @@ export class Farm {
     return (!owner || owner === t) && (!tractor || tractor === t) && (!tool || tool.by === t) && !this.tractors.some((o) => o !== t && o.berth?.building === b.id && o.berth.bay === bay);
   }
   freeBay(b: Building, t: Tractor): number | null {
+    if (!t.fits) return null;
     const free = Array.from({ length: KINDS[b.kind].bays }, (_, i) => i).filter((i) => this.bayFree(b, i, t));
     return free.sort((i, j) => far(bayPose(b, i, t.deep), t.pose) - far(bayPose(b, j, t.deep), t.pose))[0] ?? null;
   }

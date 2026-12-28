@@ -69,7 +69,7 @@ Nothing drives through anything: walls, trees, brush, poles, fences, bales, clut
 
 ## Looks
 
-**Menu** (or `L`) changes the light and weather (`src/view/sky/looks.ts`).
+**Menu** (or `L`) changes the light (`src/view/sky/looks.ts`).
 - The light **follows the weather** unless the player picks a look by hand. `Skies` starts from Clear day and blends in the others: Dust & sun in dry spells, Harvest evening late on a clear day, then its own grey, rain, storm, fog and snow. Rain, snow and wet ground show under a picked look too.
 - **Clear day** is what it all starts from, and the one to judge colors in: get grass, soil and crops right there first, since the others are only light and grading on top. The browser remembers a look only once the player picks one.
 - **Lying snow** is in `src/view/land/snow.ts`: drifts, color and tracks, shared by the ground, the fields and the banks along walls and fences (`src/view/land/banks.ts`). Grass and stubble sink into it by its real depth. A tire mark made in snow keeps, as a negative seed, how much had fallen by then (`Sky.fell`, which also tells one winter from the next), so about two inches of new snow hides it.

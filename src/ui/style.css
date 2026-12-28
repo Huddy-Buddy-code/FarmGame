@@ -49,11 +49,11 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 .tip { position: absolute; top: 0; left: 0; background: #1b1c19; color: #e6e2d6; font: 600 15px/1 var(--head); padding: 7px 10px; border-radius: 5px; white-space: nowrap; }
 .toasts { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; } .toast { background: #1b1c19; color: #e6e2d6; padding: 9px 14px; border-radius: 5px; border-left: 4px solid var(--soft); transition: opacity .4s; } .toast.warn { border-color: #e5684f; } .toast.good { border-color: #8dbb6f; } .toast.out { opacity: 0; }
 
-@media (max-width: 1180px) { .brand { display: none; } }
+@media (max-width: 1290px) { .brand { display: none; } }
 /* Too narrow for the bar and the side panels in one row: the panels go below it. */
 @media (max-width: 1180px) { .side { top: 74px; } }
 @media (max-width: 900px) { .bar { gap: 10px; } .side { width: 232px; top: 70px; } .build { top: 70px; } .card { width: 280px; } }
-@media (max-width: 620px) { .bar { gap: 6px; padding: 8px; } .bar button { padding-inline: 8px; } .bar .speeds { gap: 2px; } .bar .speeds button { min-width: 28px; padding-inline: 5px; } #ui .bar .when { font-size: 14px; padding-inline: 7px; gap: 6px; } .bar .when b { min-width: 58px; } .bar .cash { font-size: 18px; } }
+@media (max-width: 820px) { .bar { gap: 6px; padding: 8px; } .bar button { padding-inline: 8px; } .bar .speeds { gap: 2px; } .bar .speeds button { min-width: 28px; padding-inline: 5px; } #ui .bar .when { font-size: 14px; padding-inline: 7px; gap: 6px; } .bar .when b { min-width: 58px; } .bar .cash { font-size: 18px; } }
 @media (max-height: 640px) { .parts { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
@@ -77,6 +77,9 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 .bay { display: flex; justify-content: space-between; gap: 10px; padding: 6px 8px; background: #8882; border-radius: 3px; font-size: 13.5px; } .bay.empty { opacity: .7; }
 .build { top: 74px; left: 14px; width: 306px; padding: 12px 10px 10px; z-index: 2; max-height: calc(100vh - 88px); overflow-y: auto; } .build h2 { padding: 0 4px 8px; } .build ul + h2 { padding-top: 12px; } .build ul { list-style: none; padding: 0; display: grid; gap: 4px; }
 .build button { width: 100%; display: grid; grid-template-columns: 58px 1fr auto; gap: 2px 10px; text-align: left; align-items: center; } .build svg { width: 58px; grid-row: 1 / 3; color: var(--accent); } .build em { font-style: normal; } .build span { grid-column: 2 / 4; font: 12.5px/1.25 Barlow, sans-serif; color: var(--soft); } .build .dear em { color: var(--red); }
+/* The kinds of thing for sale. */
+.tabs { display: flex; gap: 4px; padding-bottom: 8px; } #ui .tabs button { flex: 1 1 auto; display: block; width: auto; text-align: center; padding: 8px 4px; font-size: 14.5px; } #ui .build .owned { opacity: .55; }
+#ui .build [data-r=cattle] :is(.main, .acts button) { display: block; text-align: center; } #ui .build .lot button { display: block; width: auto; text-align: center; } #ui .build .lot span { grid-column: 1; } [data-r=cattle] h2 { padding: 4px 0 0 !important; }
 .dash .acts button { min-width: 40px; } .keys .no { color: #ff8b70; }
 .names { z-index: -0; }
 /* On a short window the build menu takes the card's place. */
@@ -99,7 +102,9 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 .menu { width: max-content; min-width: 260px; max-width: calc(100vw - 16px); padding: 10px; display: grid; gap: 4px; z-index: 3; } .menu h3 { margin: 0; font-size: 18px; } .menu h3 span { font-size: 14px; } .menu p { font-size: 12.5px; color: var(--soft); padding-bottom: 3px; }
 .menu div { display: flex; gap: 4px; } .menu button { white-space: nowrap; } .menu [role] { flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; } .menu button span { font: 12.5px/1 Barlow, sans-serif; color: var(--soft); letter-spacing: 0; } .menu button:disabled { opacity: .5; cursor: default; }
 /* A very narrow window: the bar wraps, and the map gives way to whatever's picked. */
-@media (max-width: 520px) { .bar { right: 14px; flex-wrap: wrap; gap: 6px 10px; } .side { top: 112px; } .build { top: 112px; } .card:not([hidden]) ~ .map { display: none; } .credit { display: none; } }
+@media (max-width: 720px) { .bar { right: 14px; flex-wrap: wrap; gap: 6px 10px; } .side, .build { top: 112px; } }
+@media (max-width: 500px) { .side, .build { top: 153px; } }
+@media (max-width: 520px) { .card:not([hidden]) ~ .map { display: none; } .credit { display: none; } }
 
 /* The date opens the skip-ahead panel. While days go by, the date shows large. */
 #ui .when { padding: 7px 10px; font: inherit; line-height: 1.2; align-items: baseline; }
@@ -109,6 +114,7 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 
 /* Looks and saving. */
 .options { width: 320px; display: grid; gap: 8px; max-height: calc(100vh - 90px); overflow: hidden auto; } .options h2 { padding: 4px 4px 0; } .options p { padding: 0 4px; font-size: 13px; color: var(--soft); }
+#ui .options .fold { display: block; text-align: left; padding: 2px 4px; border: 0; background: none; } .help { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; padding: 0 4px 4px; font-size: 13px; line-height: 1.3; } .help dt { font: 600 13.5px/1.25 var(--head); white-space: nowrap; } .help dd { color: var(--soft); }
 .pickers { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; } #ui .pickers button { display: block; padding: 8px 9px; } #ui .pickers span { display: block; margin-top: 4px; font: 12.5px/1.25 Barlow, sans-serif; color: var(--soft); } #ui .pickers .on span { color: inherit; opacity: .75; }
 #ui .options .acts button { display: block; width: auto; text-align: center; } #ui .danger { background: var(--red); color: #fff; border-color: #0000; }
 
@@ -122,10 +128,10 @@ select { font: 600 14px/1 var(--head); color: var(--ink); background: #293238; b
 
 /* The weather: a glance in the bar, and five days in a panel. */
 .wx { width: 22px; height: 22px; flex: none; align-self: center; margin: -4px 0; } .bar .when[data-act=sky] b { min-width: 0; } #ui .pickers .wide { grid-column: 1 / -1; }
-.sky { width: 360px; display: grid; gap: 8px; } .sky h2 { padding: 0 4px; } .sky > p { padding-inline: 4px; } .sky .status { padding: 7px 9px; } .sky .gauge { grid-template-columns: 76px 1fr auto; padding: 0 4px; } .sky .gauge span { grid-column: auto; }
+.sky { width: 360px; display: grid; gap: 8px; } .sky h2 { padding: 0 4px; } .sky > p { padding-inline: 4px; } .sky .status { padding: 7px 9px; } #ui .sky .acts button { display: block; width: auto; text-align: center; } .sky .gauge { grid-template-columns: 76px 1fr auto; padding: 0 4px; } .sky .gauge span { grid-column: auto; }
 .ahead { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; } .ahead li { display: flex; flex-direction: column; gap: 5px; align-items: center; min-width: 0; padding: 8px 2px 7px; background: #29323899; border-radius: 6px; } .ahead b { font: 600 13.5px/1 var(--head); white-space: nowrap; } .ahead .wx { width: 32px; height: 32px; margin: 0; align-self: center; }
 .ahead span { font-size: 13px; font-variant-numeric: tabular-nums; } .ahead i { font-style: normal; color: var(--soft); } .ahead em { font: 12px/1.1 Barlow, sans-serif; color: var(--soft); white-space: nowrap; } .ahead u { width: 80%; height: 4px; background: #8884; border-radius: 2px; overflow: hidden; } .ahead s { display: block; height: 100%; background: var(--green); }
 .wetnote { color: var(--accent); }
-@media (max-width: 1320px) { .bar .when[data-act=sky] span { display: none; } }
+@media (max-width: 1390px) { .bar .when[data-act=sky] span { display: none; } }
 
 .lots { list-style: none; padding: 0; display: grid; gap: 4px; } .lot { display: grid; grid-template-columns: 1fr 28px 26px 28px; align-items: center; gap: 0 4px; padding: 5px 8px; background: #8882; border-radius: 3px; } .lot b { grid-area: 1 / 1; } .lot span { grid-area: 2 / 1; font: 12.5px/1.25 Barlow, sans-serif; color: var(--soft); } .lot button, .lot i { grid-row: 1 / 3; } .lot button { padding: 0; height: 28px; font-size: 17px; } .lot b + span + button { grid-column: 2; } .lot i + button { grid-column: 4; } .lot i { grid-column: 3; font-style: normal; text-align: center; font-variant-numeric: tabular-nums; }
