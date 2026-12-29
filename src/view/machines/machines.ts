@@ -151,7 +151,7 @@ export class TractorModel implements Machine {
 
     // Rear lift arms, which rise with whatever is on them.
     const a = new Kit();
-    for (const s of [1, -1]) a.bar([0, 0, s * 0.16], [-0.75, 0, s * 0.36], 0.035, CAST, IRON).bar([-0.4, 0, s * 0.27], [-0.1, 0.5, s * 0.24], 0.02, "#77797a", STEEL);
+    for (const s of [1, -1]) a.bar([0, 0, s * 0.16], [-0.75, 0, s * 0.36], 0.035, CAST, IRON).add(new THREE.SphereGeometry(0.055, 12, 8), "#9a9c9c", { at: [-0.75, 0, s * 0.36], scale: [1, 1, 0.6] }, STEEL);
     this.arms.add(a.build(mat));
     this.arms.position.set(-0.32, 0.56, 0);
     this.root.add(this.arms); this.arms.visible = !unit.truck;

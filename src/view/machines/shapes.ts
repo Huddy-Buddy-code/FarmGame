@@ -5,6 +5,7 @@ import type { Finish } from "../kit";
 import { BASE, BLACK, CAST, IRON, PAINT, REAR_R, RUBBER, STEEL } from "./machines";
 import type { TractorShape } from "./machines";
 import { rowHood } from "./hood";
+import { backEnd, tailLights } from "./rear";
 
 export const PLASTIC: Finish = { rough: 0.55 }, SILVER = "#c9ccca", DARK = "#212426", LED = "#f4f8ff";
 
@@ -174,16 +175,12 @@ export function tractorShape(mat: THREE.Material): TractorShape {
   // Guards over the rear tires, tail lights, steps and tanks.
   for (const s of [1, -1]) {
     k.add(arch(0.9, 0.56, 0.42, 2.72), "#ffffff", { at: [0, REAR_R, s * 0.74] }, PAINT).add(arch(0.935, 0.07, 0.42, 2.72), DARK, { at: [0, REAR_R, s * 1.0] }, PLASTIC);
-    k.box(0.05, 0.09, 0.2, "#a11d16", { at: [-0.8, 1.32, s * 0.78], rot: [0, 0, 0.6] }, { rough: 0.2 });
     k.round(0.62, 0.42, 0.24, 0.09, DARK, { at: [1.27, 0.7, s * 0.36] }, PLASTIC);
   }
   for (let i = 0; i < 4; i++) k.box(0.34, 0.03, 0.2, "#3f4447", { at: [0.98, 0.34 + i * 0.22, -0.62 + i * 0.03] }, IRON); for (const x of [0.8, 1.16]) k.bar([x, 0.3, -0.72], [x, 1.1, -0.6], 0.016, DARK, IRON);
   // Exhaust ahead of the right-hand post, clear of the roof.
   k.tube(0.075, 0.075, 0.85, "#5a5e60", { at: [1.31, 1.8, 0.45] }, STEEL).tube(0.045, 0.045, 0.6, SILVER, { at: [1.31, 2.47, 0.45] }, STEEL).tube(0.045, 0.045, 0.1, SILVER, { at: [1.34, 2.79, 0.45], rot: [0, 0, -0.6] }, STEEL);
-  // Back end: linkage tower, drawbar, hoses and the slow-vehicle sign.
-  k.box(0.14, 0.36, 0.34, CAST, { at: [-0.42, 1.02, 0] }, IRON).box(0.75, 0.06, 0.09, CAST, { at: [-0.5, 0.42, 0] }, IRON).tube(0.03, 0.03, 0.2, "#aaaaa6", { at: [-0.45, 0.72, 0], rot: [0, 0, Math.PI / 2] }, STEEL);
-  for (let i = 0; i < 4; i++) k.tube(0.025, 0.025, 0.06, ["#b3261a", "#2f6f9f", "#3e7a45", "#d9a032"][i]!, { at: [-0.51, 1.1, -0.12 + i * 0.08], rot: [0, 0, Math.PI / 2] }, { rough: 0.4 }, 8);
-  k.add(new THREE.CylinderGeometry(0.17, 0.17, 0.015, 3).rotateY(Math.PI / 2), "#ee5a1c", { at: [-0.56, 1.52, 0.3], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
+  tailLights(k, -0.8, 1.32, 0.69); backEnd(k, REAR_R, 0.49, 1.12, [-0.6, 1.52, 0.3]);
 
   const steering = new Kit().add(new THREE.TorusGeometry(0.17, 0.018, 8, 26), BLACK, {}, { rough: 0.5 }).box(0.32, 0.02, 0.014, BLACK).tube(0.045, 0.045, 0.03, BLACK, { rot: [Math.PI / 2, 0, 0] }).build(mat);
   const col = new THREE.Group(), tilt = new THREE.Group();
@@ -201,7 +198,7 @@ export function tractorShape(mat: THREE.Material): TractorShape {
   const lenses = [...eyes, ...roof];
   return { body: [k.build(mat), col, loft(rows)], still: [axle], wheels, rearR: REAR_R, frontR: FRONT, steering, lenses, 
     lamps: { ahead: [[2.9, 1.25, 0.125], [2.9, 1.25, -0.125], [1.26, 2.5, 0.41], [1.26, 2.5, -0.41]], far: [[2.85, 1.3, 0], [15, 0, 0]], near: [[1.25, 2.5, 0], [6.5, 0, 0]],
-      back: [[-0.74, 2.5, 0.42], [-4.2, 0, 1.7]], tail: [-0.84, 1.33, 0.78], beacons: [[-0.45, 2.7, -0.5]] },
+      back: [[-0.74, 2.5, 0.42], [-4.2, 0, 1.7]], tail: [-0.815, 1.32, 0.69], beacons: [[-0.45, 2.7, -0.5]] },
     exhaust: [1.37, 2.85, 0.45], seat: { x: 0, y: 1.36 }, name: { x: 1.66, y: 1.405, out: 0.336, taper: 0.014, size: 1 } };
 }
 
