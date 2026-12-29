@@ -9,6 +9,8 @@ import type { Crop } from "../../game/crops/crop";
 import { smallGrain } from "./grainhead";
 import type { Tool, Tractor } from "../../game/machines/tractor";
 import { Kit, MachineSkin, NOISE } from "../kit";
+import { band, hull, inset, ribbed, within } from "./parts";
+import type { Ring } from "./parts";
 import { BLACK, CAST, CREAM, IRON, NameDecal, PAINT, RUBBER, SCALE, STEEL, dishGeo, farmer, tireGeo } from "./machines";
 import type { Machine } from "./machines";
 import { DARK, PLASTIC, SILVER, combineShape, radial, slab } from "./shapes";
@@ -25,10 +27,14 @@ for (const m of [LOOSE.corn, LOOSE.wheat]) m.onBeforeCompile = (s) => {
   s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vP;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvP = (modelMatrix * vec4(position, 1.0)).xyz;");
   s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vP; ${NOISE}`).replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 0.62 + 0.5 * vnoise(vP.xz * 34.0) + 0.25 * vnoise(vP.xz * 6.0);");
 };
-/** A heap filling a box `w` by `d`, highest at (px, pz). */
-export function heap(w: number, d: number, px: number, pz: number): THREE.Mesh {
+/** A heap filling a box `w` by `d`, highest at (px, pz). `round` takes the corners off, to sit in a box that has none. */
+export function heap(w: number, d: number, px: number, pz: number, round = 0): THREE.Mesh {
   const g = new THREE.PlaneGeometry(w, d, 14, 10).rotateX(-Math.PI / 2), p = g.attributes.position!;
-  for (let i = 0; i < p.count; i++) p.setY(i, 0.42 * Math.exp(-(((p.getX(i) - px) / (w * 0.36)) ** 2 + ((p.getZ(i) - pz) / (d * 0.4)) ** 2)) + 0.015 * Math.sin(i * 7.7));
+  for (let i = 0; i < p.count; i++) {
+    const ox = Math.abs(p.getX(i)) - (w / 2 - round), oz = Math.abs(p.getZ(i)) - (d / 2 - round), k = ox > 0 && oz > 0 ? Math.min(1, round / Math.hypot(ox, oz)) : 1;
+    if (k < 1) p.setXYZ(i, Math.sign(p.getX(i)) * (w / 2 - round + ox * k), 0, Math.sign(p.getZ(i)) * (d / 2 - round + oz * k));
+    p.setY(i, 0.42 * Math.exp(-(((p.getX(i) - px) / (w * 0.36)) ** 2 + ((p.getZ(i) - pz) / (d * 0.4)) ** 2)) + 0.015 * Math.sin(i * 7.7));
+  }
   g.computeVertexNormals();
   const m = new THREE.Mesh(g, LOOSE.corn);
   m.receiveShadow = true;
@@ -105,12 +111,21 @@ export function funnel(top: [number, number, number, number], y1: number, bottom
   return g;
 }
 
+/** The wagon's box, bottom first: steep sides down to a door low on the left, and both ends sloping in. */
+const BOX: Ring[] = [
+  { y: 1.0, x0: -0.5, x1: 0.5, z0: -0.98, z1: -0.22, r: 0.1 },
+  { y: 2.34, x0: -2.2, x1: 2.2, z0: -1.2, z1: 1.2, r: 0.26 },
+  { y: 2.86, x0: -2.2, x1: 2.2, z0: -1.2, z1: 1.2, r: 0.26 },
+];
+/** How high the grain lies when it's brim full, and how much of a load sits below the fold, in the sloped part. */
+const LEVEL = 2.6, SLOPED = 0.55;
+
 /** A gravity wagon. Built at world size, middle at the origin, with the chute on the left. */
 export class WagonModel {
   readonly root = new THREE.Group();
   private readonly wheels: THREE.Mesh[] = [];
   private readonly front = new THREE.Group();
-  private readonly load = heap(4.3, 2.3, 0, 0);
+  private readonly load = heap(4.3, 2.3, 0, 0, 0.3);
   readonly skin: MachineSkin;
   private last: { x: number; z: number } | null = null;
 
@@ -118,40 +133,58 @@ export class WagonModel {
   constructor(readonly unit: Tool) {
     this.paint = unit.id % 2 ? "#8f989b" : "#a8321f";
     this.skin = new MachineSkin(this.root, unit.dirt);
-    const mat = this.skin.material, k = new Kit(23), L = 2.2, W = 1.2, DECK = 1.74, LIP = 2.86;
-    // The box: straight sides over a floor that slopes from both ends and one side to a door low on the left.
-    k.add(funnel([-L, -W, L, W], DECK, [-0.46, -W + 0.02, 0.46, -0.3], 0.92), "#e8e8e8", {}, PAINT);
+    const mat = this.skin.material, k = new Kit(23), L = 2.2, W = 1.2, FOLD = BOX[1]!.y, LIP = BOX[2]!.y;
+    // The box, lined in graphite, with a rolled rim and a pressed fold where the slopes begin.
+    k.add(hull(BOX), "#ffffff", {}, PAINT).add(hull(BOX.map((g, i) => inset(g, 0.035, i ? g.y - 0.02 : g.y + 0.035))), "#5b5f62", {}, { metal: 0.25, rough: 0.55 })
+      .add(band(BOX[2]!, 0.065, 0.07, 0.03), "#e2e2e2", {}, PAINT).add(band(BOX[1]!, 0.03, 0.035, 0.03), "#cfcfcf", {}, PAINT);
     for (const s of [1, -1]) {
-      k.box(L * 2, LIP - DECK, 0.05, "#ffffff", { at: [0, (LIP + DECK) / 2, s * W] }, PAINT, 0.03).box(0.05, LIP - DECK, W * 2, "#ffffff", { at: [s * L, (LIP + DECK) / 2, 0] }, PAINT, 0.03);
-      k.round(L * 2 + 0.16, 0.11, 0.13, 0.03, "#f0f0f0", { at: [0, LIP, s * W] }, PAINT).round(0.13, 0.11, W * 2 + 0.14, 0.03, "#f0f0f0", { at: [s * L, LIP, 0] }, PAINT);
-      // Pressed ribs down the sides and ends, and a stripe low along each side.
-      for (const x of [-L + 0.05, -1.32, -0.44, 0.44, 1.32, L - 0.05]) k.box(0.09, LIP - DECK, 0.05, "#e9e9e9", { at: [x, (LIP + DECK) / 2, s * (W + 0.045)] }, PAINT);
-      for (const z of [-0.6, 0, 0.6]) k.box(0.05, LIP - DECK, 0.09, "#e9e9e9", { at: [s * (L + 0.045), (LIP + DECK) / 2, z] }, PAINT);
-      k.box(L * 2 - 0.1, 0.05, 0.02, "#f1c33a", { at: [0, DECK + 0.2, s * (W + 0.075)] }, { rough: 0.4 }).box(L * 2 + 0.02, 0.1, 0.06, DARK, { at: [0, DECK, s * (W + 0.03)] }, IRON);
-      // Legs from the box down to the bolsters, crossed for strength.
-      for (const t of [1, -1]) k.bar([t * 1.95, DECK, s * 1.05], [t * AXLE, 0.86, s * 0.52], 0.045, "#ffffff", PAINT).bar([t * 0.95, 1.2, s * 0.5], [t * AXLE, 0.86, s * 0.52], 0.035, "#ffffff", PAINT);
+      // Stiffeners pressed into the upright part, a stripe, and an amber marker at each end.
+      for (const x of [-1.86, -0.93, 0, 0.93, 1.86]) k.box(0.08, LIP - FOLD - 0.1, 0.035, "#e6e6e6", { at: [x, (LIP + FOLD) / 2 - 0.02, s * (W + 0.014)] }, PAINT);
+      k.box(L * 2 - 0.55, 0.05, 0.01, "#f1c33a", { at: [0, 2.49, s * (W + 0.034)] }, { rough: 0.4 });
+      for (const x of [-1.9, 1.9]) k.box(0.1, 0.05, 0.02, "#e58a1c", { at: [x, 2.71, s * (W + 0.036)] }, { rough: 0.2 });
+      // Legs from the corners down to the bolsters, with posts and braces up under the slopes.
+      for (const t of [1, -1]) k.bar([t * 2.04, FOLD + 0.02, s * 1.07], [t * AXLE, 0.86, s * 0.52], 0.048, "#ffffff", PAINT).bar([t * AXLE, 0.84, s * 0.52], [t * AXLE, s > 0 ? 1.7 : 1.67, s * 0.52], 0.04, "#ffffff", PAINT).bar([t * 0.7, s > 0 ? 1.7 : 1.17, s * 0.52], [t * AXLE, 0.86, s * 0.52], 0.032, "#ffffff", PAINT);
       k.box(AXLE * 2 + 0.3, 0.13, 0.09, CAST, { at: [0, 0.82, s * 0.5] }, IRON);
-      k.box(0.03, 0.11, 0.18, "#b3261a", { at: [-L - 0.08, DECK + 0.1, s * 0.98] }, { rough: 0.25 });
+      k.tube(0.05, 0.05, 0.22, CAST, { at: [-AXLE, 0.5, s * 0.9], rot: [Math.PI / 2, 0, 0] }, IRON);
     }
-    // Running gear: a reach pole, with an axle and bolster at each end.
-    k.tube(0.06, 0.06, AXLE * 2, CAST, { at: [0, 0.56, 0], rot: [0, 0, Math.PI / 2] }, IRON).box(0.15, 0.15, 1.62, CAST, { at: [-AXLE, 0.5, 0] }, IRON); slowSign(k, -L - 0.09, 2.2);
+    // Running gear: a reach pole, an axle and bolster at each end, and a hitch behind for a second wagon.
+    k.tube(0.07, 0.07, AXLE * 2, CAST, { at: [0, 0.56, 0], rot: [0, 0, Math.PI / 2] }, IRON).box(0.15, 0.15, 1.62, CAST, { at: [-AXLE, 0.5, 0] }, IRON)
+      .box(0.42, 0.07, 0.12, CAST, { at: [-AXLE - 0.27, 0.5, 0] }, IRON).tube(0.022, 0.022, 0.17, "#8b8b86", { at: [-AXLE - 0.45, 0.52, 0] }, STEEL);
     for (const t of [1, -1]) k.box(0.16, 0.14, 1.2, CAST, { at: [t * AXLE, 0.74, 0] }, IRON).box(0.12, 0.24, 0.16, CAST, { at: [t * AXLE, 0.6, 0] }, IRON);
-    // Chute and its door, and the wheel that opens it. A ladder on the front, and a window to see how full it is.
-    k.box(0.92, 0.05, 0.8, "#c8ccca", { at: [0, 0.94, -1.46], rot: [-0.55, 0, 0] }, STEEL).box(0.96, 0.5, 0.05, "#ffffff", { at: [0, 1.24, -W - 0.05] }, PAINT);
-    for (const s of [1, -1]) k.box(0.04, 0.26, 0.8, "#ffffff", { at: [s * 0.46, 1.04, -1.46], rot: [-0.55, 0, 0] }, PAINT).bar([L + 0.12, 1.3, 0.62 + s * 0.17], [L + 0.12, LIP, 0.62 + s * 0.17], 0.018, DARK, IRON);
-    for (let i = 0; i < 5; i++) k.bar([L + 0.12, 1.42 + i * 0.32, 0.45], [L + 0.12, 1.42 + i * 0.32, 0.79], 0.016, DARK, IRON);
-    k.add(new THREE.TorusGeometry(0.22, 0.018, 6, 22), BLACK, { at: [0.72, 1.5, -1.33] }, IRON).bar([0.5, 1.5, -1.33], [0.94, 1.5, -1.33], 0.012, BLACK, IRON).bar([0.72, 1.28, -1.33], [0.72, 1.72, -1.33], 0.012, BLACK, IRON).bar([0.72, 1.5, -1.33], [0.4, 1.36, -1.2], 0.02, CAST, IRON).box(0.02, 0.3, 0.3, "#23343a", { at: [L + 0.04, 2.45, -0.4] }, { rough: 0.1 });
-    // The cover, rolled up along one side, and its bows.
-    k.tube(0.09, 0.09, L * 2 + 0.1, "#2c3033", { at: [0, LIP + 0.1, W], rot: [0, 0, Math.PI / 2] }, PLASTIC); for (const x of [-1.32, 0, 1.32]) k.bar([x, LIP + 0.04, -W], [x, LIP + 0.04, W], 0.018, "#b4b7b9", STEEL);
+    // The door, its slides, and the tray that throws the grain clear. A handwheel works it, by rack and pinion.
+    const lean: [number, number, number] = [-0.163, 0, 0], tip: [number, number, number] = [-0.359, 0, 0];
+    k.box(0.86, 0.5, 0.045, "#e2e2e2", { at: [0, 1.27, -1.035], rot: lean }, PAINT).box(0.62, 0.34, 0.03, "#8f9496", { at: [0, 1.22, -1.062], rot: lean }, STEEL);
+    k.box(0.74, 0.024, 0.78, "#c8ccca", { at: [0, 0.895, -1.42], rot: tip }, STEEL);
+    for (const s of [1, -1]) k.box(0.035, 0.6, 0.04, DARK, { at: [s * 0.33, 1.3, -1.07], rot: lean }, IRON).box(0.03, 0.14, 0.78, "#ffffff", { at: [s * 0.37, 0.955, -1.4], rot: tip }, PAINT).bar([s * 0.36, 0.86, -1.62], [s * 0.42, 0.84, -0.55], 0.016, CAST, IRON);
+    k.add(new THREE.TorusGeometry(0.23, 0.02, 6, 24), BLACK, { at: [0.68, 1.52, -1.19] }, IRON);
+    for (let i = 0; i < 3; i++) { const a = (i * Math.PI) / 3, c = Math.cos(a) * 0.22, q = Math.sin(a) * 0.22; k.bar([0.68 - c, 1.52 - q, -1.19], [0.68 + c, 1.52 + q, -1.19], 0.012, BLACK, IRON); }
+    k.tube(0.045, 0.045, 0.09, CAST, { at: [0.68, 1.52, -1.17], rot: [Math.PI / 2, 0, 0] }, IRON).bar([0.68, 1.52, -1.17], [0.4, 1.3, -1.05], 0.022, CAST, IRON);
+    // A ladder up the front, with grab rails over the rim, and a window to watch it fill by.
+    const out = L + 0.1;
+    for (const z of [0.37, 0.73]) k.bar([out, 1.55, z], [out, LIP + 0.08, z], 0.019, DARK, IRON).bar([out, LIP + 0.08, z], [L - 0.04, LIP + 0.09, z], 0.019, DARK, IRON).bar([out, 1.7, z], [1.75, 2.0, z], 0.014, DARK, IRON);
+    for (let y = 1.66; y < LIP; y += 0.27) k.bar([out, y, 0.37], [out, y, 0.73], 0.015, DARK, IRON);
+    k.box(0.03, 0.32, 0.46, DARK, { at: [L + 0.006, 2.6, -0.45] }, PLASTIC).box(0.03, 0.25, 0.39, "#31505c", { at: [L + 0.014, 2.6, -0.45] }, { metal: 0.4, rough: 0.08 });
+    // Behind: the slow-vehicle sign and the lamps.
+    slowSign(k, -L - 0.01, 2.56);
+    for (const s of [1, -1]) k.box(0.03, 0.1, 0.2, "#b3261a", { at: [-L - 0.012, 2.5, s * 0.66] }, { rough: 0.2 }).box(0.03, 0.06, 0.1, "#e58a1c", { at: [-L - 0.012, 2.5, s * 0.85] }, { rough: 0.2 });
+    // The cover, rolled up along the right with its crank at the front, and the bows it rides on.
+    k.tube(0.1, 0.1, L * 2 + 0.06, "#2a2f33", { at: [0, LIP + 0.12, W - 0.03], rot: [0, 0, Math.PI / 2] }, PLASTIC);
+    for (const s of [1, -1]) k.tube(0.125, 0.125, 0.05, CAST, { at: [s * (L + 0.05), LIP + 0.12, W - 0.03], rot: [0, 0, Math.PI / 2] }, IRON);
+    k.bar([L + 0.09, LIP + 0.12, W - 0.03], [L + 0.17, 2.3, W + 0.06], 0.018, "#b4b7b9", STEEL).bar([L + 0.17, 2.3, W + 0.07], [L + 0.17, 2.3, W - 0.14], 0.024, BLACK, RUBBER);
+    for (const x of [-1.45, 0, 1.45]) k.bar([x, LIP + 0.02, 0.02 - W], [x, LIP + 0.17, 0], 0.017, "#b4b7b9", STEEL).bar([x, LIP + 0.17, 0], [x, LIP + 0.06, W - 0.08], 0.017, "#b4b7b9", STEEL);
     this.root.add(k.build(mat));
-    // The front axle steers after the tongue.
+    // The front axle turns with the tongue: an A-frame out to a hitch eye, with safety chains.
     const f = new Kit(24), reach = RIGS.wagon.tongue! - AXLE;
-    f.box(0.15, 0.15, 1.62, CAST, { at: [0, 0.5, 0] }, IRON).box(0.5, 0.1, 0.16, CAST, { at: [reach - 0.12, 0.58, 0] }, IRON).tube(0.05, 0.05, 0.05, CAST, { at: [reach, 0.6, 0] }, IRON);
-    for (const s of [1, -1]) f.bar([0.05, 0.5, s * 0.5], [1.15, 0.54, 0], 0.045, CAST, IRON);
-    f.box(reach - 1, 0.12, 0.12, CAST, { at: [(reach + 0.8) / 2, 0.56, 0] }, IRON);
+    f.box(0.15, 0.15, 1.62, CAST, { at: [0, 0.5, 0] }, IRON).tube(0.3, 0.3, 0.05, CAST, { at: [0, 0.64, 0] }, IRON)
+      .box(reach - 1.5, 0.11, 0.11, CAST, { at: [(reach + 1.3) / 2, 0.57, 0] }, IRON).box(0.22, 0.07, 0.1, CAST, { at: [reach - 0.16, 0.59, 0] }, IRON)
+      .add(new THREE.TorusGeometry(0.085, 0.028, 8, 18).rotateX(Math.PI / 2), CAST, { at: [reach, 0.6, 0] }, IRON);
+    for (const s of [1, -1]) f.bar([0.05, 0.5, s * 0.55], [1.5, 0.57, s * 0.05], 0.045, CAST, IRON).tube(0.05, 0.05, 0.22, CAST, { at: [0, 0.5, s * 0.9], rot: [Math.PI / 2, 0, 0] }, IRON)
+      .bar([reach - 0.55, 0.55, s * 0.06], [reach - 0.26, 0.4, s * 0.13], 0.01, DARK, IRON).bar([reach - 0.26, 0.4, s * 0.13], [reach, 0.57, s * 0.08], 0.01, DARK, IRON);
     this.front.position.x = AXLE; this.front.add(f.build(mat)); this.root.add(this.front);
     for (const s of [1, -1] as const) for (const t of [1, -1]) {
-      const w = radial(mat, s, 0.5, 0.36, SILVER, 16, 0.7);
+      const wheel = new Kit(33);
+      ribbed(wheel, s, 0.5, 0.34, "#d8d7d0");
+      const w = wheel.build(mat);
       w.position.set(t > 0 ? 0 : -AXLE, 0.5, s * 0.98); this.wheels.push(w); (t > 0 ? this.front : this.root).add(w);
     }
     this.root.add(this.load);
@@ -165,10 +198,11 @@ export class WagonModel {
     this.last = { x: p.x, z: p.z };
     stand(this.root, p, 1.8, 1.8, 0.9);
     this.load.visible = full > 0.004; this.load.material = LOOSE[t.crop];
-    // The bottom is a funnel, so the first bushels rise fast in a small spot.
-    const low = Math.min(1, full / 0.32) ** 0.45;
-    this.load.position.set(0, full < 0.32 ? lerp(1.0, 1.76, low) : lerp(1.76, 2.62, (full - 0.32) / 0.68), lerp(-0.68, 0, low));
-    this.load.scale.set(lerp(0.2, 1, low), lerp(0.35, 1, low), lerp(0.36, 1, low));
+    // The bottom is a wedge, so the first bushels rise fast in a small spot.
+    const low = Math.min(1, full / SLOPED) ** 0.55, y = full < SLOPED ? lerp(1.08, BOX[1]!.y, low) : lerp(BOX[1]!.y, LEVEL, (full - SLOPED) / (1 - SLOPED));
+    const [x0, x1, z0, z1] = within(BOX, y);
+    this.load.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+    this.load.scale.set((x1 - x0 - 0.1) / 4.3, lerp(0.35, 1, low), (z1 - z0 - 0.1) / 2.3);
     this.skin.update(this.paint, t.fade);
   }
 }
