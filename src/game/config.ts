@@ -138,8 +138,9 @@ export const SPEEDS = [0, 1, 5, 20, 60];
 export const TRACTOR = {
   wheelbase: 3,
   /** Tightest turn the driver takes when following a route. */
-  turnRadius: 3.2,
-  maxSteer: 0.8,
+  turnRadius: 3.4,
+  /** As far as the front tires turn without meeting the hood. */
+  maxSteer: 0.78,
   steerRate: 1.9,
   accel: 1.6,
   /** Meters a second: 18 mph on the road, 6 mph in a field. */
@@ -167,9 +168,9 @@ export const BED_TANK = 110;
 /** An eight-row one, on dual front tires. */
 const HARVESTER: typeof TRACTOR = { ...COMBINE, wheelbase: 4.7, turnRadius: 5.4, accel: 1.3, roadSpeed: 7, turnSpeed: 2.8, tankGal: 220, fuelIdle: 2.6, fuelRoad: 12, nose: 5.9, tail: 6.6, half: 2.3 };
 /** 380 horsepower, on dual rear tires. */
-const DUALS: typeof TRACTOR = { ...TRACTOR, wheelbase: 3.5, turnRadius: 4.6, maxSteer: 0.72, steerRate: 1.5, accel: 1.8, roadSpeed: 9.5, tankGal: 150, fuelIdle: 1.7, fuelRoad: 9, nose: 5.2, tail: 1.6, half: 2.1 };
+const DUALS: typeof TRACTOR = { ...TRACTOR, wheelbase: 3.5, turnRadius: 5, maxSteer: 0.68, steerRate: 1.5, accel: 1.8, roadSpeed: 9.5, tankGal: 150, fuelIdle: 1.7, fuelRoad: 9, nose: 5.2, tail: 1.6, half: 2.1 };
 /** 640 horsepower on eight tires. It bends in the middle to steer. */
-const QUAD: typeof TRACTOR = { ...DUALS, wheelbase: 4.2, turnRadius: 5.2, steerRate: 1.1, tankGal: 260, fuelIdle: 2.6, fuelRoad: 14, nose: 6.5, tail: 1.9, half: 2.25, grunt: 1.3 };
+const QUAD: typeof TRACTOR = { ...DUALS, wheelbase: 4.2, turnRadius: 6.6, steerRate: 1.1, tankGal: 260, fuelIdle: 2.6, fuelRoad: 14, nose: 6.5, tail: 1.9, half: 2.25, grunt: 1.3 };
 
 /** Seconds to raise or lower the plow. */
 export const LIFT_SECONDS = 0.7;
@@ -186,7 +187,7 @@ export const PRICES = {
 };
 
 /** Tires, as offsets from the middle of the rear axle. */
-const TIRES: { dx: number; dz: number; w: number; rear: boolean }[] = [1, -1].flatMap((s) => [{ dx: 2.99, dz: s * 0.806, w: 0.26, rear: false }, { dx: 0, dz: s * 0.962, w: 0.6, rear: true }]);
+const TIRES: { dx: number; dz: number; w: number; rear: boolean }[] = [1, -1].flatMap((s) => [{ dx: 2.99, dz: s * 0.936, w: 0.26, rear: false }, { dx: 0, dz: s * 0.962, w: 0.6, rear: true }]);
 
 export type Tire = (typeof TIRES)[number];
 /** Two tires side by side on each end of an axle. */
@@ -196,7 +197,7 @@ const pairs = (dx: number, w: number, rear: boolean): Tire[] => [1, -1].flatMap(
 export type Make = "row" | "duals" | "quad" | "harvester" | "pickup";
 export const MAKES: Record<Make, { model: string; spec: typeof TRACTOR; tires: Tire[]; paint: string }> = {
   row: { model: "Marlow 130", spec: TRACTOR, tires: TIRES, paint: "#2f6f9f" },
-  duals: { model: "Marlow 380 Dually", spec: DUALS, tires: [...[1, -1].map((s) => ({ dx: 3.5, dz: s * 1.05, w: 0.5, rear: false })), ...pairs(0, 0.62, true)], paint: "#2b3238" },
+  duals: { model: "Marlow 380 Dually", spec: DUALS, tires: [...[1, -1].map((s) => ({ dx: 3.5, dz: s * 1.118, w: 0.5, rear: false })), ...pairs(0, 0.62, true)], paint: "#2b3238" },
   quad: { model: "Marlow 640 Quad", spec: QUAD, tires: [...pairs(4.2, 0.66, true), ...pairs(0, 0.66, true)], paint: "#c2410c" },
   pickup: { model: "Colter One-Ton Dually", spec: PICKUP, tires: [...[1, -1].map((s) => ({ dx: 4.8, dz: s * 1.12, w: 0.32, rear: false })), ...[1, -1].flatMap((s) => [1.06, 1.41].map((z) => ({ dx: 0, dz: s * z, w: 0.3, rear: false })))], paint: "#b4231c" },
   harvester: { model: "Harlan 880 8-row", spec: HARVESTER, tires: [...[1, -1].flatMap((s) => [1.22, 1.98].map((z) => ({ dx: 0, dz: s * z, w: 0.6, rear: true }))), ...[1, -1].map((s) => ({ dx: -4.7, dz: s * 1.25, w: 0.5, rear: false }))], paint: "#e2a100" },

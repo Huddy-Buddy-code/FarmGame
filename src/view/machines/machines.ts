@@ -3,7 +3,6 @@
  * and the rear axle's ground point at the origin, then shown at SCALE so they
  * read well from above.
  */
-import { poseOf, shown, swung } from "./shown";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { stand } from "../land/relief";
@@ -15,12 +14,6 @@ import type { Finish } from "../kit";
 import { ribbed } from "./parts";
 
 export const SCALE = 1.3;
-/** How far the front wheels are drawn turned. The driving turns them further, which would put the tires through the hood. */
-const SHOWN_LOCK = 0.5;
-/** And how far one that bends in the middle is drawn bent, short of where its front and back tires would meet. */
-const SHOWN_BEND = 0.62;
-/** How fast it bends (radians a second), how gently it eases into it, and how far it rolls (m) to bring the back half round. */
-const BEND_RATE = 0.65, BEND_EASE = 0.3, BEND_ROLL = 4.5;
 export const REAR_R = 0.84, BASE = 2.3;
 
 export const PAINT: Finish = { paint: true, metal: 0.15, rough: 0.32 };
@@ -141,9 +134,9 @@ export class TractorModel implements Machine {
   private shake = 0;
   private lean = 0;
   private lastSpeed = 0;
-  /** How far it's drawn bent, and the bend the back half has rolled into line with. */
-  private bent: number | null = null;
-  private settled = 0;
+  /** Where each hub was last, and how far out to the side each side's back and front wheels are. */
+  private readonly hubs: { x: number; z: number }[] = [];
+  private readonly across: [number, number][];
   /** Exhaust tip, in world space, refreshed every frame. */
   readonly exhaust = new THREE.Vector3();
 
@@ -157,6 +150,7 @@ export class TractorModel implements Machine {
     const { x, y, out, taper, size } = q.name;
     this.decal.mesh.children.forEach((m, i) => { const s = i ? -1 : 1; m.position.set(x, y, s * out); m.rotation.y = (i ? Math.PI : 0) + s * taper; m.scale.setScalar(size); });
     this.driver.position.set(q.seat.x, q.seat.y, 0); this.body.add(this.driver);
+    this.across = q.wheels.map((w) => { w.pivot.updateMatrixWorld(); return [w.rear, w.front].map((g) => new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3()).z) as [number, number]; });
     const joint = q.hinge ?? 0, ahead = new THREE.Group();
     this.front.position.x = joint; ahead.position.x = -joint; this.front.add(ahead);
     ahead.add(this.body, ...q.wheels.map((w) => w.pivot));
@@ -170,29 +164,32 @@ export class TractorModel implements Machine {
     this.root.add(this.arms); this.arms.visible = !unit.truck;
   }
 
-  /**
-   * Bend in the middle. The rams take a moment to get there, and the halves swing opposite ways about the joint as they
-   * do, then come round into line behind one another as it rolls on. Steady in a turn, both axles run in one track.
-   */
-  private bend(dt: number, joint: number): void {
-    const t = this.unit;
-    const want = THREE.MathUtils.clamp(-2 * Math.atan((Math.tan(t.steer) * joint * SCALE) / t.spec.wheelbase), -SHOWN_BEND, SHOWN_BEND);
-    if (this.bent === null) this.bent = this.settled = want;
-    this.bent += THREE.MathUtils.clamp((want - this.bent) * (1 - Math.exp(-dt / BEND_EASE)), -BEND_RATE * dt, BEND_RATE * dt);
-    this.settled += (this.bent - this.settled) * (1 - Math.exp(-Math.abs(t.speed * dt) / BEND_ROLL));
-    shown.set(t, swung(t.pose, joint * SCALE, (this.bent - this.settled) / 2));
-    this.front.rotation.y = this.bent;
-    for (const l of this.shape.links ?? []) l.aim(this.front);
+  /** Turn each wheel by the ground its own hub has covered. In a bend the outside ones go farther than the inside ones. */
+  private spin(): void {
+    const { stance: at, rolled, half } = this.unit, q = this.shape, bend = rolled?.bend ?? 0;
+    q.wheels.forEach((w, i) => {
+      [w.rear, w.front].forEach((g, n) => {
+        const front = n === 1, h = at.h + (front ? bend : 0), side = this.across[i]![n]! * SCALE;
+        // The front half hangs from the joint.
+        const on = front ? (half || w.pivot.position.x * SCALE) : 0, out = front && half ? half : 0, turned = front && half ? h : at.h;
+        const x = at.x + Math.cos(at.h) * on + Math.cos(turned) * out - Math.sin(turned) * side, z = at.z + Math.sin(at.h) * on + Math.sin(turned) * out + Math.cos(turned) * side;
+        const k = i * 2 + n, was = this.hubs[k];
+        if (was) { const d = (x - was.x) * Math.cos(h) + (z - was.z) * Math.sin(h); if (Math.abs(d) < 20) g.rotation.z -= d / SCALE / (front ? q.frontR : q.rearR); }
+        this.hubs[k] = { x, z };
+      });
+      if (!half) w.pivot.rotation.y = -bend;
+    });
+    if (!half) return;
+    this.front.rotation.y = -bend;
+    for (const l of q.links ?? []) l.aim(this.front);
   }
 
   update(dt: number, real: number, time: number, night: number): void {
     const t = this.unit;
     const q = this.shape;
-    if (q.hinge) this.bend(dt, q.hinge);
-    stand(this.root, poseOf(t), 2.2, 0.6, 0.9);
-    const roll = (t.speed * dt) / SCALE;
-    for (const w of q.wheels) { w.rear.rotation.z -= roll / q.rearR; w.front.rotation.z -= roll / q.frontR; if (!q.hinge) w.pivot.rotation.y = -THREE.MathUtils.clamp(t.steer, -SHOWN_LOCK, SHOWN_LOCK); }
-    q.steering.rotation.z = t.steer * 4;
+    stand(this.root, t.stance, 2.2, 0.6, 0.9);
+    this.spin();
+    q.steering.rotation.z = (t.half ? t.steer : t.rolled?.bend ?? 0) * 4;
 
     // The body leans under power and braking, rocks over ground, and idles rough.
     const accel = dt > 0 ? (t.speed - this.lastSpeed) / dt : 0;
@@ -324,7 +321,7 @@ export class PlowModel {
   }
 
   update(dt: number): void {
-    const p = this.unit, hitched = p.by !== null, pose = poseOf(p.by) ?? p.pose;
+    const p = this.unit, hitched = p.by !== null, pose = p.by?.stance ?? p.pose;
     stand(this.root, pose, 0.4, 4.6, 0.8);
     const up = p.lift * p.lift * (3 - 2 * p.lift);
     this.lifter.position.y = hitched ? THREE.MathUtils.lerp(-0.12, 0.62, up) : 0.09;

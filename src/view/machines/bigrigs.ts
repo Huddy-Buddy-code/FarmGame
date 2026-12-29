@@ -1,5 +1,4 @@
 /** The big tractors: one on dual rear tires, and one on eight tires that bends in the middle. Built like the others, in shapes.ts. */
-import { poseOf } from "./shown";
 import * as THREE from "three";
 import { stand } from "../land/relief";
 import { BIG_BOTTOMS, PLOW_PIN } from "../../game/config";
@@ -98,13 +97,13 @@ export function dualsShape(mat: THREE.Material): TractorShape {
   const wheels: TractorShape["wheels"] = [];
   for (const s of [1, -1] as const) {
     const rear = pair(mat, s, RIM), front = wheel(mat, s, F, 0.42, RIM, 20, 1.3, "gear"), pivot = new THREE.Group(), over = new Kit();
-    rear.position.y = R; pivot.position.set(BASE, F, s * 0.81);
+    rear.position.y = R; pivot.position.set(BASE, F, s * 0.86);
     frontGuard(over, F + 0.07, 0.42, s, true);
     pivot.add(front, over.build(mat));
     wheels.push({ rear, pivot, front });
   }
   const axle = new Kit();
-  frontAxle(axle, BASE, F, 0.81, 1.25);
+  frontAxle(axle, BASE, F, 0.86, 1.25);
   return { body: [k.build(mat), c.col, c.glass], still: [axle.build(mat)], wheels, rearR: R, frontR: F, steering: c.steering, lenses: [...eyes, ...c.lenses],
     lamps: { ahead: [[3.8, 1.7, 0.22], [3.8, 1.7, -0.22], [CX + 1.13, CY + 1.65, 0.46], [CX + 1.13, CY + 1.65, -0.46]], far: [[3.75, 1.85, 0], [18, 0, 0]], near: [[CX + 1.16, CY + 1.65, 0], [7.5, 0, 0]],
       back: [[CX - 1.02, CY + 1.65, 0.5], [-5, 0, 2.3]], tail: [-1.19, 1.85, 0.82], beacons: [[CX - 0.77, CY + 1.9, -0.62]] },
@@ -203,7 +202,7 @@ export class BigPlowModel {
   }
 
   update(dt: number): void {
-    const p = this.unit, t = p.by, pose = poseOf(t) ?? p.pose;
+    const p = this.unit, t = p.by, pose = t?.stance ?? p.pose;
     stand(this.root, pose, 0.4, 8, 0.9);
     const up = p.lift * p.lift * (3 - 2 * p.lift), wide = p.open * p.open * (3 - 2 * p.open), y = t ? THREE.MathUtils.lerp(-0.12, 0.66, up) : 0.12, back = LEG + (1 - wide) * 1.7;
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
