@@ -11,6 +11,7 @@ import type { TractorShape } from "./machines";
 import { DARK, LED, PLASTIC, SILVER, arch, beaconFoot, loft, posts, radial, roofTop, slab, trim, worklights } from "./shapes";
 import type { Rows } from "./shapes";
 import { quadHood } from "./hood";
+import { backEnd, tailLights } from "./rear";
 
 /** Wheel sizes, in the models' own units: 1.3 of these is a meter and a third on the farm. */
 const R = 1.04, W = 0.5, INNER = 0.79, OUTER = 1.38;
@@ -97,13 +98,6 @@ function guard(k: Kit, x: number, a0: number, a1: number): void {
   for (const s of [1, -1]) k.add(arch(R + 0.1, 0.62, a0, a1, 0.045), "#ffffff", { at: [x, R, s * 0.84] }, PAINT).add(arch(R + 0.09, 0.52, a0 + 0.08, a1 - 0.08, 0.03), DARK, { at: [x, R, s * 1.4] }, PLASTIC).add(arch(R + 0.135, 0.05, a0, a1, 0.02), DARK, { at: [x, R, s * 1.15] }, PLASTIC);
 }
 
-/** Linkage, drawbar, hoses and the slow-vehicle sign on the back. */
-function backEnd(k: Kit, sign: number): void {
-  k.box(0.18, 0.5, 0.44, CAST, { at: [-0.44, 1.0, 0] }, IRON).box(0.8, 0.09, 0.13, CAST, { at: [-0.52, 0.42, 0] }, IRON).tube(0.04, 0.04, 0.22, "#aaaaa6", { at: [-0.5, 0.72, 0], rot: [0, 0, Math.PI / 2] }, STEEL);
-  for (let i = 0; i < 6; i++) k.tube(0.026, 0.026, 0.07, ["#b3261a", "#2f6f9f", "#3e7a45", "#d9a032", "#b3261a", "#2f6f9f"][i]!, { at: [-0.56, 1.14, -0.18 + i * 0.072], rot: [0, 0, Math.PI / 2] }, { rough: 0.4 }, 8);
-  k.add(new THREE.CylinderGeometry(0.2, 0.2, 0.015, 3).rotateY(Math.PI / 2), "#ee5a1c", { at: [-0.62, sign, 0.34], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
-}
-
 function ladder(k: Kit, x: number, y: number, z: number): void {
   for (const a of [-0.2, 0.2]) k.bar([x + a, 0.34, -z - 0.1], [x + a, y, -z + 0.12], 0.02, DARK, IRON);
   for (let i = 0; i < 5; i++) k.box(0.4, 0.035, 0.2, "#4a4f52", { at: [x, 0.4 + (i * (y - 0.4)) / 4.4, -z - 0.08 + i * 0.045] }, IRON);
@@ -124,11 +118,10 @@ export function dualsShape(mat: THREE.Material): TractorShape {
   guard(k, 0, 0.5, 2.75);
   for (const s of [1, -1]) {
     k.round(0.8, 0.52, 0.3, 0.1, DARK, { at: [1.36, 0.84, s * 0.46] }, PLASTIC).box(0.62, 0.03, 0.31, SILVER, { at: [1.36, 0.95, s * 0.465] }, STEEL);
-    k.box(0.05, 0.1, 0.24, "#a11d16", { at: [-0.99, 1.62, s * 0.86], rot: [0, 0, 0.6] }, { rough: 0.2 });
   }
   ladder(k, 0.98, 1.46, 0.72);
   stack(k, 1.76, 0.56, 1.7, 3.3); stack(k, 1.76, -0.56, 1.7, 3.3);
-  backEnd(k, 1.95);
+  tailLights(k, -1.03, 1.63, 0.8); backEnd(k, R, 0.54, 1.3, [-0.62, 1.95, 0.34]);
 
   const wheels: TractorShape["wheels"] = [];
   for (const s of [1, -1] as const) {
@@ -140,7 +133,7 @@ export function dualsShape(mat: THREE.Material): TractorShape {
   const axle = new Kit().round(0.3, 0.28, 1.2, 0.06, CAST, { at: [BASE, F, 0] }, IRON).tube(0.11, 0.11, 1.5, CAST, { at: [BASE, F, 0], rot: [Math.PI / 2, 0, 0] }, IRON).build(mat);
   return { body: [k.build(mat), c.col, loft(c.rows)], still: [axle], wheels, rearR: R, frontR: F, steering: c.steering, lenses: [...eyes, ...c.lenses],
     lamps: { ahead: [[3.8, 1.7, 0.22], [3.8, 1.7, -0.22], [CX + 1.21, CY + 1.5, 0.42], [CX + 1.21, CY + 1.5, -0.42]], far: [[3.75, 1.85, 0], [18, 0, 0]], near: [[CX + 1.24, CY + 1.5, 0], [7.5, 0, 0]],
-      back: [[CX - 1.02, CY + 1.53, 0.5], [-5, 0, 2.3]], tail: [-1.03, 1.63, 0.86], beacons: [[CX - 0.55, CY + 1.76, -0.62]] },
+      back: [[CX - 1.02, CY + 1.53, 0.5], [-5, 0, 2.3]], tail: [-1.045, 1.63, 0.8], beacons: [[CX - 0.55, CY + 1.76, -0.62]] },
     exhaust: [1.71, 3.4, 0.56], seat: { x: CX - 0.1, y: CY + 0.45 }, name: { x: 2.3, y: 1.955, out: 0.44, taper: 0.06, size: 1.05 } };
 }
 
@@ -153,17 +146,16 @@ export function quadShape(mat: THREE.Material): TractorShape {
   ladder(k, 1.98, 1.58, 1.02); k.box(0.62, 0.05, 0.6, "#4a4f52", { at: [1.98, 1.58, -0.78] }, IRON);
   stack(k, 3.54, 0.66, 2.0, 3.55); stack(k, 3.54, -0.66, 2.0, 3.55);
   // Back half: fuel tank over the axle, and a deck on top.
-  back.round(2.3, 0.5, 0.72, 0.07, "#262a2d", { at: [0.25, 0.98, 0] }, IRON).tube(0.22, 0.22, 2.5, "#262a2d", { at: [0, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
+  back.round(1.72, 0.5, 0.72, 0.07, "#262a2d", { at: [0.54, 0.98, 0] }, IRON).tube(0.22, 0.22, 2.5, "#262a2d", { at: [0, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
   back.round(1.72, 0.68, 1.04, 0.14, "#ffffff", { at: [0.1, 1.62, 0] }, PAINT).round(1.5, 0.07, 0.84, 0.03, "#22262a", { at: [0.1, 1.98, 0] }, GRIT).round(1.76, 0.12, 1.08, 0.04, TRIM, { at: [0.1, 1.5, 0] }, GLOSS).tube(0.09, 0.09, 0.09, BLACK, { at: [0.62, 2.03, 0.26] }, PLASTIC);
   guard(back, 0, 0.52, 2.62);
   for (const s of [1, -1]) {
-    back.box(0.05, 0.1, 0.24, "#a11d16", { at: [-0.93, 1.72, s * 0.9], rot: [0, 0, 0.6] }, { rough: 0.2 });
     // Steering rams across the joint, and hoses drooping over it.
     back.bar([0.7, 0.92, s * 0.44], [1.3, 0.92, s * 0.48], 0.06, "#ffffff", PAINT).bar([1.3, 0.92, s * 0.48], [1.72, 0.92, s * 0.4], 0.034, SILVER, STEEL);
     for (const y of [1.25, 1.33]) back.bar([0.85, y, s * 0.2], [1.28, y - 0.16, s * 0.24], 0.022, BLACK).bar([1.28, y - 0.16, s * 0.24], [1.74, y, s * 0.18], 0.022, BLACK);
   }
   back.tube(0.13, 0.13, 0.95, SILVER, { at: [BASE / 2, 0.98, 0] }, STEEL).round(0.44, 0.16, 0.5, 0.04, CAST, { at: [BASE / 2 - 0.1, 0.62, 0] }, IRON).round(0.44, 0.16, 0.5, 0.04, CAST, { at: [BASE / 2 - 0.1, 1.34, 0] }, IRON);
-  backEnd(back, 2.0);
+  tailLights(back, -0.97, 1.73, 0.8); backEnd(back, R, 0.54, 1.18, [-0.82, 1.66, 0]);
 
   const wheels: TractorShape["wheels"] = [];
   for (const s of [1, -1] as const) {
@@ -173,7 +165,7 @@ export function quadShape(mat: THREE.Material): TractorShape {
   }
   return { body: [k.build(mat), c.col, loft(c.rows)], still: [back.build(mat)], hinge: BASE / 2, wheels, rearR: R, frontR: R, steering: c.steering, lenses: [...eyes, ...c.lenses],
     lamps: { ahead: [[5.02, 1.89, 0.26], [5.02, 1.89, -0.26], [CX + 1.21, CY + 1.5, 0.42], [CX + 1.21, CY + 1.5, -0.42]], far: [[4.98, 2.1, 0], [19, 0, 0]], near: [[CX + 1.24, CY + 1.5, 0], [9, 0, 0]],
-      back: [[CX - 1.02, CY + 1.53, 0.5], [-4.6, 0, 2.6]], tail: [-0.97, 1.73, 0.9], beacons: [[CX - 0.55, CY + 1.76, -0.62], [CX - 0.55, CY + 1.76, 0.62]] },
+      back: [[CX - 1.02, CY + 1.53, 0.5], [-4.6, 0, 2.6]], tail: [-0.985, 1.73, 0.8], beacons: [[CX - 0.55, CY + 1.76, -0.62], [CX - 0.55, CY + 1.76, 0.62]] },
     exhaust: [3.49, 3.65, 0.66], seat: { x: CX - 0.1, y: CY + 0.45 }, name: { x: 4.19, y: 2.15, out: 0.522, taper: 0.04, size: 0.95 } };
 }
 
