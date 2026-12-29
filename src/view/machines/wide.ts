@@ -5,7 +5,7 @@ import { BIG_AUGER, PLANTER_PIN } from "../../game/config";
 import { wrapPi } from "../../game/driving/dubins";
 import type { Tool } from "../../game/machines/tractor";
 import type { CombinePlan, Head } from "./harvest";
-import { headPart } from "./harvest";
+import { feeder, headPart } from "./cornhead";
 import { bigGrain } from "./grainhead";
 import { Kit, MachineSkin } from "../kit";
 import { BLACK, CAST, IRON, PAINT, RUBBER, STEEL, dishGeo, tireGeo } from "./machines";
@@ -149,11 +149,14 @@ export class BigPlanterModel {
 function foldingHead(mat: THREE.Material): Head {
   const group = new THREE.Group(), HINGE = -0.02, HALF = 1.6;
   const mid = headPart(mat, -HALF, HALF, 4, [], DARK), spin = [mid.screw], wings: { g: THREE.Group; s: number }[] = [];
-  group.add(mid.group, new Kit(91).box(2.3, 0.72, 1.3, "#ffffff", { at: [0.5, -0.3, 0], rot: [0, 0, -0.36] }, PAINT).box(1.3, 0.1, 1.34, DARK, { at: [0.55, 0.0, 0], rot: [0, 0, -0.36] }, PLASTIC).build(mat));
+  const house = new Kit(91);
+  feeder(house, 2.3, 0.72, 1.3, 0.5, -0.3, -0.36);
+  for (const s of [1, -1]) house.box(0.12, 0.26, 0.14, "#ffffff", { at: [1.6, HINGE - 0.13, s * (HALF - 0.09)] }, PAINT);
+  group.add(mid.group, house.build(mat));
   for (const s of [1, -1]) {
     const g = new THREE.Group(), part = headPart(mat, s > 0 ? HALF : -2 * HALF, s > 0 ? 2 * HALF : -HALF, 2, [s], DARK);
     part.group.position.set(0, -HINGE, -s * HALF); g.position.set(0, HINGE, s * HALF);
-    part.group.add(new Kit(92).tube(0.09, 0.09, 1.1, CAST, { at: [1.85, HINGE, s * HALF], rot: [0, 0, Math.PI / 2] }, IRON).box(0.5, 0.34, 0.03, ORANGE, { at: [2.0, -0.62, s * 3.25] }, GLOSS).box(0.03, 0.12, 0.3, "#b3261a", { at: [1.55, -0.4, s * 2.95] }, { rough: 0.2 }).build(mat));
+    part.group.add(new Kit(92).tube(0.06, 0.06, 0.42, CAST, { at: [1.68, HINGE, s * HALF], rot: [0, 0, Math.PI / 2] }, IRON).box(0.12, 0.26, 0.14, "#ffffff", { at: [1.6, HINGE - 0.13, s * (HALF + 0.09)] }, PAINT).box(0.62, 0.11, 0.02, ORANGE, { at: [1.95, -1.0, s * 3.24] }, GLOSS).box(0.03, 0.12, 0.3, "#b3261a", { at: [1.55, -0.4, s * 2.95] }, { rough: 0.2 }).build(mat));
     g.add(part.group); group.add(g); spin.push(part.screw); wings.push({ g, s });
   }
   // One side goes over a little ahead of the other.
