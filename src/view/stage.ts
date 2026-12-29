@@ -53,7 +53,7 @@ import { TreeShade } from "./plants/treeshade";
 import { Weeds } from "./plants/weeds";
 
 /** How each kind of tool is drawn. */
-interface ToolModel { readonly root: THREE.Group; readonly unit: Tool; readonly skin: MachineSkin; update(dt: number): void }
+interface ToolModel { readonly root: THREE.Group; readonly unit: Tool; readonly skin: MachineSkin; update(dt: number, real: number): void }
 const MODELS: Partial<Record<RigId, new (t: Tool) => ToolModel>> = { plow: PlowModel, bigplow: BigPlowModel, disc: DiscModel, planter: PlanterModel, bigplanter: BigPlanterModel, drill: DrillModel, airdrill: AirDrillModel, spreader: SpreaderModel, bigspreader: BigSpreaderModel, sprayer: SprayerModel, bigsprayer: BigSprayerModel, wagon: WagonModel, cart: CartModel, trailer: TrailerModel, stock: StockModel };
 
 /** What's under the pointer, and the spot on the ground there. */
@@ -327,7 +327,7 @@ export class Stage {
     // Lamps come on in a storm or thick fog, too.
     const dim = Math.max(this.night, this.skies.gloom);
     for (const t of this.tractors) t.update(dt, real, this.time, dim);
-    for (const p of this.tools) p.update(dt);
+    for (const p of this.tools) p.update(dt, real);
     // Snow settles on machines left out, and shakes off the ones at work.
     const snow = this.skies.snow;
     for (const m of [...this.tractors, ...this.tools]) { const by = m.unit instanceof Tractor ? m.unit : m.unit.by; m.skin.frost = snow < 0.01 || by?.engineOn || farm.shedAt((by ?? m.unit).pose) ? 0 : snow; }

@@ -1,5 +1,6 @@
 /** Tools for working ground and sowing wheat: the disc, the old box drill, and the big air drill. */
 import * as THREE from "three";
+import { Churn } from "./churn";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { stand } from "../land/relief";
 import { RIGS } from "../../game/config";
@@ -72,17 +73,20 @@ export class DiscModel {
   private readonly sway = new THREE.Group(); private readonly lifter = new THREE.Group(); private readonly truck = new THREE.Group(); private readonly tongue = new THREE.Group(); private readonly jack: Jack;
   private readonly wings: { g: THREE.Group; s: number; ram: Ram }[] = [];
   private readonly spin: THREE.Object3D[] = []; private readonly wheels: THREE.Object3D[] = [];
+  private readonly churn: Churn[] = [];
 
   constructor(readonly unit: Tool) {
     this.skin = new MachineSkin(this.root, unit.dirt);
     const mat = this.skin.material, yaw = (z: number): number => (z > 0 ? -0.3 : 0.3), HALF = 1.6, mid = discPart(mat, -HALF, HALF, yaw);
     this.spin.push(...mid.gangs); this.lifter.add(mid.group);
+    // The front rank throws out from the middle, the back one brings it in.
+    this.churn.push(new Churn(mid.group, -HALF, HALF, Math.sign, 41));
     for (const s of [1, -1]) {
       const g = new THREE.Group(), p = discPart(mat, s > 0 ? 0 : -HALF, s > 0 ? HALF : 0, () => yaw(s));
       p.group.add(new Kit(104).tube(0.09, 0.09, 2.3, CAST, { at: [0, 0.62, 0], rot: [0, 0, Math.PI / 2] }, IRON).box(0.14, 0.14, 0.08, CAST, { at: [0.45, 0.82, s * 0.4] }, IRON).box(0.6, 0.18, 0.03, ORANGE, { at: [0, 0.66, s * 1.36] }, GLOSS).box(0.03, 0.1, 0.2, "#b3261a", { at: [-1.02, 0.66, s * 1.3] }, REFLECT).build(mat));
       // The fold ram: its barrel pivots on the center mast and its rod pulls on a lug out on the wing.
       const ram = new Ram(mat, [0.45, 1.2, s * 0.15], [0.45, 0.82, s * 0.4], 0.95);
-      g.position.set(0, 0, s * HALF); g.add(p.group); this.wings.push({ g, s, ram }); this.lifter.add(g, ram.group); this.spin.push(...p.gangs);
+      g.position.set(0, 0, s * HALF); g.add(p.group); this.churn.push(new Churn(p.group, s > 0 ? 0 : -HALF, s > 0 ? HALF : 0, () => s, 43 + s)); this.wings.push({ g, s, ram }); this.lifter.add(g, ram.group); this.spin.push(...p.gangs);
     }
     // The frame between, its hitch, and a turnbuckle that keeps it level.
     const k = new Kit(105);
@@ -109,7 +113,7 @@ export class DiscModel {
     this.root.add(this.tongue, this.jack.group, this.sway);
   }
 
-  update(dt: number): void {
+  update(dt: number, real: number): void {
     const p = this.unit, t = p.by, pose = t?.stance ?? p.pose;
     stand(this.root, pose, 0.4, 6.5, 1.4);
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
@@ -123,6 +127,7 @@ export class DiscModel {
       for (const w of this.wheels) w.rotation.z -= (t.speed * dt) / 0.42;
       if (p.lift < 0.4) for (const d of this.spin) d.rotation.z -= (t.speed * dt) / 0.31;
     }
+    for (const c of this.churn) c.update(t?.cutting === "disc", -this.lifter.position.y, t?.speed ?? 0, dt, real);
     this.skin.update("#c2410c", p.fade);
   }
 }
