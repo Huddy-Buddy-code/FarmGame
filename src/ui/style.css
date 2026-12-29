@@ -21,6 +21,7 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 .cash { font: 700 21px/1 var(--head); font-variant-numeric: tabular-nums; min-width: 62px; text-align: right; }
 
 .side { position: absolute; top: 14px; right: 14px; bottom: 258px; width: 296px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; } .side .panel { position: static; overflow: hidden auto; scrollbar-width: thin; }
+.fps { flex: none; align-self: flex-end; padding: 6px 10px; background: #1c2226f0; border-radius: 6px; box-shadow: 0 0 0 1px #000a; font: 700 17px/1 var(--head); font-variant-numeric: tabular-nums; pointer-events: auto; } .fps:empty { display: none; } .fps.slow { color: #ff8f70; }
 .todo { padding: 12px 10px 10px; flex: 0 2 auto; min-height: 96px; } .todo h2 { padding: 0 4px 6px; }
 .todo ul { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .todo button { width: 100%; text-align: left; display: flex; align-items: baseline; gap: 10px; padding: 5px 8px; border-left: 4px solid var(--accent); }
@@ -126,6 +127,9 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 
 /* Where machines live, and jumping about for testing. */
 .live { display: flex; gap: 4px; } .live button:first-child { flex: 1; min-width: 0; text-align: left; display: grid; gap: 3px; } .live span { font: 12.5px/1.2 Barlow, sans-serif; color: var(--soft); letter-spacing: 0; }
+.homes { display: grid; gap: 4px; } .home { display: grid; grid-template-columns: minmax(0, 1fr) auto 62px; gap: 4px; } .home button { padding: 6px 8px; font-size: 14px; } .home button:first-child { text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 4px; } .home em { font: 600 12.5px/1.1 var(--head); color: var(--accent); } .home b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.1; } .home span { grid-column: 1 / -1; font: 12.5px/1.2 Barlow, sans-serif; color: var(--soft); letter-spacing: 0; } .home button:disabled { opacity: .5; cursor: default; border-color: var(--line); }
+/* No room for the word: the whole name still works as the button. */
+@media (max-width: 900px) { .home em { display: none; } }
 .bay { flex-wrap: wrap; } .bay label { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--soft); }
 select { font: 600 14px/1 var(--head); color: var(--ink); background: #293238; border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; min-width: 130px; } select:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 .skip { max-height: calc(100vh - 90px); overflow: hidden auto; scrollbar-width: thin; } .skip h2:not(:first-child) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
