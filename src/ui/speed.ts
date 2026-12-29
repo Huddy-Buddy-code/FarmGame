@@ -1,6 +1,6 @@
 /**
- * How fast the game is running, for the Testing menu: a line that keeps count,
- * and a test that flies over the farm at every height and says where it's slow.
+ * How fast the game is running: the counter in the top right corner, a fuller line
+ * for the Testing menu, and a test that flies over the farm at every height and says where it's slow.
  */
 import { FIELDS } from "../game/land/land";
 import type { Farm } from "../game/farm";
@@ -23,6 +23,9 @@ export class Speed {
   /** What the last test found, or null. */
   results: Result[] | null = null;
   text = "";
+  /** Frames a second over the last half second, for the counter. It keeps going through a test. */
+  fps = 0;
+  private shown = 0; private since = 0;
   private frames: number[] = []; private code = 0;
   private stops: Stop[] = []; private at = 0; private found: Result[] = [];
   private back = { x: 0, z: 0, zoom: 60 };
@@ -46,6 +49,8 @@ export class Speed {
   /** Once a frame: how long since the last one, and how much of that was the game's own work, in milliseconds. */
   update(gap: number, work: number): void {
     const { stage } = this;
+    this.shown++; this.since += gap;
+    if (this.since >= 500) { this.fps = (1000 * this.shown) / this.since; this.shown = this.since = 0; }
     this.time += gap / 1000;
     if (!this.testing) {
       this.frames.push(gap); this.code += work;
