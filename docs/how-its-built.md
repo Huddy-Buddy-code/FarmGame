@@ -19,7 +19,7 @@ Everything in `src/game/` is rules: no graphics, fully tested. Everything in `sr
 | `src/view/plants/` | Crops, weeds, trees, and what's scattered on the ground. |
 | `src/view/machines/` | `machines.ts` is the small tractors and plow, `bigrigs.ts` the big tractors, `harvest.ts` the planter and wagon, `wide.ts` the big planter, `combine.ts` how a combine moves, `harvesters.ts` the two combines, `cornhead.ts` and `grainhead.ts` their headers, `sign.ts` the slow-vehicle sign, `parts.ts` what the implements and trailers share (shaped boxes, ribbed tires, disc blades, drawbar ends, jacks and fold rams). Then tillage, sprayers, spreaders, haulers and lights. `broadcast.ts` is the spreaders' flying granules and `churn.ts` the earth at the disc's blades: both ride with the implement and move in real time, so fast forward doesn't stretch them into trails. |
 | `src/view/cattle/`, `sky/`, `photos/` | The cows; weather, light and the finishing pass; and the photo textures. |
-| `src/ui/` | `controls.ts` turns clicks and keys into orders, `hud.ts` is the panels, `minimap.ts` the corner map, `store.ts` saving. |
+| `src/ui/` | `controls.ts` turns clicks and keys into orders, `hud.ts` is the panels, `board.ts` how a job is drawn, `waiting.ts` what a machine is waiting on, `minimap.ts` the corner map, `store.ts` saving. |
 | `src/sound/` | `hear.ts` decides what's heard and how loud (rules only, tested), `sound.ts` plays it, `files/` has the recordings. |
 | `tests/` | One file per subject, helpers in `tests/help/`. Long field runs have a file each so they run at once. |
 

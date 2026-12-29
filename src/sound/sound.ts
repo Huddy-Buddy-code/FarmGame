@@ -11,7 +11,7 @@ import type { Tractor } from "../game/machines/tractor";
 import type { Controls } from "../ui/controls";
 import type { Stage } from "../view/stage";
 import { YAW } from "../view/plants/corn";
-import { FAINT, answers, engine, from, levels, speaker, thunder, untilMoo, voice, weather } from "./hear";
+import { FAINT, answers, chime, engine, from, levels, speaker, thunder, untilMoo, voice, weather } from "./hear";
 import type { Levels } from "./hear";
 
 const FILES = { engine: new URL("./files/engine.mp3", import.meta.url).href, rain: new URL("./files/rain.mp3", import.meta.url).href, wind: new URL("./files/wind.mp3", import.meta.url).href, thunder: new URL("./files/thunder.mp3", import.meta.url).href, cow: new URL("./files/cow.mp3", import.meta.url).href };
@@ -103,6 +103,21 @@ export class Sound {
     return s;
   }
 
+  /** A job checked off: a knock on wood, then two soft notes. A chord as well when it's a whole field. */
+  chime(count: number, all: boolean): void {
+    const c = this.ctx, now = performance.now();
+    if (!c || !this.master || c.state !== "running" || now - this.rang < 400) return;
+    this.rang = now;
+    const note = (hz: number, wait: number, long: number, loud: number, type: OscillatorType = "sine"): void => {
+      const o = new OscillatorNode(c, { type, frequency: hz }), g = new GainNode(c, { gain: 0 }), at = c.currentTime + wait;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(loud * this.levels.jobs ** 2, at + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, at + long);
+      o.connect(g).connect(this.master); o.onended = () => g.disconnect(); o.start(at); o.stop(at + long);
+    }, [low, high] = chime(count);
+    note(150, 0, 0.09, 0.8, "triangle"); note(low, 0.09, 0.5, 0.32); note(high, 0.19, 0.8, 0.3);
+    if (all) [523, 659, 784, 1047].forEach((hz, i) => note(hz, 0.45 + i * 0.1, 1.4, 0.24));
+  }
+  private rang = 0;
+
   // ---- Every frame ------------------------------------------------------------
 
   /** `real` is wall-clock time. */
@@ -193,7 +208,7 @@ function glide(p: AudioParam, to: number, over: number): void {
   p.setTargetAtTime(to, 0, over);
 }
 
-const SLIDERS: [keyof Levels, string][] = [["all", "Volume"], ["machines", "Engines"], ["weather", "Weather"], ["cattle", "Cattle"]];
+const SLIDERS: [keyof Levels, string][] = [["all", "Volume"], ["machines", "Engines"], ["weather", "Weather"], ["cattle", "Cattle"], ["jobs", "Jobs done"]];
 /** The sliders, in the Menu. */
 export function volumeSliders(box: HTMLElement, sound: Sound): void {
   const text = (v: number): string => (v ? `${Math.round(v * 100)}%` : "Off");

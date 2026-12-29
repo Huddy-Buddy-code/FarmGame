@@ -27,11 +27,15 @@ import { Weather } from "./crops/weather";
 import type { Kind } from "./crops/weather";
 
 export type Tone = "good" | "info" | "warn";
+/** A job that got done. `note` is how big it was. */
+export interface Finished { op: Op | null; field: string | null; label: string; note: string; year: number; day: number }
+
 type FarmEvent =
   | { type: "notice"; text: string; tone: Tone }
   | { type: "hitched"; tractor: Tractor }
   | { type: "built"; building: Building }
   | { type: "delivered"; unit: Unit }
+  | { type: "finished"; job: Finished; by: Tractor; text: string }
   | { type: "newYear" };
 
 /** The turning circle a tractor that bends in the middle takes on the road, where there is room: wider than it could, so it can stay on its line. */
@@ -143,6 +147,16 @@ export class Farm {
 
   on(fn: (e: FarmEvent) => void): void { this.listeners.push(fn); }
   emit(e: FarmEvent): void { for (const fn of this.listeners) fn(e); }
+  /** Jobs done today and yesterday, oldest first, for the job board. */
+  finished: Finished[] = [];
+  /** Check a job off. `text` is the news in full. */
+  finish(by: Tractor, label: string, note: string, text: string, op: Op | null = null, field: string | null = null): void {
+    const { year, day } = this, job: Finished = { op, field, label, note, year, day };
+    this.finished = [...this.finished.filter((q) => this.ago(q) < 2), job];
+    this.emit({ type: "finished", job, by, text });
+  }
+  /** How many days back a job was done. */
+  ago(q: Finished): number { return (this.year - q.year) * YEAR + this.day - q.day; }
   notice(text: string, tone: Tone = "info"): void { this.emit({ type: "notice", text, tone }); }
 
   /** The day, with how much of it has gone by while days are being skipped. */
@@ -161,7 +175,7 @@ export class Farm {
       money: this.money + this.tractors.reduce((n, t) => n + t.owed, 0),
       soils: this.soils.map((s) => ({ id: s.field.id, ...s.pack() })),
       tools: this.tools.filter((p) => !p.by).map((p) => p.pack()), tractors: this.tractors.map((t) => t.pack()),
-      marks: marks.data.slice(0, marks.count * STRIDE), first: marks.first, herd: this.herd?.pack(), crew: this.crew.pack(),
+      marks: marks.data.slice(0, marks.count * STRIDE), first: marks.first, herd: this.herd?.pack(), crew: this.crew.pack(), finished: this.finished,
     });
   }
 
@@ -188,6 +202,8 @@ export class Farm {
       soil.retrace(this.marks, sowed.length ? Math.max(...sowed) : Math.min(day, dayOf(5, 1)));
     }
     this.crew.unpack(s.crew as typeof s.crew | undefined);
+    // Farms from before there was a job board have nothing checked off.
+    this.finished = (s.finished as Finished[] | undefined) ?? [];
     // Machines bought since the farm began.
     for (const q of s.tractors) if (!this.tractors.some((x) => x.id === q.id)) this.tractors.push(this.newTractor(q.id, q.make as Exclude<Make, "row">, q.name, q.pose));
     for (const q of [...s.tools, ...s.tractors.flatMap((t) => t.tool ?? [])]) if (q.id && !this.tools.some((x) => x.id === q.id)) this.tools.push(new Tool(q.id, (q.kind as ToolKind | undefined) ?? "plow", q.name, q.pose, q.shares, q.bottoms));
