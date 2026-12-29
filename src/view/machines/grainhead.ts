@@ -1,6 +1,6 @@
 /** Headers for wheat: a knife along the front, a reel that lays the stems over it, and a screw that feeds them in. Built like the corn headers, in the same place on the combine. */
 import * as THREE from "three";
-import type { Head } from "./harvest";
+import type { Head } from "./combine";
 import { Kit } from "../kit";
 import { feeder, pointed, screwAcross } from "./cornhead";
 import { CAST, IRON, PAINT, STEEL } from "./machines";

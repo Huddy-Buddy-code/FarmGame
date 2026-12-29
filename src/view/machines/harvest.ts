@@ -1,20 +1,13 @@
-/** The machines that plant and harvest: planter, grain wagon and combine. */
+/** The planter and the grain wagon, and loose grain itself. The combines are in combine.ts. */
 import * as THREE from "three";
 import { stand } from "../land/relief";
-import { DUSK, Lamps } from "./lights";
-import type { LampPlan } from "./lights";
-import { AUGER, RIGS } from "../../game/config";
-import type { Auger } from "../../game/config";
-import type { Crop } from "../../game/crops/crop";
-import { feeder, headPart } from "./cornhead";
-import { smallGrain } from "./grainhead";
-import type { Tool, Tractor } from "../../game/machines/tractor";
+import { RIGS } from "../../game/config";
+import type { Tool } from "../../game/machines/tractor";
 import { Kit, MachineSkin, NOISE } from "../kit";
 import { band, blade, hull, inset, ribbed, within } from "./parts";
 import type { Ring } from "./parts";
-import { BLACK, CAST, CREAM, IRON, NameDecal, PAINT, RUBBER, SCALE, STEEL, dishGeo, farmer, tireGeo } from "./machines";
-import type { Machine } from "./machines";
-import { DARK, PLASTIC, SILVER, combineShape, radial, slab } from "./shapes";
+import { BLACK, CAST, CREAM, IRON, PAINT, RUBBER, SCALE, STEEL, dishGeo, tireGeo } from "./machines";
+import { DARK, PLASTIC, slab } from "./shapes";
 import { slowSign } from "./sign";
 import { wrapPi } from "../../game/driving/dubins";
 
@@ -214,112 +207,5 @@ export class WagonModel {
     this.load.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
     this.load.scale.set((x1 - x0 - 0.1) / 4.3, lerp(0.35, 1, low), (z1 - z0 - 0.1) / 2.3);
     this.skin.update(this.paint, t.fade);
-  }
-}
-
-/** A header for corn or for wheat: what's drawn, the parts that turn, the reel if it has one, and how it folds, if it does. */
-export interface Head { group: THREE.Object3D; spin: THREE.Object3D[]; reel?: THREE.Object3D[]; fold?: (open: number) => void }
-type V3 = [number, number, number];
-/** What sets one combine apart from another. Built at world size, with the axle at the origin the big one, up front. */
-export interface CombinePlan {
-  shape: (k: Kit) => THREE.Mesh;
-  /** Name: along, up, out and size. Corn in the tank: length, width, along, and its height empty and full. */
-  decal: [number, number, number, number]; load: [number, number, number, number, number]; driver: [number, number];
-  /** Work lights on the cab, and one on the right at the back. */
-  front: [number, number][]; frontZ: number[]; rear: V3; lamps: LampPlan;
-  auger: Auger; /** How high it's hinged, and how far left. */ augerAt: [number, number];
-  heads: Record<Crop, (mat: THREE.Material) => Head>; headAt: [number, number];
-  big: { r: number; w: number; z: number[] }; small: { x: number; z: number; r: number; w: number }; rim: string; exhaust: V3;
-}
-
-const fourRow = (mat: THREE.Material): Head => {
-  const { group, screw } = headPart(mat, -1.6, 1.6, 4, [-1, 1]);
-  const k = new Kit(29);
-  feeder(k, 1.75, 0.62, 1.05, 0.8, -0.35, -0.42);
-  group.add(k.build(mat));
-  return { group, spin: [screw] };
-};
-const FOUR_ROW: CombinePlan = {
-  shape: combineShape, decal: [-2.45, 2.72, 1.262, 2.3], load: [2.1, 2.1, -1.15, 3.24, 3.72], driver: [0.66, 2.3], front: [[2.265, 3.53]], frontZ: [0.35, 0.62, 0.88], rear: [-5.3, 2.98, 0.85],
-  lamps: { ahead: [0.35, 0.88].flatMap((z) => [[2.32, 3.53, z], [2.32, 3.53, -z]] as V3[]), far: [[2.3, 3.53, 0], [18, 0, 0]], near: [[2.3, 3.5, 0], [7, 0, 0]], back: [[-5.36, 2.98, 0.85], [-9.5, 0, 3]], tail: [-5.74, 2.15, 1.02], beacons: [[0.5, 4.12, 0.86], [0.5, 4.12, -0.86]] },
-  auger: AUGER, augerAt: [3.45, -1.05], heads: { corn: fourRow, wheat: smallGrain }, headAt: [1.0, 1.42], big: { r: 1, w: 0.74, z: [1.33] }, small: { x: -4.2, z: 1.05, r: 0.54, w: 0.36 }, rim: SILVER, exhaust: [-3.5, 4.05, -0.5],
-};
-
-export class CombineModel implements Machine {
-  readonly root = new THREE.Group();
-  readonly exhaust = new THREE.Vector3();
-  private readonly body = new THREE.Group();
-  private readonly carrier = new THREE.Group();
-  private readonly heads: Record<Crop, Head>;
-  private readonly auger = new THREE.Group();
-  private readonly big: THREE.Object3D[] = [];
-  private readonly small: { pivot: THREE.Group; wheel: THREE.Object3D }[] = [];
-  private readonly load: THREE.Mesh;
-  readonly skin: MachineSkin;
-  private readonly decal = new NameDecal();
-  private readonly lamps: Lamps;
-  private readonly lens = new THREE.MeshStandardMaterial({ color: "#fff3d0", emissive: "#ffdf9a", emissiveIntensity: 0, roughness: 0.2 });
-  private out = 0;
-  private shake = 0;
-  private readonly driver = farmer();
-
-  constructor(readonly unit: Tractor, private readonly plan: CombinePlan = FOUR_ROW) {
-    this.skin = new MachineSkin(this.root, unit.dirt);
-    const mat = this.skin.material, k = new Kit(25), windows = plan.shape(k), [dx, dy, dz, size] = plan.decal, [lw, ld, lx] = plan.load;
-    this.decal.mesh.children.forEach((m, i) => { m.position.set(dx, dy, (i ? -1 : 1) * dz); m.scale.setScalar(size); });
-    this.load = heap(lw, ld, 0, 0); this.load.position.x = lx;
-    this.driver.scale.setScalar(SCALE); this.driver.position.set(...plan.driver, 0);
-    this.body.add(k.build(mat), this.decal.mesh, this.load, windows, this.driver);
-    for (const s of [1, -1]) {
-      for (const [x, y] of plan.front) for (const z of plan.frontZ) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.07), this.lens); m.position.set(x, y, s * z); m.rotation.y = Math.PI / 2; this.body.add(m); }
-      const [x, y, z] = plan.rear, m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.24), this.lens); m.position.set(x, y, s * z); this.body.add(m);
-    }
-    this.lamps = new Lamps(this.body, this.lens, plan.lamps, true);
-
-    // The unloading auger swings out to the left, and folds back along the side.
-    const [ay, az] = plan.augerAt, reach = plan.auger.side + az;
-    this.auger.add(new Kit(26).tube(0.17, 0.17, reach, "#ffffff", { at: [0, 0, -reach / 2], rot: [Math.PI / 2, 0, 0] }, PAINT, 18).tube(0.2, 0.2, 0.1, CAST, { at: [0, 0, -0.1], rot: [Math.PI / 2, 0, 0] }, IRON).tube(0.18, 0.15, 0.42, BLACK, { at: [0, -0.24, -reach + 0.05] }, RUBBER).tube(0.19, 0.19, 0.9, "#ffffff", { at: [0, -0.4, 0] }, PAINT).build(mat));
-    this.auger.position.set(plan.auger.ahead, ay, az);
-    this.body.add(this.auger);
-
-    this.heads = { corn: plan.heads.corn(mat), wheat: plan.heads.wheat(mat) };
-    this.carrier.add(this.heads.corn.group, this.heads.wheat.group);
-    this.carrier.position.set(...plan.headAt, 0);
-    this.root.add(this.body, this.carrier);
-
-    for (const s of [1, -1] as const) {
-      const { big, small } = plan;
-      for (const z of big.z) { const w = radial(mat, s, big.r, big.w, plan.rim, 22); w.position.set(0, big.r, s * z); this.big.push(w); this.root.add(w); }
-      const pivot = new THREE.Group(), f = radial(mat, s, small.r, small.w, plan.rim, 16);
-      pivot.position.set(small.x, small.r, s * small.z); pivot.add(f); this.small.push({ pivot, wheel: f }); this.root.add(pivot);
-    }
-  }
-
-  update(dt: number, real: number, time: number, night: number): void {
-    const t = this.unit, plan = this.plan, { big, small, load, exhaust } = plan, tank = t.tool!, full = tank.grain / tank.room;
-    stand(this.root, t.pose, 1, t.spec.wheelbase, 1.2);
-    for (const w of this.big) w.rotation.z -= (t.speed * dt) / big.r;
-    for (const f of this.small) { f.wheel.rotation.z -= (t.speed * dt) / small.r; f.pivot.rotation.y = t.steer; } // steers from the back
-    this.shake += ((t.engineOn ? 1 : 0) - this.shake) * Math.min(1, dt * 4);
-    this.body.position.y = Math.sin(time * 39) * 0.005 * this.shake;
-    this.body.rotation.x = Math.sin(t.pose.x * 0.9 - t.pose.z * 1.7) * 0.006 * Math.min(1, Math.abs(t.speed) / 3);
-    this.carrier.rotation.z = lerp(0, 0.14, ease(tank.lift));
-    // In the shop the old header is set down out in front, and the new one comes in from there.
-    const swap = t.work?.label.startsWith("Fitting") ? 1 - Math.abs(2 * t.work.done - 1) : 0;
-    this.carrier.position.set(plan.headAt[0] + 3.4 * ease(Math.max(0, swap * 1.5 - 0.5)), plan.headAt[1] - 0.18 * ease(Math.min(1, swap * 3)), 0);
-    const head = this.heads[tank.cuts];
-    for (const h of [this.heads.corn, this.heads.wheat]) h.group.visible = h === head;
-    head.fold?.(tank.open);
-    if (t.cutting) for (const s of head.spin) s.rotation.z -= Math.min(dt * 9, 0.8);
-    // The reel turns a little faster than the ground goes by.
-    if (tank.lift < 0.5 && t.engineOn) for (const r of head.reel ?? []) r.rotation.z -= Math.min((Math.max(0.6, t.speed) * dt * 1.25) / 0.5, 0.5);
-    this.out += ((t.calling || t.pouring ? 1 : 0) - this.out) * Math.min(1, dt * 1.6);
-    this.auger.rotation.y = (1 - this.out) * (Math.PI / 2 - 0.03);
-    this.load.visible = full > 0.01; this.load.material = LOOSE[tank.crop];
-    this.load.position.y = lerp(load[3], load[4], full); this.load.scale.y = lerp(0.3, 1, full);
-    this.driver.visible = t.engineOn || t.driving || (t.order !== null && t.manned && !t.resting);
-    this.lamps.update(real, t.engineOn && night > DUSK, t.signaling);
-    this.decal.set(t.name, t.fade); this.skin.update(t.paint, t.fade);
-    this.exhaust.set(...exhaust).applyMatrix4(this.root.matrixWorld);
   }
 }

@@ -22,12 +22,14 @@ import { CornField, YAW, cornIs } from "./plants/corn";
 import { Country } from "./land/country";
 import { Effects } from "./effects";
 import { Finish } from "./sky/finish";
-import { CombineModel, PlanterModel, WagonModel } from "./machines/harvest";
+import { CombineModel } from "./machines/combine";
+import { FOUR_ROW, HARVESTER } from "./machines/harvesters";
+import { PlanterModel, WagonModel } from "./machines/harvest";
 import { CartModel, StockModel, TrailerModel, pickupShape } from "./machines/haulers";
 import { BigSprayerModel, SprayerModel } from "./machines/sprayers";
 import { BigSpreaderModel, SpreaderModel } from "./machines/spreaders";
 import { AirDrillModel, DiscModel, DrillModel } from "./machines/tillage";
-import { BigPlanterModel, HARVESTER } from "./machines/wide";
+import { BigPlanterModel } from "./machines/wide";
 import { sift } from "./plants/scatter";
 import { look } from "./seen";
 import { Spots } from "./machines/lights";
@@ -147,7 +149,7 @@ export class Stage {
 
   /** Put a machine in the scene. */
   private bringOn(m: Unit): void {
-    if (m instanceof Tractor) this.tractors.push(m.combine ? new CombineModel(m, m.make === "harvester" ? HARVESTER : undefined) : new TractorModel(m, { row: tractorShape, duals: dualsShape, quad: quadShape, harvester: tractorShape, pickup: pickupShape }[m.make]));
+    if (m instanceof Tractor) this.tractors.push(m.combine ? new CombineModel(m, m.make === "harvester" ? HARVESTER : FOUR_ROW) : new TractorModel(m, { row: tractorShape, duals: dualsShape, quad: quadShape, harvester: tractorShape, pickup: pickupShape }[m.make]));
     else this.tools.push(new MODELS[(Object.keys(RIGS) as RigId[]).find((k) => RIGS[k] === m.rig)!]!(m));
     const { root } = [...this.tractors, ...this.tools].find((q) => q.unit === m)!;
     stiffen(root); this.scene.add(root);

@@ -1,8 +1,8 @@
-/** The shapes of the tractor and combine, and the parts they share: cab glass, hoods, radial tires. */
+/** The shape of the small tractor, and the parts the machines share: cab glass, hoods, radial tires. */
 import * as THREE from "three";
 import { Kit } from "../kit";
 import type { Finish } from "../kit";
-import { BASE, BLACK, CAST, IRON, PAINT, REAR_R, RUBBER, STEEL } from "./machines";
+import { BASE, CAST, IRON, REAR_R, RUBBER, STEEL } from "./machines";
 import type { TractorShape } from "./machines";
 import { rowHood } from "./hood";
 import { backEnd, tailLights } from "./rear";
@@ -17,7 +17,8 @@ export const glass = new THREE.MeshStandardMaterial({ color: "#34505a", roughnes
 
 /** A cab's windows, stacked up from rows of [height, back, front, half the width]. */
 export type Rows = [number, number, number, number][];
-export function loft(rows: Rows): THREE.Mesh {
+/** `bow`: how far the windshield curves out in the middle. */
+export function loft(rows: Rows, bow = 0): THREE.Mesh {
   const v: number[] = [], n: number[] = [], mid = new THREE.Vector3((rows[0]![1] + rows[0]![2]) / 2, (rows[0]![0] + rows[rows.length - 1]![0]) / 2, 0);
   // The panes are flat, but lit as if they bowed out a little, so the sky slides across them as it does on real glass.
   const quad = (...p: [number, number, number][]): void => {
@@ -28,7 +29,11 @@ export function loft(rows: Rows): THREE.Mesh {
   for (let i = 1; i < rows.length; i++) {
     const [y0, a0, b0, w0] = rows[i - 1]!, [y1, a1, b1, w1] = rows[i]!;
     for (const s of [1, -1]) quad([a0, y0, s * w0], [b0, y0, s * w0], [b1, y1, s * w1], [a1, y1, s * w1]);
-    quad([b0, y0, -w0], [b0, y0, w0], [b1, y1, w1], [b1, y1, -w1]); quad([a0, y0, -w0], [a0, y0, w0], [a1, y1, w1], [a1, y1, -w1]);
+    if (bow) for (let j = 0; j < 8; j++) {
+      const f = j / 4 - 1, g = f + 0.25, out = (q: number): number => bow * (1 - q * q), lean = (b0 - b1) / (y1 - y0);
+      for (const [y, b, w, q] of [[y0, b0, w0, f], [y0, b0, w0, g], [y1, b1, w1, g], [y0, b0, w0, f], [y1, b1, w1, g], [y1, b1, w1, f]] as const) { v.push(b + out(q), y, q * w); n.push(...new THREE.Vector3(1, lean, (2.6 * bow * q) / w).normalize().toArray()); }
+    } else quad([b0, y0, -w0], [b0, y0, w0], [b1, y1, w1], [b1, y1, -w1]);
+    quad([a0, y0, -w0], [a0, y0, w0], [a1, y1, w1], [a1, y1, -w1]);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3));
@@ -36,6 +41,7 @@ export function loft(rows: Rows): THREE.Mesh {
   m.renderOrder = 4;
   return m;
 }
+
 /** Posts up the corners of those windows, and one behind the door. */
 export function posts(k: Kit, rows: Rows, r: number, door: number): void {
   for (let i = 1; i < rows.length; i++) for (const s of [1, -1]) {
@@ -158,43 +164,4 @@ export function tractorShape(mat: THREE.Material): TractorShape {
     lamps: { ahead: [[2.9, 1.25, 0.125], [2.9, 1.25, -0.125], [1.24, 2.67, 0.39], [1.24, 2.67, -0.39]], far: [[2.85, 1.3, 0], [15, 0, 0]], near: [[1.25, 2.67, 0], [6.5, 0, 0]],
       back: [[-0.72, 2.67, 0.39], [-4.2, 0, 1.7]], tail: [-1.01, 1.42, 0.69], beacons: [[-0.47, 2.92, -0.48]] },
     exhaust: smoke, seat: { x: 0, y: 1.36 }, name: { x: 1.66, y: 1.405, out: 0.336, taper: 0.014, size: 1 } };
-}
-
-/** The combine, from the axle up. World size. Returns its windows. */
-export function combineShape(k: Kit): THREE.Mesh {
-  const rows: Rows = [[1.86, 0.12, 1.5, 0.8], [2.3, 0.1, 1.86, 0.9], [3.42, 0.16, 1.98, 0.92]];
-  // Chassis and the wide body, arched over the drive wheels.
-  k.box(5.6, 0.36, 1.1, CAST, { at: [-2.2, 1.0, 0] }, IRON).tube(0.2, 0.2, 2.3, CAST, { at: [0, 1.08, 0], rot: [Math.PI / 2, 0, 0] }, IRON).round(5, 1.1, 1.7, 0.08, "#2a2d2f", { at: [-2.3, 1.75, 0] }, IRON);
-  k.add(slab((s) => {
-    s.moveTo(-1.2, 1.35); s.quadraticCurveTo(-1.1, 2.12, -0.2, 2.2); s.lineTo(0.08, 2.2); s.lineTo(0.08, 3.05); s.lineTo(-0.15, 3.22);
-    s.lineTo(-3.2, 3.22); s.bezierCurveTo(-4.4, 3.2, -5.3, 3.0, -5.62, 2.35); s.lineTo(-5.6, 1.95); s.bezierCurveTo(-4.4, 1.9, -2.6, 1.75, -1.2, 1.35);
-  }, 2.5, 0.12), "#ffffff", {}, PAINT);
-  k.add(slab((s) => { s.moveTo(-1.3, 1.22); s.lineTo(-1.2, 1.75); s.lineTo(-5.56, 2.3); s.lineTo(-5.7, 1.7); s.lineTo(-5.2, 1.2); s.lineTo(-3.4, 1.25); }, 2.38, 0.08), DARK, {}, PLASTIC);
-  k.box(1.1, 0.65, 1.5, "#2a2c2e", { at: [-5.35, 1.35, 0], rot: [0, 0, 0.45] }, IRON); // chopper
-  for (const s of [1, -1]) {
-    for (const x of [-1.62, -3.3]) k.box(0.018, 1.05, 0.02, "#6f7375", { at: [x, 2.55, s * 1.25] }, { rough: 0.6 });
-    for (let i = 0; i < 6; i++) k.box(1.15, 0.035, 0.02, DARK, { at: [-4.15, 2.45 + i * 0.09, s * 1.252] }, PLASTIC);
-    k.box(0.05, 0.3, 0.12, "#a11d16", { at: [-5.7, 2.15, s * 1.02] }, { rough: 0.2 });
-    // Tank walls folded open above the roof.
-    k.box(2.5, 0.72, 0.04, "#2c3033", { at: [-1.15, 3.55, s * 0.98], rot: [s * 0.24, 0, 0] }, PLASTIC).box(0.04, 0.72, 2, "#2c3033", { at: [-1.15 + s * 1.27, 3.55, 0], rot: [0, 0, -s * 0.2] }, PLASTIC);
-  }
-  k.box(2.45, 0.06, 1.8, "#3a3d3f", { at: [-1.15, 3.25, 0] }, IRON);
-  // Engine deck, exhaust and rails.
-  k.round(1.7, 0.3, 1.9, 0.08, "#2c3033", { at: [-3.7, 3.28, 0] }, PLASTIC).tube(0.09, 0.09, 0.5, SILVER, { at: [-3.4, 3.65, -0.5] }, STEEL).tube(0.075, 0.075, 0.2, SILVER, { at: [-3.45, 3.95, -0.5], rot: [0, 0, 0.6] }, STEEL).tube(0.2, 0.2, 0.3, BLACK, { at: [-4.1, 3.55, 0.4] }, PLASTIC);
-  for (const s of [1, -1]) k.bar([-2.9, 3.4, s * 0.98], [-2.9, 3.95, s * 0.98], 0.022, DARK, IRON).bar([-4.4, 3.35, s * 0.98], [-4.4, 3.9, s * 0.98], 0.022, DARK, IRON).bar([-4.4, 3.9, s * 0.98], [-2.9, 3.95, s * 0.98], 0.022, DARK, IRON);
-  // Cab: nearly all glass, out over the head.
-  k.round(1.55, 0.3, 1.66, 0.08, DARK, { at: [0.85, 1.74, 0] }, PLASTIC); posts(k, rows, 0.04, 0.25);
-  k.round(2.3, 0.2, 2.06, 0.09, "#ffffff", { at: [1.08, 3.53, 0] }, PAINT).round(2.34, 0.07, 2.1, 0.03, DARK, { at: [1.08, 3.42, 0] }, PLASTIC).tube(0.17, 0.2, 0.1, "#e9e7df", { at: [1.7, 3.68, 0] }, { rough: 0.35 }, 22);
-  k.round(0.55, 0.16, 0.6, 0.06, "#2a2d30", { at: [0.62, 2.22, 0] }, PLASTIC).round(0.13, 0.72, 0.56, 0.06, "#2a2d30", { at: [0.32, 2.58, 0], rot: [0, 0, 0.12] }, PLASTIC).bar([1.35, 1.9, 0], [1.2, 2.5, 0], 0.04, DARK, PLASTIC).box(0.03, 0.24, 0.32, "#5fa6c9", { at: [1.3, 2.62, 0.42], rot: [0, 0.5, 0] }, { rough: 0.1 });
-  for (const s of [1, -1]) {
-    k.tube(0.022, 0.03, 0.44, DARK, { at: [0.5, 3.83, s * 0.86] }, IRON).bar([1.95, 3.35, s * 0.9], [2.1, 3.25, s * 1.32], 0.02, DARK, PLASTIC).round(0.07, 0.4, 0.22, 0.03, DARK, { at: [2.12, 3.05, s * 1.36] }, PLASTIC);
-    for (const z of [0.35, 0.62, 0.88]) k.box(0.06, 0.09, 0.2, LED, { at: [2.23, 3.53, s * z] }, { rough: 0.15 });
-  }
-  // Platform over the wheel, and the ladder down ahead of it.
-  k.box(1.5, 0.05, 0.6, "#3f4447", { at: [0.75, 2.1, -1.22] }, IRON); for (const x of [1.15, 1.55]) k.bar([x, 2.1, -1.5], [x + 0.1, 0.55, -1.62], 0.025, DARK, IRON);
-  for (let i = 0; i < 5; i++) k.box(0.42, 0.03, 0.16, "#3f4447", { at: [1.44 - i * 0.02, 0.62 + i * 0.32, -1.61 + i * 0.02] }, IRON);
-  k.bar([0, 3.0, -1.5], [1.1, 3.0, -1.5], 0.022, DARK, IRON).bar([0, 3.0, -1.5], [0, 2.1, -1.5], 0.022, DARK, IRON).bar([1.1, 3.0, -1.5], [1.1, 2.1, -1.5], 0.022, DARK, IRON);
-  k.box(0.16, 0.16, 1.9, CAST, { at: [-4.2, 0.66, 0] }, IRON).box(0.5, 0.4, 0.3, CAST, { at: [-4.2, 0.9, 0] }, IRON);
-  k.add(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 3).rotateY(Math.PI / 2), "#ee5a1c", { at: [-5.78, 2.35, 0.5], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
-  return loft(rows);
 }

@@ -52,17 +52,44 @@ export function pointed(sections: [number, number, number, number][]): THREE.Buf
   return g;
 }
 
-/** The feeder house a header hangs on: a chute with a hatch on top, ribbed dark sides and two lift rams under it. */
+/**
+ * The feeder house a header hangs on: a chute of folded sheet up under the cab, with a hatch on top. Its belt drive is on the
+ * right, the gearbox and shaft that turn the header on the left, and two rams underneath lift the lot.
+ */
 export function feeder(k: Kit, long: number, high: number, wide: number, x: number, y: number, tilt: number): void {
   const c = Math.cos(tilt), s = Math.sin(tilt), at = (dx: number, dy: number, z: number): V3 => [x + dx * c - dy * s, y + dx * s + dy * c, z], rot: V3 = [0, 0, tilt];
-  k.round(long, high, wide, 0.05, "#ffffff", { at: at(0, 0, 0), rot }, PAINT)
-    .box(long * 0.45, 0.03, wide * 0.7, DARK, { at: at(-long * 0.05, high / 2 + 0.012, 0), rot }, PLASTIC);
+  // It stops where its top corner meets the back of the header, at x 1.56.
+  const back = -long / 2 - 0.25, front = (1.56 - x - (high / 2) * Math.abs(s)) / c, SATIN = { metal: 0.3, rough: 0.5 }, FRAME = "#2b2e30";
+  k.round(front - back, high, wide, 0.03, "#ffffff", { at: at((front + back) / 2, 0, 0), rot }, PAINT);
+  // The hatch, on hinges, with a handle to lift it by, and a rolled seam round the chute behind it.
+  k.round(long * 0.42, 0.035, wide * 0.72, 0.015, "#3c4144", { at: at(long * 0.02, high / 2 + 0.012, 0), rot }, SATIN).box(0.03, 0.03, wide * 0.3, SILVER, { at: at(long * 0.17, high / 2 + 0.05, 0), rot }, STEEL);
+  for (const z of [-0.26, 0.26]) k.tube(0.022, 0.022, 0.12, FRAME, { at: at(-long * 0.19, high / 2 + 0.03, z * wide), rot: LYING }, IRON, 8);
+  for (const dx of [-long * 0.27, long * 0.3]) k.round(0.05, high + 0.05, wide + 0.05, 0.012, "#ffffff", { at: at(dx, 0, 0), rot }, PAINT);
+  // The frame the header latches into, and its hooks.
+  const low = at(front, -high / 2, 0)[1], top = at(front, high / 2, 0)[1];
+  k.box(0.3, top - low - 0.02, wide - 0.02, "#ffffff", { at: [1.42, (top + low) / 2, 0] }, PAINT).round(0.09, top - low + 0.1, wide + 0.14, 0.02, FRAME, { at: [1.535, (top + low) / 2, 0] }, SATIN);
   for (const side of [1, -1]) {
-    k.box(long * 0.8, high * 0.5, 0.025, DARK, { at: at(0, 0, side * (wide / 2 + 0.006)), rot }, PLASTIC);
-    for (const i of [-1, 0, 1]) k.box(0.045, high * 0.9, 0.03, "#ffffff", { at: at(i * long * 0.27, 0, side * (wide / 2 + 0.02)), rot }, PAINT);
-    const z = side * wide * 0.36, foot = at(-long * 0.42, -high * 0.8, z), seal = at(0, -high * 0.68, z), end = at(long * 0.34, -high * 0.55, z);
-    k.bar(foot, seal, 0.055, CAST, IRON, 10).bar(seal, end, 0.03, SILVER, STEEL).bar(end, at(long * 0.34, -high * 0.45, z), 0.045, CAST, IRON);
+    const w = side * wide / 2;
+    // Folded stiffeners along the side, and a row of bolts.
+    for (const dy of [-0.3, 0.3]) k.round(long * 0.86, 0.05, 0.035, 0.012, "#ffffff", { at: at(0, dy * high, w + side * 0.012), rot }, PAINT);
+    for (let i = 0; i < 7; i++) k.tube(0.013, 0.013, 0.02, "#8b8b86", { at: at((i / 6 - 0.5) * long * 0.78, high * 0.42, w + side * 0.008), rot: LYING }, STEEL, 6);
+    k.round(0.2, 0.09, 0.05, 0.015, SILVER, { at: [1.5, low + 0.04, w + side * 0.095] }, STEEL);
+    const z = side * wide * 0.36, foot = at(-long * 0.5, -high * 0.95, z), seal = at(-long * 0.02, -high * 0.76, z), end = at(long * 0.34, -high * 0.6, z);
+    k.bar(foot, seal, 0.062, FRAME, IRON, 12).bar(seal, end, 0.034, SILVER, STEEL, 10).bar(end, at(long * 0.34, -high * 0.45, z), 0.045, CAST, IRON).tube(0.05, 0.05, 0.12, CAST, { at: end, rot: LYING }, IRON, 10);
   }
+  // Right: two pulleys and the belt round them, with a tensioner.
+  const r = wide / 2 + 0.07, big: [number, number, number] = [-long * 0.3, 0.02, high * 0.36], small: [number, number, number] = [long * 0.18, -0.02, high * 0.24];
+  for (const [dx, dy, q] of [big, small]) {
+    k.tube(q, q, 0.07, "#5d6366", { at: at(dx, dy, r), rot: LYING }, SATIN, 28).tube(q * 0.8, q * 0.8, 0.074, "#1b1d1f", { at: at(dx, dy, r), rot: LYING }, SATIN, 24).tube(0.05, 0.05, 0.13, SILVER, { at: at(dx, dy, r), rot: LYING }, STEEL, 12);
+    for (let i = 0; i < 3; i++) k.box(q * 1.7, 0.045, 0.078, "#5d6366", { at: at(dx, dy, r), rot: [0, 0, tilt + (i / 3) * Math.PI] }, SATIN);
+  }
+  for (const e of [1, -1]) k.bar(at(big[0], big[1] + e * big[2] * 0.99, r), at(small[0], small[1] + e * small[2] * 0.99, r), 0.02, "#141414", { rough: 0.85 }, 6);
+  // Left: the gearbox, and the shaft in its guard that runs forward to the header.
+  const l = -wide / 2 - 0.1;
+  k.round(0.3, high * 0.62, 0.17, 0.04, FRAME, { at: at(-long * 0.3, 0, l), rot }, IRON).tube(0.075, 0.09, 0.12, CAST, { at: at(-long * 0.3 + 0.2, 0.02, l), rot: [0, 0, tilt + Math.PI / 2] }, IRON, 14);
+  k.bar(at(-long * 0.3 + 0.22, 0.02, l), at(front - 0.2, -0.06, l), 0.048, "#1b1b1c", PLASTIC, 12).tube(0.075, 0.055, 0.1, "#1b1b1c", { at: at(front - 0.24, -0.055, l), rot: [0, 0, tilt + Math.PI / 2] }, PLASTIC, 14).bar(at(front - 0.2, -0.06, l), at(front + 0.12, -0.065, l), 0.024, SILVER, STEEL);
+  // The one-piece coupler for the header's hoses and wires.
+  k.round(0.15, 0.17, 0.09, 0.02, FRAME, { at: at(front - 0.18, high * 0.34, l + 0.05), rot }, SATIN).box(0.03, 0.15, 0.025, "#b3261a", { at: at(front - 0.13, high * 0.42, l - 0.01), rot: [0, 0, tilt - 0.5] }, { rough: 0.35 });
 }
 
 /** A stretch of corn head from `z0` to `z1`: trough, screw, and row units between long snouts. `ends` says which sides are the head's own. */

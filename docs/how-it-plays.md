@@ -74,13 +74,13 @@ Eight cows and their calves to start with, in a fenced pasture west of the house
 
 ## Big machines
 
-Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `most` of each: the 380 Dually, the 640 Quad (it bends in the middle to steer), the 8-bottom plow, the 16-row planter, the 880 Harvester, and the tools below. `MAKES` holds what each machine can do. The models are in `bigrigs.ts` and `wide.ts`.
+Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `most` of each: the 380 Dually, the 640 Quad (it bends in the middle to steer), the 8-bottom plow, the 16-row planter, the 880 Harvester, and the tools below. `MAKES` holds what each machine can do. The models are in `bigrigs.ts`, `wide.ts` and `harvesters.ts`.
 
 - Only the big tractors can pull the big plow and planter (`Tractor.pulls`). They can pull everything else too.
 - Big tools fold for the road (`Tool.open`, `Tractor.fold`), standing still at the field to do it. They're too tall for a roof (`fits`), so they live outdoors, and so does the harvester.
 - The big plow and planter swing on a pin behind the tractor. `Tool.frame` is where one really points, and it works the ground from there (`toolPose`), not from the tractor.
 - A strip is four bottoms or rows. Big tools do two or four strips at once: `soil.passesFor` groups the ordinary strips, so big and little machines can share a field. Each four rows shut off on their own, and the harvester's end snouts reach out 30 cm, since a wide head sits skewed in a bend.
-- `CombinePlan` in `harvest.ts` is what sets one combine apart from another. Its corn head is a separate `Head`, with its own fold, and the grain header (`grainhead.ts`) goes on in its place.
+- `CombinePlan` in `combine.ts` is what sets one combine apart from another. Its corn head is a separate `Head`, with its own fold, and the grain header (`grainhead.ts`) goes on in its place.
 - `Tractor.auger` is where the spout reaches. Everything about unloading works from it.
 - Each tractor adds four lights to the scene, which every surface pays for. That's the reason for the limits; time panning before raising it.
 

@@ -1,24 +1,18 @@
-/** The big machines for corn: a 16-row planter that folds up, and an 8-row harvester whose head folds over itself. Built at world size, axle at the origin. */
+/** The 16-row planter, which folds up. Built at world size, axle at the origin. */
 import * as THREE from "three";
 import { stand } from "../land/relief";
-import { BIG_AUGER, PLANTER_PIN } from "../../game/config";
+import { PLANTER_PIN } from "../../game/config";
 import { wrapPi } from "../../game/driving/dubins";
 import type { Tool } from "../../game/machines/tractor";
-import type { CombinePlan, Head } from "./harvest";
-import { feeder, headPart } from "./cornhead";
-import { bigGrain } from "./grainhead";
 import { Kit, MachineSkin } from "../kit";
 import { BLACK, CAST, IRON, PAINT, RUBBER, STEEL, dishGeo, tireGeo } from "./machines";
 import { Jack, Ram, band, blade, drawbarEnd, hull, ribbed } from "./parts";
 import type { Ring } from "./parts";
-import { DARK, LED, PLASTIC, SILVER, arch, loft, posts, slab } from "./shapes";
-import type { Rows } from "./shapes";
+import { DARK, PLASTIC, slab } from "./shapes";
 import { slowSign } from "./sign";
 
 const lerp = THREE.MathUtils.lerp, smooth = THREE.MathUtils.smoothstep, ROW = 0.8;
 const GLOSS = { rough: 0.25 }, ORANGE = "#e2580f";
-
-// ---- Planter -------------------------------------------------------------------
 
 /** How high the toolbar rides, and how far forward of it the row units' discs run. */
 const BAR = 0.95;
@@ -142,74 +136,3 @@ export class BigPlanterModel {
     this.skin.update("#c2410c", p.fade);
   }
 }
-
-// ---- Harvester -----------------------------------------------------------------
-
-/** Eight rows: four in the middle, and two on each end that fold over on top of them for the road. */
-function foldingHead(mat: THREE.Material): Head {
-  const group = new THREE.Group(), HINGE = -0.02, HALF = 1.6;
-  const mid = headPart(mat, -HALF, HALF, 4, [], DARK), spin = [mid.screw], wings: { g: THREE.Group; s: number }[] = [];
-  const house = new Kit(91);
-  feeder(house, 2.3, 0.72, 1.3, 0.5, -0.3, -0.36);
-  for (const s of [1, -1]) house.box(0.12, 0.26, 0.14, "#ffffff", { at: [1.6, HINGE - 0.13, s * (HALF - 0.09)] }, PAINT);
-  group.add(mid.group, house.build(mat));
-  for (const s of [1, -1]) {
-    const g = new THREE.Group(), part = headPart(mat, s > 0 ? HALF : -2 * HALF, s > 0 ? 2 * HALF : -HALF, 2, [s], DARK);
-    part.group.position.set(0, -HINGE, -s * HALF); g.position.set(0, HINGE, s * HALF);
-    part.group.add(new Kit(92).tube(0.06, 0.06, 0.42, CAST, { at: [1.68, HINGE, s * HALF], rot: [0, 0, Math.PI / 2] }, IRON).box(0.12, 0.26, 0.14, "#ffffff", { at: [1.6, HINGE - 0.13, s * (HALF + 0.09)] }, PAINT).box(0.62, 0.11, 0.02, ORANGE, { at: [1.95, -1.0, s * 3.24] }, GLOSS).box(0.03, 0.12, 0.3, "#b3261a", { at: [1.55, -0.4, s * 2.95] }, { rough: 0.2 }).build(mat));
-    g.add(part.group); group.add(g); spin.push(part.screw); wings.push({ g, s });
-  }
-  // One side goes over a little ahead of the other.
-  return { group, spin, fold: (open) => { for (const { g, s } of wings) g.rotation.x = -s * Math.PI * (1 - (s > 0 ? smooth(open, 0.12, 1) : smooth(open, 0, 0.88))); } };
-}
-
-function harvesterShape(k: Kit): THREE.Mesh {
-  const rows: Rows = [[2.15, 0.55, 2.2, 0.86], [2.6, 0.5, 2.62, 0.98], [3.86, 0.58, 2.5, 1.0]];
-  // Chassis, and the dark underside.
-  k.box(6.2, 0.4, 1.2, CAST, { at: [-2.4, 1.12, 0] }, IRON).tube(0.24, 0.24, 3.6, CAST, { at: [0, 1.14, 0], rot: [Math.PI / 2, 0, 0] }, IRON).round(0.8, 0.9, 1.3, 0.1, CAST, { at: [0, 1.4, 0] }, IRON).round(5.6, 1.2, 1.9, 0.08, "#2a2d2f", { at: [-2.7, 1.95, 0] }, IRON);
-  // The body: high shoulders, chopped off hard at the back.
-  k.add(slab((s) => {
-    s.moveTo(-1.35, 1.7); s.quadraticCurveTo(-1.2, 2.42, -0.25, 2.5); s.lineTo(0.45, 2.5); s.lineTo(0.45, 3.42); s.lineTo(0.2, 3.62);
-    s.lineTo(-3.9, 3.62); s.lineTo(-5.6, 3.3); s.lineTo(-6.35, 2.72); s.lineTo(-6.2, 2.2); s.lineTo(-3.6, 2.02);
-  }, 2.96, 0.12), "#ffffff", {}, PAINT);
-  k.add(slab((s) => { s.moveTo(-1.5, 1.45); s.lineTo(-1.35, 2.02); s.lineTo(-3.6, 2.3); s.lineTo(-6.25, 2.62); s.lineTo(-6.42, 2.0); s.lineTo(-5.8, 1.42); s.lineTo(-3.9, 1.5); }, 2.82, 0.08), DARK, {}, PLASTIC);
-  k.box(1.2, 0.75, 1.9, "#2a2c2e", { at: [-5.95, 1.55, 0], rot: [0, 0, 0.45] }, IRON); for (let i = 0; i < 9; i++) k.box(0.5, 0.3, 0.025, CAST, { at: [-6.4, 1.22, (i - 4) * 0.2], rot: [0, 0, 0.5] }, IRON);
-  for (const s of [1, -1]) {
-    // A dark blade down the flank with an orange edge, and slanted louvers behind it.
-    k.add(slab((q) => { q.moveTo(0.3, 2.62); q.lineTo(-1.2, 2.72); q.lineTo(-3.4, 3.42); q.lineTo(-0.9, 3.42); q.lineTo(0.3, 3.2); }, 0.03, 0.006), DARK, { at: [0, 0, s * 1.485] }, PLASTIC);
-    k.add(slab((q) => { q.moveTo(0.3, 2.56); q.lineTo(-1.22, 2.66); q.lineTo(-3.62, 3.42); q.lineTo(-3.48, 3.42); q.lineTo(-1.2, 2.72); q.lineTo(0.3, 2.62); }, 0.035, 0.006), ORANGE, { at: [0, 0, s * 1.488] }, GLOSS);
-    for (let i = 0; i < 8; i++) k.box(0.05, 0.62, 0.03, DARK, { at: [-4.1 - i * 0.17, 2.95 - i * 0.02, s * 1.49], rot: [0, 0, -0.5] }, PLASTIC);
-    k.box(0.05, 0.42, 0.12, "#a11d16", { at: [-6.36, 2.5, s * 1.2], rot: [0, 0, 0.12] }, { rough: 0.2 });
-    // Guards over the duals.
-    k.add(arch(1.16, 0.95, 0.35, 2.5, 0.05), "#ffffff", { at: [0, 1.08, s * 1.72] }, PAINT).add(arch(1.21, 0.06, 0.35, 2.5, 0.03), DARK, { at: [0, 1.08, s * 2.2] }, PLASTIC);
-    // Tank walls, flared wide open.
-    k.box(3.1, 0.95, 0.04, "#2c3033", { at: [-1.5, 4.02, s * 1.32], rot: [s * 0.36, 0, 0] }, PLASTIC).box(0.04, 0.95, 2.7, "#2c3033", { at: [-1.5 + s * 1.62, 4.02, 0], rot: [0, 0, -s * 0.2] }, PLASTIC).box(3.14, 0.05, 0.06, "#ffffff", { at: [-1.5, 4.46, s * 1.49] }, PAINT);
-    k.bar([-3.5, 3.7, s * 1.3], [-3.5, 4.35, s * 1.3], 0.024, DARK, IRON).bar([-5.2, 3.5, s * 1.2], [-5.2, 4.2, s * 1.2], 0.024, DARK, IRON).bar([-5.2, 4.2, s * 1.2], [-3.5, 4.35, s * 1.3], 0.024, DARK, IRON);
-  }
-  k.box(3.05, 0.06, 2.4, "#3a3d3f", { at: [-1.5, 3.77, 0] }, IRON);
-  // Engine deck: a big screened intake, and twin stacks.
-  k.round(1.8, 0.42, 2.3, 0.1, "#2c3033", { at: [-4.35, 3.66, 0], rot: [0, 0, 0.1] }, PLASTIC).tube(0.55, 0.55, 0.08, "#4a4f52", { at: [-4.45, 3.93, 0.45], rot: [0, 0, 0.1] }, IRON, 28);
-  for (const z of [-0.45, -0.75]) k.tube(0.09, 0.09, 0.6, "#4a4e51", { at: [-3.95, 4.1, z] }, STEEL).tube(0.075, 0.075, 0.24, SILVER, { at: [-4.0, 4.46, z], rot: [0, 0, 0.62] }, STEEL);
-  // Cab: glass right down to the floor, leaning out over the head under a deep visor.
-  k.round(1.75, 0.34, 1.86, 0.08, DARK, { at: [1.35, 2.04, 0] }, PLASTIC); posts(k, rows, 0.045, 0.25);
-  k.round(2.5, 0.24, 2.3, 0.1, "#ffffff", { at: [1.55, 4.0, 0] }, PAINT).round(2.55, 0.08, 2.34, 0.03, DARK, { at: [1.55, 3.87, 0] }, PLASTIC).add(slab((s) => { s.moveTo(2.6, 3.9); s.lineTo(3.12, 3.82); s.lineTo(3.06, 3.98); s.lineTo(2.6, 4.12); }, 2.2, 0.03), DARK, {}, PLASTIC).tube(0.18, 0.21, 0.1, "#e9e7df", { at: [2.1, 4.17, 0] }, { rough: 0.35 }, 22);
-  k.round(0.55, 0.16, 0.6, 0.06, "#2a2d30", { at: [1.12, 2.62, 0] }, PLASTIC).round(0.13, 0.72, 0.56, 0.06, "#2a2d30", { at: [0.82, 2.98, 0], rot: [0, 0, 0.12] }, PLASTIC).bar([1.95, 2.2, 0], [1.75, 2.9, 0], 0.045, DARK, PLASTIC).box(0.03, 0.28, 0.4, "#5fa6c9", { at: [1.9, 3.02, 0.46], rot: [0, 0.5, 0] }, { rough: 0.1 });
-  for (const s of [1, -1]) {
-    k.tube(0.022, 0.03, 0.4, DARK, { at: [0.85, 4.3, s * 0.95] }, IRON).bar([2.5, 3.8, s * 1.0], [2.75, 3.68, s * 1.55], 0.022, DARK, PLASTIC).round(0.07, 0.48, 0.25, 0.03, DARK, { at: [2.77, 3.42, s * 1.6] }, PLASTIC).box(0.01, 0.4, 0.2, "#9fb0b8", { at: [2.73, 3.42, s * 1.6] }, STEEL);
-    for (const z of [0.3, 0.58, 0.86]) k.box(0.06, 0.1, 0.21, LED, { at: [2.79, 4.0, s * z] }, { rough: 0.15 });
-  }
-  // Platform and ladder.
-  k.box(1.5, 0.05, 0.75, "#3f4447", { at: [1.25, 2.42, -1.4] }, IRON); for (const x of [1.62, 2.02]) k.bar([x, 2.42, -1.76], [x + 0.12, 0.6, -1.95], 0.028, DARK, IRON);
-  for (let i = 0; i < 6; i++) k.box(0.42, 0.03, 0.18, "#3f4447", { at: [1.93 - i * 0.02, 0.66 + i * 0.33, -1.93 + i * 0.03] }, IRON);
-  k.bar([0.5, 3.4, -1.75], [1.6, 3.4, -1.75], 0.024, DARK, IRON).bar([0.5, 3.4, -1.75], [0.5, 2.42, -1.75], 0.024, DARK, IRON).bar([1.6, 3.4, -1.75], [1.6, 2.42, -1.75], 0.024, DARK, IRON);
-  k.box(0.2, 0.2, 2.3, CAST, { at: [-4.7, 0.86, 0] }, IRON).box(0.55, 0.5, 0.4, CAST, { at: [-4.7, 1.1, 0] }, IRON).add(new THREE.CylinderGeometry(0.24, 0.24, 0.02, 3), "#ee5a1c", { at: [-6.46, 2.5, 0.5], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
-  return loft(rows);
-}
-
-export const HARVESTER: CombinePlan = {
-  shape: harvesterShape, decal: [-2.3, 2.3, 1.5, 1.9], load: [2.9, 2.6, -1.5, 3.79, 4.4], driver: [1.16, 2.7], front: [[2.835, 4.0]], frontZ: [0.3, 0.58, 0.86], rear: [-6.05, 3.36, 1.05],
-  lamps: { ahead: [0.3, 0.86].flatMap((z) => [[2.9, 4.0, z], [2.9, 4.0, -z]] as [number, number, number][]), far: [[2.9, 4.0, 0], [21, 0, 0]], near: [[2.9, 3.95, 0], [8.5, 0, 0]],
-    back: [[-6.1, 3.36, 1.05], [-10.5, 0, 3.4]], tail: [-6.4, 2.5, 1.2], beacons: [[0.85, 4.6, 0.95], [0.85, 4.6, -0.95]] },
-  auger: BIG_AUGER, augerAt: [4.1, -1.35], heads: { corn: foldingHead, wheat: bigGrain }, headAt: [1.7, 1.42],
-  big: { r: 1.08, w: 0.6, z: [1.22, 1.98] }, small: { x: -4.7, z: 1.25, r: 0.74, w: 0.5 }, rim: "#d9540f", exhaust: [-4.05, 4.6, -0.6],
-};
