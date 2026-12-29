@@ -149,6 +149,7 @@ export class Hud {
       <section class="panel build sky" data-r="sky" hidden></section>
       <div class="passing" data-r="passing" hidden><b></b><span></span></div>
       <div class="side">
+        <div class="fps" data-r="fps" title="Frames a second. It turns red when the game falls behind your screen"></div>
         <section class="panel todo"><h2>To do</h2><ul data-r="todo"></ul></section>
         <section class="panel jobs" data-r="jobs"></section>
       </div>
@@ -443,6 +444,9 @@ export class Hud {
       this.el.mph!.textContent = `${(v * 2.237).toFixed(0)} mph`;
     }
     this.map.update(this.ctl.picked, real);
+    const rate = this.speed?.fps ?? 0, count = rate ? `${Math.round(rate)} fps` : "";
+    if (this.el.fps!.textContent !== count) this.el.fps!.textContent = count;
+    this.el.fps!.classList.toggle("slow", rate > 0 && rate < st.pace.hz * 0.95);
     this.tick += real;
     if (this.tick > 0.12) this.refresh();
   }

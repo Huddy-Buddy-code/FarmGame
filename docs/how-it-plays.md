@@ -116,6 +116,10 @@ Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `mo
 - Everything comes back, half-done jobs included. If the shape of a save ever changes, raise `VERSION` in `farm.ts` and say how to read the old one, or old farms won't open (they are set aside, not deleted).
 - Add `?farm=test` to the address to play a separate farm. Use it for testing, so nobody's real farm gets touched.
 
+## Frame rate
+
+The counter in the top right corner shows frames a second, updated twice a second. It turns red when the game falls more than 5% behind your screen.
+
 ## Testing tools
 
 The **Testing** button (or `Y`), on your own computer and on the website alike: jump to any day or hour, season buttons, **Finish every job now**, **Add $100,000**, and buttons that bring on any weather. Jumping changes only the date (`Farm.jump`): no wear, and corn looks as it would that day. The menu also shows how fast the game is running, and **Run speed test** flies over the farm at every height and says where it's slow.
