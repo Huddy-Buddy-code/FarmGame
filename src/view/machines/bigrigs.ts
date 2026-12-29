@@ -98,7 +98,7 @@ function guard(k: Kit, x: number, a0: number, a1: number): void {
 function backEnd(k: Kit, sign: number): void {
   k.box(0.18, 0.5, 0.44, CAST, { at: [-0.44, 1.0, 0] }, IRON).box(0.8, 0.09, 0.13, CAST, { at: [-0.52, 0.42, 0] }, IRON).tube(0.04, 0.04, 0.22, "#aaaaa6", { at: [-0.5, 0.72, 0], rot: [0, 0, Math.PI / 2] }, STEEL);
   for (let i = 0; i < 6; i++) k.tube(0.026, 0.026, 0.07, ["#b3261a", "#2f6f9f", "#3e7a45", "#d9a032", "#b3261a", "#2f6f9f"][i]!, { at: [-0.56, 1.14, -0.18 + i * 0.072], rot: [0, 0, Math.PI / 2] }, { rough: 0.4 }, 8);
-  k.add(new THREE.CylinderGeometry(0.2, 0.2, 0.015, 3), "#ee5a1c", { at: [-0.62, sign, 0.34], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
+  k.add(new THREE.CylinderGeometry(0.2, 0.2, 0.015, 3).rotateY(Math.PI / 2), "#ee5a1c", { at: [-0.62, sign, 0.34], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
 }
 
 function ladder(k: Kit, x: number, y: number, z: number): void {
