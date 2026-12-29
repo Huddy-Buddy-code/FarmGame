@@ -17,7 +17,7 @@ Everything in `src/game/` is rules: no graphics, fully tested. Everything in `sr
 | `src/view/` | `stage.ts` is the camera and light, and draws the rest. `kit.ts` has the shared materials and shapes, `structures.ts` the buildings, `overlay.ts` rings and routes, `effects.ts` dust and smoke, `seen.ts` what's in view. |
 | `src/view/land/` | Ground, soil, grass, snow, the yard, and the countryside around it. |
 | `src/view/plants/` | Crops, weeds, trees, and what's scattered on the ground. |
-| `src/view/machines/` | `machines.ts` is the small tractors and plow, `bigrigs.ts` the big tractors, `harvest.ts` the planter, wagon and combine, `wide.ts` the big planter and harvester, `sign.ts` the slow-vehicle sign, `parts.ts` the shaped grain boxes and ribbed tires. Then tillage, sprayers, spreaders, haulers and lights. |
+| `src/view/machines/` | `machines.ts` is the small tractors and plow, `bigrigs.ts` the big tractors, `harvest.ts` the planter, wagon and combine, `wide.ts` the big planter and harvester, `sign.ts` the slow-vehicle sign, `parts.ts` what the implements and trailers share (shaped boxes, ribbed tires, disc blades, drawbar ends, jacks and fold rams). Then tillage, sprayers, spreaders, haulers and lights. |
 | `src/view/cattle/`, `sky/`, `photos/` | The cows; weather, light and the finishing pass; and the photo textures. |
 | `src/ui/` | `controls.ts` turns clicks and keys into orders, `hud.ts` is the panels, `minimap.ts` the corner map, `store.ts` saving. |
 | `src/sound/` | `hear.ts` decides what's heard and how loud (rules only, tested), `sound.ts` plays it, `files/` has the recordings. |
@@ -82,7 +82,7 @@ Nothing drives through anything: walls, trees, brush, poles, fences, bales, clut
 - The exhaust stops under the roof, outside the glass, so it never crosses the roof from any side.
 - Front wheels are drawn turned no further than `SHOWN_LOCK`, and the Quad bent no further than `SHOWN_BEND` (`machines.ts`): the driving turns further, which would put tires through the hood or each other. The hood is pinched in where the front tires swing.
 - The wagon, grain cart and grain trailer boxes are stacks of rounded outlines (`hull` in `parts.ts`), bottom first. The same outlines say how wide a box is at any height (`within`), so a load of grain fits inside it: change a box's shape there and the grain follows. Their wheel positions match the tire tracks in `WAGON_TIRES` (`config.ts`).
-- On the disc, the drawbar hinges at the hitch pin so it meets the frame at any height, and the wing rams are aimed and stretched each frame as the wings fold (`tillage.ts`). Parts that move against each other need that; a fixed rod ends up floating or in the ground.
+- Anything that moves against something else has to be worked out each frame, or it ends up floating or in the ground. Fold rams (`Ram` in `parts.ts`) aim from a mast at a lug on the wing and stretch; the disc's drawbar also hinges at the hitch pin so it meets the frame at any height.
 
 Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`). `trees.ts` grows them: limbs that fork and taper, with leaf clusters at the ends, and drooping tiers for spruces. The woods use a lighter version (`far`) of the same trees. The breeze is measured in real meters and is meant to be barely there.
 
