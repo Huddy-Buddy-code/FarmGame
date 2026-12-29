@@ -62,6 +62,7 @@ Eight cows and their calves to start with, in a fenced pasture west of the house
 - **Upkeep:** `Herd.newDay`. Green grass feeds 12 (`CATTLE.grass`), and the rest is hay, which is bought by the load and reorders itself unless turned off. Short of hay they lose weight and don't calve, but never die. Weights, prices and calving days are in `src/game/cattle/stock.ts`.
 - **Hauling:** the `cattle` order. The stock trailer pulls up along the fence just past the gate (`Herd.stop`, `saleStop`), so nobody has to back up, and they walk on and off by themselves (`Herd.lead`, `walk`). Stopped halfway, whoever's aboard stays aboard, and going home lets them out first.
 - **Pasture:** `openPasture` takes the first of `PLACES` with nothing standing or parked on it, or none. Machines route round it, and nothing can be built or parked there.
+- **Breeds:** seven (`BREEDS`). The breed sets color and markings, and each cow's number sets the rest: shade, face, eye patches, spots, horns, build and curl. So she looks the same every time, and old saves get the variety too. Calves mostly take after their mothers (`calfOf`). It makes no difference to price or weight.
 - **Looks:** `cowshape.ts` builds the body from soft lumps wrapped in one skin, `cow.ts` colors and poses it (hooves stay where they're planted), and `cattle.ts` draws the fence, gate, tank and hay.
 - They move at their own pace however fast the clock runs (`Cattle.update`), and only cows near the view are posed.
 - Tests: `cattle.test.ts`, `market.test.ts`.

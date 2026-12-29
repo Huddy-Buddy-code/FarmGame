@@ -4,8 +4,9 @@
  * between. Only the lying down is set out by hand.
  */
 import * as THREE from "three";
+import { chance } from "../../game/cattle/stock";
 import type { Breed, Cow } from "../../game/cattle/herd";
-import { BONES, EAR, EYE, HEAD_REST, NECK_REST, POLL, SWITCH, TAG, boneAt, cowShape } from "./cowshape";
+import { BONES, DRAWN_IN, EAR, EYE, EYE_AT, HEAD_REST, HORN, NECK_REST, POLL, SWITCH, TAG, boneAt, cowShape, fur, furShape } from "./cowshape";
 import type { BoneName, P3 } from "./cowshape";
 import { NOISE } from "../kit";
 import { shade } from "../sky/looks";
@@ -16,83 +17,169 @@ const smooth = THREE.MathUtils.smoothstep, lerp = THREE.MathUtils.lerp, clamp = 
 
 // ---- Coat --------------------------------------------------------------------
 
-/** Main color, how much of her is white (0 none, 1 just the face, 2 a proper Hereford), and her nose. */
-const COATS: Record<Breed, { hide: string; white: number; nose: string }> = {
-  angus: { hide: "#1b1715", white: 0, nose: "#161413" }, red: { hide: "#46291c", white: 0, nose: "#4a2a22" },
-  hereford: { hide: "#4b2e20", white: 2, nose: "#a8776a" }, baldy: { hide: "#1c1816", white: 1, nose: "#2b2523" },
-};
-
-function coat(cow: Cow): THREE.MeshStandardMaterial {
-  const c = COATS[cow.breed], m = new THREE.MeshStandardMaterial({ roughness: 0.7 });
-  const own = { uHide: { value: new THREE.Color(c.hide) }, uNose: { value: new THREE.Color(c.nose) }, uWhite: { value: c.white }, uOwn: { value: cow.id * 7.31 }, uCalf: { value: cow.calf ? 1 : 0 }, uBreath: { value: 0 } };
-  m.userData.breath = own.uBreath;
-  m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, own, { uWet: shade.uWet, uSnow: shade.uSnow });
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float aKind; varying float vKind; varying vec3 vRest; uniform float uBreath;")
-      .replace("#include <begin_vertex>", `vKind = aKind; vRest = position;
-        vec3 transformed = position + objectNormal * uBreath * 0.011 * smoothstep(0.62, 0.2, length((position - vec3(-0.12, 0.88, 0.0)) * vec3(1.0, 1.3, 0.6)));`);
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-        varying float vKind; varying vec3 vRest; uniform vec3 uHide, uNose; uniform float uWhite, uOwn, uCalf, uWet, uSnow; float shine; vec3 lean = vec3(0.0); ${NOISE}
-        vec2 onFace(vec3 p){ vec2 d = p.xy - vec2(${POLL[0].toFixed(3)}, ${POLL[1].toFixed(3)}); const vec2 a = vec2(${Math.cos(HEAD_REST).toFixed(4)}, ${Math.sin(HEAD_REST).toFixed(4)}); return vec2(dot(d, a), dot(d, vec2(-a.y, a.x))); }`)
-      .replace("#include <color_fragment>", /* glsl */ `{
-        vec3 p = vRest, q = p + uOwn; vec2 f = onFace(p); float px = length(fwidth(p));
-        float big = vnoise3(q * vec3(3.0, 3.5, 3.5)), mid = vnoise3(q * vec3(9.0, 13.0, 13.0)), near = 1.0 - smoothstep(0.004, 0.014, px), hairs = 1.0 - smoothstep(0.0012, 0.005, px);
-        // Hair lies back and down, in tufts.
-        vec3 lie = vec3(p.x * 0.8 + p.y * 0.55, p.y * 0.8 - p.x * 0.45, p.z);
-        float tuft = vnoise3(lie * vec3(34.0, 90.0, 90.0) + uOwn), hair = vnoise3(lie * vec3(120.0, 520.0, 520.0));
-        vec3 hide = uHide;
-        // Sun bleaches the back and flanks toward brown; legs and face stay dark.
-        hide = mix(hide, hide * mix(vec3(1.7, 1.45, 1.25), vec3(1.35, 1.4, 1.4), step(0.05, uHide.r)) + vec3(0.004, 0.0025, 0.001), smoothstep(0.45, 0.85, big) * smoothstep(0.55, 0.95, p.y) * 0.5);
-        hide *= 0.86 + 0.28 * mid;
-        // White: the face, and on a Hereford the crest, the underline, the socks and the brush of the tail as well.
-        float rag = (vnoise3(q * 16.0) - 0.5) * 0.07 + (tuft - 0.5) * 0.03, w = 0.0;
-        if (uWhite > 0.5) {
-          w = smoothstep(-0.012, 0.012, f.x - 0.0 + rag + 0.03 * sin(uOwn)) * step(1.0, p.x) * smoothstep(0.30, 0.27, -f.y);
-          if (uWhite > 1.5) {
-            float sock = smoothstep(0.012, -0.012, p.y - 0.40 + rag * 1.4 + 0.05 * sin(uOwn + p.x * 4.0)), belly = smoothstep(0.02, -0.02, p.y - 0.665 - 0.05 * smoothstep(0.3, 0.7, p.x) + rag * 1.5) * step(abs(p.z), 0.19) * step(-0.55, p.x);
-            float throat = smoothstep(0.02, -0.02, p.y - (1.06 - 0.86 * (1.25 - p.x)) + rag * 1.5 + 0.055) * step(0.55, p.x) * smoothstep(0.17, 0.12, abs(p.z)), crest = smoothstep(0.035, 0.02, abs(p.z) + rag * 0.5) * smoothstep(1.13, 1.17, p.y + 0.21 * (p.x - 0.62) * step(0.62, p.x)) * smoothstep(0.42, 0.55, p.x);
-            w = max(w, max(max(sock, belly), max(throat, crest)));
-          }
-        }
-        if (vKind > ${EAR - 0.5} && vKind < ${EAR + 0.5}) w = 0.0;
-        if (vKind > ${SWITCH - 0.5} && vKind < ${SWITCH + 0.5}) w = step(1.5, uWhite);
-        vec3 white = mix(vec3(0.50, 0.43, 0.34), vec3(0.62, 0.58, 0.51), mid);
-        vec3 c = mix(hide, white, w);
-        c *= 1.0 + near * (0.55 * (tuft - 0.5)) + hairs * 0.5 * (hair - 0.5);
-        shine = 0.7 + 0.16 * mid + 0.08 * w - 0.22 * uWet; float bare = 0.0;
-        // Bare skin at the muzzle, wet and finely pebbled, with the nostrils in it.
-        float naked = smoothstep(0.445, 0.462, f.x + 0.35 * max(0.0, -f.y - 0.05) + 0.12 * (f.y + 0.02) + (mid - 0.5) * 0.01) * smoothstep(-0.115, -0.1, f.y);
-        naked = max(naked, smoothstep(0.012, 0.004, abs(f.y + 0.078 + 0.1 * (f.x - 0.4))) * smoothstep(0.36, 0.40, f.x) * 0.8); // the lips
-        vec2 hole = vec2((f.x - 0.483) * 0.8 + (abs(p.z) - 0.045) * 0.5, (abs(p.z) - 0.045) * 0.8 - (f.x - 0.483) * 0.35) / vec2(0.017, 0.011);
-        float nostril = smoothstep(1.25, 0.7, length(hole)) * step(0.4, f.x) * step(-0.06, f.y);
-        c = mix(c, uNose * (0.8 + 0.4 * mid), naked); c = mix(c, vec3(0.006, 0.004, 0.004), nostril); bare = naked;
-        // Skin shows round the eye, and lashes shade it.
-        float eye = length((vec3(f - vec2(0.158, -0.012), abs(p.z) - 0.086)) * vec3(1.0, 1.35, 1.0)); c = mix(c, vec3(0.018, 0.014, 0.012), smoothstep(0.034, 0.025, eye) * step(1.0, p.x) * 0.9);
-        // Udder: bare and pink, or dark on a dark cow.
-        float bag = (1.0 - uCalf) * smoothstep(1.06, 0.94, length((p - vec3(-0.5, 0.58, 0.0)) / vec3(0.185, 0.125, 0.135)));
-        c = mix(c, mix(vec3(0.30, 0.15, 0.115), vec3(0.075, 0.05, 0.043), step(uWhite, 1.5) * step(uHide.r, 0.05)) * (0.85 + 0.3 * mid), bag * 0.92); bare = max(bare, bag * 0.6);
-        // Hooves, and the mud above them.
-        float fx = p.x > 0.0 ? p.x - 0.5 : p.x + 0.7, hoof = smoothstep(0.004, -0.004, p.y - 0.078 + 0.32 * fx) * step(abs(p.z), 0.4);
-        float mud = smoothstep(0.45, 0.02, p.y + 0.22 * (mid - 0.5) + 0.16 * (big - 0.5)) * (0.5 + 0.35 * uWet);
-        c = mix(c, vec3(0.040, 0.032, 0.026) * (0.7 + 0.6 * vnoise3(p * vec3(20.0, 160.0, 20.0))), hoof); bare = max(bare, hoof);
-        c = mix(c, vec3(0.115, 0.080, 0.052) * (0.7 + 0.5 * tuft) * (1.0 - 0.5 * uWet), mud * 0.75);
-        shine = mix(shine, 0.34, bare); shine = mix(shine, 0.9, mud * 0.7 * (1.0 - uWet));
-        if (vKind > ${EAR - 0.5} && vKind < ${EAR + 0.5}) { float in_ = gl_FrontFacing ? 0.0 : 1.0; c = mix(c, c * 0.8 + vec3(0.05, 0.03, 0.022), 0.4 * smoothstep(0.35, 0.7, tuft)); }
-        if (vKind > ${SWITCH - 0.5} && vKind < ${SWITCH + 0.5}) { c *= 0.75 + 0.5 * tuft; }
-        if (vKind > ${EYE - 0.5} && vKind < ${EYE + 0.5}) { c = vec3(0.010, 0.006, 0.004); shine = 0.07; }
-        if (vKind > ${TAG - 0.5}) { c = vec3(0.72, 0.44, 0.03); shine = 0.45; }
-        // Lit from behind, the ends of the hairs catch the sun.
-        lean = (vec3(tuft, vnoise3(lie * vec3(34.0, 90.0, 90.0) + 40.0 + uOwn), mid) - 0.5) * near * 0.24 * (1.0 - bare);
-        diffuseColor.rgb = c * (1.0 - 0.25 * uWet);
-      }`)
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = shine;")
-      .replace("#include <normal_fragment_maps>", "normal = normalize(normal + lean);")
-      .replace("#include <opaque_fragment>", `{ float edge = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 3.0); outgoingLight += edge * (diffuseColor.rgb * 0.9 + 0.012) * (reflectedLight.indirectDiffuse + reflectedLight.directDiffuse) * step(vKind, 0.5) * 2.0; }
-        #include <opaque_fragment>`);
-    soften(s);
-  };
-  return m;
+/** What one looks like. The breed sets most of it, and her number the rest, so she always looks the same. */
+interface Looks {
+  hide: THREE.Color; nose: string; shag: number; horns: boolean;
+  /** How far down her face the white starts (9 for none), how wide it is to each side, and whether there's color round her left and right eye. */
+  face: [number, number, number, number];
+  /** White, 0 to 1: on her underline, crest and socks as a Hereford has it; in patches on her body; and hair by hair, as on a roan. Then how curly she is. */
+  marks: [number, number, number, number];
 }
+/** The colors a breed comes in, the skin of her nose, and how long her hair grows, where 1 is ordinary. */
+const COATS: Record<Breed, { hides: [string, string]; nose: string; shag: number }> = {
+  angus: { hides: ["#211a16", "#151211"], nose: "#161413", shag: 0.95 }, red: { hides: ["#4c2a1c", "#2f1b14"], nose: "#5a352a", shag: 0.95 },
+  hereford: { hides: ["#57301f", "#38201a"], nose: "#a8776a", shag: 1.15 }, baldy: { hides: ["#241b16", "#161312"], nose: "#2b2523", shag: 1 },
+  simmental: { hides: ["#765030", "#4b2c1b"], nose: "#a5766a", shag: 0.8 }, charolais: { hides: ["#a08a6c", "#735c42"], nose: "#b08474", shag: 0.65 }, shorthorn: { hides: ["#4e271c", "#331a15"], nose: "#9a6a5e", shag: 1.1 },
+};
+function looksOf(cow: Cow): Looks {
+  const r = (n: number): number => chance(cow.id, 40 + n), c = COATS[cow.breed], b = cow.breed, none = 9, own = r(4), eyes = r(5);
+  const face: Looks["face"] = b === "hereford" ? [-0.02 + 0.03 * r(6), 1, Number(eyes < 0.18), Number(eyes > 0.88)]
+    : b === "baldy" ? (own < 0.62 ? [0.02 * r(6), 1, Number(eyes < 0.4), Number(eyes > 0.25 && eyes < 0.6)] : [0.03, 0.045 + 0.04 * r(6), 0, 0])
+    : b === "simmental" ? (own < 0.7 ? [0.01, 1, Number(eyes < 0.7), Number(eyes > 0.3)] : [0.02, 0.05 + 0.03 * r(6), 0, 0])
+    : b === "shorthorn" ? (own < 0.4 ? [0.05, 0.05, 0, 0] : [none, 0, 0, 0])
+    : [none, 0, 0, 0];
+  const marks: Looks["marks"] = [b === "hereford" ? 1 : 0, b === "simmental" ? 0.35 + 0.65 * r(7) : b === "shorthorn" ? 0.45 * r(7) : 0, b === "shorthorn" ? 0.25 + 0.75 * r(8) : 0, b === "hereford" || b === "shorthorn" ? 0.7 + 0.3 * r(9) : 0.55 * r(9)];
+  return { hide: new THREE.Color(c.hides[0]).lerp(new THREE.Color(c.hides[1]), r(1)), nose: c.nose, shag: c.shag * (0.85 + 0.3 * r(3)) * (cow.calf ? 1.25 : 1), horns: !cow.calf && r(2) < (b === "hereford" ? 0.4 : b === "shorthorn" ? 0.5 : b === "charolais" ? 0.25 : 0), face, marks };
+}
+/** How round she is, 0 to 1 and a little past: some are built that way, and a cow short of hay gets thin. */
+const girth = (cow: Cow): number => chance(cow.id, 50) * 0.7 + (cow.grown ? clamp((cow.weight / cow.full - 0.8) * 2, 0, 0.4) : 0.1);
+
+const near3 = (n: number): string => n.toFixed(3), is = (kind: number): string => `(vKind > ${kind - 0.5} && vKind < ${kind + 0.5})`;
+/** Shared by her skin and her hair, so the two always match. */
+const PATTERN = /* glsl */ `
+  varying float vKind, vHair, vLayer; varying vec3 vRest, vRough;
+  uniform vec3 uHide, uNose; uniform vec4 uFace, uMarks; uniform float uOwn, uCalf, uWet, uSnow, uFur; float shine; vec3 lean = vec3(0.0); ${NOISE}
+  vec2 onFace(vec3 p){ vec2 d = p.xy - vec2(${near3(POLL[0])}, ${near3(POLL[1])}); const vec2 a = vec2(${Math.cos(HEAD_REST).toFixed(4)}, ${Math.sin(HEAD_REST).toFixed(4)}); return vec2(dot(d, a), dot(d, vec2(-a.y, a.x))); }
+  // Hair lies back and down.
+  vec3 lying(vec3 p){ return vec3(p.x * 0.8 + p.y * 0.55, p.y * 0.8 - p.x * 0.45, p.z); }
+  float under(float edge, float d){ return smoothstep(edge, -edge, d); }
+  /** How white a spot is. Edges wander a hand's width, and break up tuft by tuft instead of in steps. */
+  float whiteAt(vec3 p, vec2 f, float tuft){
+    float rag = (vRough.y - 0.5) * 0.06 + (tuft - 0.5) * 0.035, side = abs(p.z), w = 0.0;
+    if (uFace.x < 5.0) {
+      float wide = uFace.y + 0.05 * smoothstep(0.25, 0.42, f.x);
+      w = under(0.014, uFace.x - f.x - rag) * step(1.0, p.x) * under(0.016, -f.y - 0.26 + rag) * under(0.014, side - wide + rag * 0.6);
+      float eye = length(vec3(f - vec2(${near3(EYE_AT[0])}, ${near3(EYE_AT[1])}), side - ${near3(EYE_AT[2])}) * vec3(0.8, 1.0, 0.7)) + rag * 0.7;
+      w *= 1.0 - under(0.012, eye - 0.066) * (p.z > 0.0 ? uFace.w : uFace.z);
+    }
+    if (uMarks.x > 0.5) {
+      float own = 0.04 * sin(uOwn + p.x * 4.0);
+      float sock = under(0.02, p.y - (p.x > 0.0 ? 0.36 : 0.42) + rag * 1.4 + own), belly = under(0.025, p.y - 0.64 - 0.05 * smoothstep(0.3, 0.7, p.x) + rag * 1.5) * under(0.03, side - 0.2) * step(-0.5, p.x);
+      float throat = under(0.025, p.y - (1.0 - 0.75 * (1.25 - p.x)) + rag * 1.5) * step(0.55, p.x) * under(0.03, side - 0.13 + rag);
+      float crest = under(0.02, side - 0.045 - 0.05 * smoothstep(0.7, 1.05, p.x) + rag) * smoothstep(1.1, 1.15, p.y + 0.21 * max(0.0, p.x - 0.62)) * smoothstep(0.4, 0.5, p.x + rag * 2.0);
+      w = max(w, max(max(sock, belly), max(throat, crest)));
+    }
+    // Patches: more of them low down than along the back.
+    if (uMarks.y > 0.0) w = max(w, under(0.05, 0.86 - 0.42 * uMarks.y - 0.16 * smoothstep(1.0, 0.45, p.y) - vRough.z + rag + 0.5 * smoothstep(0.7, 1.05, p.x)));
+    return w;
+  }
+  vec3 hideAt(vec3 p){
+    // Sun bleaches the back and flanks toward brown; legs and face stay dark.
+    vec3 c = mix(uHide, uHide * mix(vec3(1.7, 1.42, 1.2), vec3(1.25, 1.27, 1.25), smoothstep(0.02, 0.06, uHide.r)) + vec3(0.004, 0.0025, 0.001), smoothstep(0.4, 0.8, vRough.x) * smoothstep(0.55, 0.95, p.y) * 0.6);
+    return c * (0.84 + 0.32 * vRough.y) * mix(0.72, 1.0, smoothstep(0.25, 0.8, p.y));
+  }
+  /** A roan is reddest on her head and legs. */
+  float roanAt(vec3 p){ return smoothstep(0.35, 0.65, p.y) * (1.0 - 0.8 * smoothstep(0.65, 1.15, p.x)); }
+  vec3 whiteHair(){ return mix(vec3(0.46, 0.40, 0.32), vec3(0.62, 0.58, 0.51), vRough.y); }
+  float mudAt(vec3 p){ return smoothstep(0.45, 0.02, p.y + 0.22 * (vRough.y - 0.5) + 0.16 * (vRough.x - 0.5)) * (0.5 + 0.35 * uWet); }
+`;
+
+/** Her skin with short hair on it, and the longer hair that stands off it. */
+function coat(cow: Cow, look: Looks): [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] {
+  const build = new THREE.Vector3(0, chance(cow.id, 51), chance(cow.id, 52)), breath = { value: 0 };
+  const own = { uHide: { value: look.hide }, uNose: { value: new THREE.Color(look.nose) }, uFace: { value: look.face }, uMarks: { value: look.marks }, uOwn: { value: (cow.id * 7.31) % 97 }, uCalf: { value: cow.calf ? 1 : 0 }, uBreath: breath, uBuild: { value: build }, uShag: { value: look.shag }, uWet: shade.uWet, uSnow: shade.uSnow, ...fur };
+  const make = (hair: boolean): THREE.MeshStandardMaterial => {
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.7, alphaToCoverage: hair });
+    m.customProgramCacheKey = () => (hair ? "cow hair" : "cow skin");
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, own);
+      s.vertexShader = s.vertexShader.replace("#include <common>", /* glsl */ `#include <common>
+          attribute float aKind, aHair; varying float vKind, vHair, vLayer; varying vec3 vRest, vRough; uniform vec3 uBuild; uniform float uBreath, uOwn, uLayers, uLong, uShag; ${hair ? "attribute float aLayer;" : ""} ${NOISE}`)
+        .replace("#include <begin_vertex>", /* glsl */ `vKind = aKind; vRest = position; vHair = aHair; vLayer = 0.0;
+          vRough = vec3(vnoise3((position + uOwn) * vec3(3.0, 3.5, 3.5)), vnoise3((position + uOwn) * vec3(9.0, 13.0, 13.0)), 0.75 * vnoise3((position + uOwn) * 2.6 + 9.0) + 0.25 * vnoise3((position + uOwn) * 6.0));
+          vec3 transformed = position + normal * uBreath * 0.011 * smoothstep(0.62, 0.2, length((position - vec3(-0.12, 0.88, 0.0)) * vec3(1.0, 1.3, 0.6)));
+          // No two are built alike: rounder in the rib, lower in the belly, heavier in the neck.
+          float trunk = smoothstep(0.5, 0.75, position.y), mid = smoothstep(0.75, 0.1, abs(position.x + 0.05));
+          transformed.z *= 1.0 + trunk * (0.17 * uBuild.x * mid + 0.14 * uBuild.z * smoothstep(0.45, 0.8, position.x) * smoothstep(1.2, 0.95, position.x));
+          transformed.y -= 0.055 * uBuild.y * mid * mid * smoothstep(0.95, 0.6, position.y) * smoothstep(0.3, 0.55, position.y);
+          ${hair ? /* glsl */ `vLayer = aLayer / uLayers;
+          vec3 back = position.x > 1.02 ? vec3(0.45, -0.75, 0.0) : vec3(-0.6, -0.75, 0.0);
+          back -= normal * dot(back, normal);
+          transformed += (normal * vLayer + back * vLayer * vLayer * 0.8) * aHair * uLong * uShag + normal * 0.003 * uLong; // a rougher shape than the skin, so held clear of it` : ""}`);
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\n${PATTERN}`)
+        .replace("#include <color_fragment>", hair ? HAIR : SKIN)
+        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = shine;")
+        .replace("#include <normal_fragment_maps>", "normal = normalize(normal + lean);")
+        // Lit from behind, the ends of the hairs catch the sun.
+        .replace("#include <opaque_fragment>", `{ float edge = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 3.0); outgoingLight += edge * (diffuseColor.rgb * 0.9 + 0.012) * (reflectedLight.indirectDiffuse + reflectedLight.directDiffuse) * step(vKind, 0.5) * 2.0; }
+          #include <opaque_fragment>`);
+      soften(s);
+    };
+    return m;
+  };
+  const skin = make(false);
+  skin.userData.breath = breath; skin.userData.build = build;
+  return [skin, make(true)];
+}
+
+/** One layer of hair: only the hairs, and locks of hair, that reach this far out. */
+const HAIR = /* glsl */ `{
+  if (vHair < 0.002) discard;
+  vec3 p = vRest, lie = lying(p); float px = length(fwidth(p)), fine = 1.0 - smoothstep(0.003, 0.011, px);
+  // Curly coats part into round locks, and straight ones into long ones.
+  vec3 lock = mix(lie * vec3(13.0, 62.0, 62.0), lie * vec3(38.0, 58.0, 58.0), uMarks.w) + uOwn;
+  float tuft = vnoise3(lock), strand = mix(0.5, vnoise3(lie * vec3(110.0, 330.0, 330.0)), fine);
+  float tall = (0.5 + 0.65 * smoothstep(0.15, 0.85, tuft)) * (0.5 + 0.85 * strand), over = tall - vLayer;
+  float a = clamp(over / max(fwidth(over), 0.02) + 0.5, 0.0, 1.0);
+  if (a < 0.1) discard;
+  vec2 f = onFace(p);
+  float w = ${is(EAR)} ? 0.0 : whiteAt(p, f, tuft);
+  w = max(w, uMarks.z * 0.85 * smoothstep(0.3, 0.7, strand * 0.75 + tuft * 0.25 + 0.5 * (vRough.x - 0.5)) * roanAt(p));
+  vec3 c = mix(hideAt(p), whiteHair(), w);
+  // Dark between the locks, and paler toward the tips.
+  c *= mix(0.62, 1.16, vLayer) * (0.8 + 0.4 * strand);
+  float mud = mudAt(p);
+  c = mix(c, vec3(0.115, 0.080, 0.052) * (0.7 + 0.5 * tuft) * (1.0 - 0.5 * uWet), mud * 0.7);
+  shine = mix(0.8 + 0.08 * w, 0.9, mud * 0.7) - 0.2 * uWet;
+  lean = (vec3(tuft, vnoise3(lock + 40.0), strand) - 0.5) * 0.55;
+  diffuseColor = vec4(c * (1.0 - 0.25 * uWet), a);
+}`;
+
+const SKIN = /* glsl */ `{
+  vec3 p = vRest, lie = lying(p); vec2 f = onFace(p); float px = length(fwidth(p)), big = vRough.x, mid = vRough.y;
+  float near = 1.0 - smoothstep(0.004, 0.014, px), hairs = 1.0 - smoothstep(0.0012, 0.005, px), covered = uFur * smoothstep(0.004, 0.015, vHair);
+  float tuft = vnoise3(lie * vec3(34.0, 90.0, 90.0) + uOwn), hair = vnoise3(lie * vec3(120.0, 520.0, 520.0));
+  float w = whiteAt(p, f, tuft);
+  w = max(w, uMarks.z * 0.85 * smoothstep(0.3, 0.7, mix(0.5, tuft * 0.6 + hair * 0.4, near) + 0.5 * (big - 0.5)) * roanAt(p));
+  if ${is(EAR)} w = 0.0;
+  if ${is(SWITCH)} w = max(uMarks.x, step(0.6, uMarks.y));
+  vec3 c = mix(hideAt(p), whiteHair(), w);
+  c *= (1.0 + near * (0.55 * (tuft - 0.5)) + hairs * 0.5 * (hair - 0.5)) * (1.0 - 0.45 * covered);
+  shine = 0.7 + 0.16 * mid + 0.08 * w - 0.22 * uWet; float bare = 0.0;
+  // Bare skin at the muzzle, wet and finely pebbled, with the nostrils in it.
+  float naked = smoothstep(0.435, 0.452, f.x + 0.35 * max(0.0, -f.y - 0.05) + 0.12 * (f.y + 0.02) + (mid - 0.5) * 0.01) * smoothstep(-0.125, -0.11, f.y);
+  naked = max(naked, smoothstep(0.007, 0.002, abs(f.y + 0.086 + 0.1 * (f.x - 0.4))) * smoothstep(0.35, 0.44, f.x) * 0.7); // the lips
+  vec2 hole = vec2((f.x - 0.484) * 0.8 + (abs(p.z) - 0.058) * 0.5, (abs(p.z) - 0.058) * 0.8 - (f.x - 0.484) * 0.35) / vec2(0.019, 0.012);
+  float nostril = smoothstep(1.25, 0.7, length(hole)) * step(0.4, f.x) * step(-0.06, f.y);
+  c = mix(c, uNose * (0.8 + 0.4 * mid), naked); c = mix(c, vec3(0.006, 0.004, 0.004), nostril); bare = naked;
+  // Skin shows round the eye, and lashes shade it.
+  float eye = length((vec3(f - vec2(${near3(EYE_AT[0])}, ${near3(EYE_AT[1])}), abs(p.z) - ${near3(EYE_AT[2])})) * vec3(1.0, 1.35, 1.0)); c = mix(c, vec3(0.018, 0.014, 0.012), smoothstep(0.038, 0.028, eye) * step(1.0, p.x) * 0.9);
+  // Udder: bare and pink, or dark on a dark cow.
+  float bag = (1.0 - uCalf) * smoothstep(1.06, 0.94, length((p - vec3(${near3(-0.5 + DRAWN_IN)}, 0.58, 0.0)) / vec3(0.185, 0.125, 0.135)));
+  c = mix(c, mix(vec3(0.075, 0.05, 0.043), vec3(0.30, 0.15, 0.115), smoothstep(0.02, 0.05, uHide.r)) * (0.85 + 0.3 * mid), bag * 0.92); bare = max(bare, bag * 0.6);
+  // Hooves, and the mud above them.
+  float fx = p.x > 0.0 ? p.x - 0.5 : p.x + ${near3(0.7 - DRAWN_IN)}, hoof = smoothstep(0.004, -0.004, p.y - 0.078 + 0.32 * fx) * step(abs(p.z), 0.4), mud = mudAt(p);
+  c = mix(c, vec3(0.040, 0.032, 0.026) * (0.7 + 0.6 * vnoise3(p * vec3(20.0, 160.0, 20.0))), hoof); bare = max(bare, hoof);
+  c = mix(c, vec3(0.115, 0.080, 0.052) * (0.7 + 0.5 * tuft) * (1.0 - 0.5 * uWet), mud * 0.75);
+  shine = mix(shine, 0.34, bare); shine = mix(shine, 0.9, mud * 0.7 * (1.0 - uWet));
+  if ${is(EAR)} { c = mix(c, c * 0.8 + vec3(0.05, 0.03, 0.022), 0.4 * smoothstep(0.35, 0.7, tuft)); }
+  if ${is(SWITCH)} { c *= 0.75 + 0.5 * tuft; }
+  if ${is(EYE)} { c = vec3(0.010, 0.006, 0.004); shine = 0.07; }
+  if ${is(TAG)} { c = vec3(0.72, 0.44, 0.03); shine = 0.45; }
+  if ${is(HORN)} { c = mix(vec3(0.42, 0.34, 0.23), vec3(0.06, 0.045, 0.035), smoothstep(0.17, 0.225, abs(p.z)) * 0.85) * (0.85 + 0.3 * tuft); shine = 0.42; }
+  lean = (vec3(tuft, vnoise3(lie * vec3(34.0, 90.0, 90.0) + 40.0 + uOwn), mid) - 0.5) * near * 0.24 * (1.0 - bare);
+  diffuseColor.rgb = c * (1.0 - 0.25 * uWet);
+}`;
 
 // ---- Legs --------------------------------------------------------------------
 
@@ -115,7 +202,8 @@ export class CowModel {
   private readonly bones = new Map<BoneName, THREE.Bone>();
   private readonly fine: THREE.SkinnedMesh; private readonly plain: THREE.SkinnedMesh;
   private readonly legs: Leg[];
-  private readonly breath: { value: number };
+  private readonly hair: THREE.SkinnedMesh;
+  private readonly breath: { value: number }; private readonly build: THREE.Vector3;
   /** Calves are another shape, so growing up takes a new model. */
   readonly calf: boolean;
   private readonly inner: THREE.Group;
@@ -127,18 +215,20 @@ export class CowModel {
   constructor(readonly cow: Cow) {
     const list = BONES.map((b) => { const o = new THREE.Bone(); o.name = b.name; this.bones.set(b.name, o); return o; });
     BONES.forEach((b, i) => { const p = b.parent ? boneAt(b.parent) : [0, 0, 0]; list[i]!.position.set(b.at[0] - p[0]!, b.at[1] - p[1]!, b.at[2] - p[2]!); if (b.parent) this.bones.get(b.parent)!.add(list[i]!); });
-    const body = this.bones.get("body")!, m = coat(cow), inner = this.inner = new THREE.Group();
+    const body = this.bones.get("body")!, look = looksOf(cow), [m, hair] = coat(cow, look), inner = this.inner = new THREE.Group();
     this.calf = cow.calf;
-    this.breath = m.userData.breath as { value: number };
+    this.breath = m.userData.breath as { value: number }; this.build = m.userData.build as THREE.Vector3;
     inner.scale.setScalar(cow.size); inner.add(body); inner.updateMatrixWorld(true);
     // Inverses are worked out with the cow at the origin, unscaled.
     const skeleton = new THREE.Skeleton(list, BONES.map((b) => new THREE.Matrix4().makeTranslation(-b.at[0], -b.at[1], -b.at[2])));
-    const mesh = (fine: boolean): THREE.SkinnedMesh => {
-      const q = new THREE.SkinnedMesh(cowShape(cow.calf, fine), m);
+    const mesh = (shape: THREE.BufferGeometry, m: THREE.Material): THREE.SkinnedMesh => {
+      const q = new THREE.SkinnedMesh(shape, m);
       q.bind(skeleton, new THREE.Matrix4()); q.castShadow = q.receiveShadow = true; q.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.2, 0.7, 0), 1.75);
       inner.add(q); return q;
     };
-    this.fine = mesh(true); this.plain = mesh(false);
+    this.fine = mesh(cowShape(cow.calf, true, look.horns), m); this.plain = mesh(cowShape(cow.calf, false, look.horns), m);
+    this.hair = mesh(furShape(cow.calf), hair); this.hair.castShadow = false;
+    if (cow.calf) this.bones.get("head")!.scale.setScalar(1.12); // all head and ears
     this.root.add(inner); stiffen(this.root);
     const leg = (front: boolean, side: 1 | -1, beat: number): Leg => {
       const names = (front ? ["shoulder", "elbow", "knee", "fetlock"] : ["hip", "stifle", "hock", "hind"]).map((n) => (n + (side > 0 ? "R" : "L")) as BoneName);
@@ -154,7 +244,7 @@ export class CowModel {
     return { x: x + c * a - n * b, z: z + n * a + c * b };
   }
   /** Tidy up after one that has left. */
-  gone(): void { (this.fine.material as THREE.Material).dispose(); this.fine.skeleton.dispose(); }
+  gone(): void { for (const q of [this.fine, this.hair]) (q.material as THREE.Material).dispose(); this.fine.skeleton.dispose(); }
   /** Stand square, all four hooves where they belong. */
   plant(): void { for (const l of this.legs) { const p = this.under(l); l.x = p.x; l.z = p.z; l.step = -1; } }
 
@@ -201,7 +291,8 @@ export class CowModel {
   update(dt: number, close: boolean): void {
     const { cow, legs } = this, b = (n: BoneName): THREE.Bone => this.bones.get(n)!;
     this.inner.scale.setScalar(cow.size);
-    this.fine.visible = close; this.plain.visible = !close;
+    this.fine.visible = this.hair.visible = close; this.plain.visible = !close;
+    this.build.x = girth(cow);
     stand(this.root, cow.pose, 0.6 * cow.size, 0.7 * cow.size, 0.25);
     this.time += dt; const t = this.time;
     this.walk(dt);

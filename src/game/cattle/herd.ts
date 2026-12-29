@@ -27,7 +27,11 @@ export function openPasture(farm: Farm, now?: Rect): Rect | null {
   }) ?? null;
 }
 
-export type Breed = "angus" | "red" | "hereford" | "baldy";
+export type Breed = "angus" | "red" | "hereford" | "baldy" | "simmental" | "charolais" | "shorthorn";
+/** Every breed there is, the commonest ones around here more than once. */
+export const BREEDS: readonly Breed[] = ["angus", "baldy", "charolais", "red", "hereford", "simmental", "angus", "shorthorn", "baldy"];
+/** What a calf looks like: mostly like its mother, but sometimes like the bull. */
+const calfOf = (mother: Cow, id: number): Breed => (chance(id, 31) < 0.7 ? mother.breed : BREEDS[Math.floor(chance(id, 32) * BREEDS.length)]!);
 export type Mood = "graze" | "stand" | "walk" | "lie" | "drink" | "feed";
 /** Something round they walk around, and eat or drink at. */
 interface Trough extends Pt { r: number; kind: "drink" | "feed" | "salt" }
@@ -104,7 +108,7 @@ export class Herd {
     const [tank, hay] = this.troughs as [Trough, Trough], way = { x: x1 - 1, z: this.gate.z };
     this.worn = [{ a: tank, b: tank, half: 3.4 }, { a: hay, b: hay, half: 4.4 }, { a: { x: x1 + 1.5, z: way.z }, b: { x: x1 - 3, z: way.z }, half: 1.9 }, { a: tank, b: hay, half: 0.55 }, { a: way, b: hay, half: 0.5 }];
     this.middle = { x: x0 + (x1 - x0) * 0.68, z: z0 + (z1 - z0) * 0.45 }; this.flow = rnd() * TAU;
-    const breeds: Breed[] = ["angus", "hereford", "baldy", "angus", "red", "hereford", "angus", "baldy"];
+    const breeds: Breed[] = ["angus", "hereford", "baldy", "simmental", "red", "hereford", "charolais", "shorthorn"];
     for (const [i, breed] of breeds.entries()) this.add(new Cow(i + 1, breed, this.open(this.middle, 15), 1170 + rnd() * 170));
     for (const [i, m] of [this.cows[0]!, this.cows[2]!, this.cows[5]!].entries()) this.add(new Cow(20 + i, i === 1 ? "angus" : m.breed, this.open(m.pose, 4), Math.max(170, CATTLE.birth + (today.day - 70) * CATTLE.milk) + rnd() * 60, m));
   }
@@ -139,7 +143,7 @@ export class Herd {
       if (c.weight >= CATTLE.grown) c.grown = true;
     }
     for (const c of [...this.cows]) if (c.grown && day === dueDay(c.id, year) && c.weight > c.full * 0.84 && this.cows.length < CATTLE.most && !this.cows.some((o) => o.mother === c)) {
-      const calf = new Cow(this.fresh(), c.breed, this.open(c.pose, 3, c), CATTLE.birth, c);
+      const id = this.fresh(), calf = new Cow(id, calfOf(c, id), this.open(c.pose, 3, c), CATTLE.birth, c);
       this.add(calf); born.push(calf);
     }
     return { born, fed };

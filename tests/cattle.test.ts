@@ -1,7 +1,7 @@
 /** The herd keeps to its pasture and its own hours, and machines keep out. */
 import { expect, it } from "vitest";
 import { Farm } from "../src/game/farm";
-import { inRect } from "../src/game/cattle/herd";
+import { BREEDS, inRect } from "../src/game/cattle/herd";
 import type { Mood } from "../src/game/cattle/herd";
 import { farm } from "./help/help";
 
@@ -54,4 +54,15 @@ it("moves, or stays away, when an older farm already has something there", () =>
   const g = new Farm(); g.unpack(structuredClone(old));
   expect(g.herd?.land).not.toEqual(first);
   if (g.herd) { at(1, g.herd.land); const k = new Farm(); k.unpack(old); expect(k.herd).toBeNull(); }
+});
+
+it("has calves that mostly take after their mothers, and brings home every breed there is", () => {
+  const h = new Farm().herd!; let like = 0, born = 0; const calves: typeof h.cows = [];
+  for (let year = 1; year < 9; year++) for (let day = 74; day < 136; day++) {
+    h.hay = 30;
+    for (const c of h.newDay(1, year, day).born) { born++; like += Number(c.breed === c.mother!.breed); expect(BREEDS).toContain(c.breed); if (calves.push(c) > 1) h.part(calves.shift()!); }
+  }
+  expect(born).toBeGreaterThan(20);
+  expect(like / born).toBeGreaterThan(0.55); expect(like / born).toBeLessThan(1);
+  expect(new Set(BREEDS).size).toBe(7);
 });
