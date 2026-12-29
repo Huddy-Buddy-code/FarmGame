@@ -97,6 +97,8 @@ Gravel, stony dirt, peeling paint, corrugated tin, galvanized iron, straw and co
 - All of them share one stack of pictures, because the ground shader is at its limit of 16. That's also why the yard's two maps are now one (`tYard`).
 - `propMaterial` puts peeling paint on anything as rough as `WOOD`, by age, and ribs on anything with a roughness of exactly 0.42 (`TIN`, `SHEET`). The same trick picks the photo for `GALV` (grain bins), `HAY`, `CONCRETE` and `FLOOR` (concrete with sawn joints), so use those by name and keep their numbers to themselves.
 
+Machines get their shine in `MachineSkin` (`kit.ts`), and `aged` (0 new, 1 old) drives all the wear: fresh paint is smooth and mirrors a little sky, old paint is chalky and chipped. Bare steel (metal above 0.85) stays bright and only spots with rust as it ages. Dust dulls the shine and mud hides it. The sky in it is worked out from the sky light, not a reflection picture, because of the limit of 16.
+
 ## Sound
 
 `src/sound/` plays real recordings; sources and license are in `src/sound/files/README.md`. The farm's rules know nothing about it: `Sound.update` looks at the farm and the view 20 times a second and adjusts what's playing.

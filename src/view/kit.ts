@@ -171,8 +171,8 @@ const KEPT = 0.32;
 /** Works out what a spot is made of from its finish, and lays the right photo there. Tires are mapped round their own axle. */
 const REAL_GL = /* glsl */ `{
   vec3 Lx = dFdx(vSelf), Ly = dFdy(vSelf), face = abs(normalize(cross(Lx, Ly)));
-  vec2 spoke = vSelf.xy - vHub; bool rubber = vFinish.y < 0.01 && abs(vFinish.z - 0.94) < 0.005, iron = vFinish.x < 0.5 && vFinish.y > 0.45 && vFinish.z > 0.205, /* chrome and bare aluminum stay bright */ coat = vFinish.x > 0.5 || (vFinish.y > 0.3 && !iron);
-  vec2 at, ox, oy; float aged = clamp(uFade / ${KEPT}, 0.0, 1.0);
+  vec2 spoke = vSelf.xy - vHub; bool rubber = vFinish.y < 0.01 && abs(vFinish.z - 0.94) < 0.005, steel = vFinish.x < 0.5 && vFinish.y > 0.85, iron = !steel && vFinish.x < 0.5 && vFinish.y > 0.45 && vFinish.z > 0.205, /* chrome and bare aluminum stay bright */ coat = vFinish.x > 0.5 || (vFinish.y > 0.3 && !iron && !steel);
+  vec2 at, ox, oy;
   if (rubber && face.z < 0.6) { float r = max(0.05, length(spoke)); vec2 t = vec2(-spoke.y, spoke.x) / r; at = vec2(atan(spoke.y, spoke.x) * r, vSelf.z); ox = vec2(dot(Lx.xy, t), Lx.z); oy = vec2(dot(Ly.xy, t), Ly.z); }
   else if (face.z >= max(face.x, face.y)) { at = vSelf.xy; ox = Lx.xy; oy = Ly.xy; }
   else if (face.y > face.x) { at = vSelf.xz; ox = Lx.xz; oy = Ly.xz; }
@@ -188,6 +188,10 @@ const REAL_GL = /* glsl */ `{
       vec2 out_ = spoke / max(r, 0.01); float lean_ = cos(r * k) * step(-0.2, sin(r * k)) * band * 0.8 * seen;
       diffuseColor.rgb *= 1.0 + (0.75 * rib - 0.3 * band) * seen; dent += lean_ * vec2(dot(out_, Lx.xy), dot(out_, Ly.xy));
     }
+  } else if (steel) { // Worn bright, with fine scratches. It only spots with rust as it ages.
+    Shot g = shot(8, at / 1.6, ox / 1.6, oy / 1.6); float spot = smoothstep(0.45, 0.8, g.x * 0.55 + nBig * 0.5) * aged;
+    diffuseColor.rgb = mix(min(diffuseColor.rgb * 1.3, vec3(0.8)) * (0.94 + 0.12 * nBig), vec3(0.12, 0.07, 0.042), spot * 0.7);
+    gloss = 0.45 * spot + 0.1 * aged; dent = -vec2(dot(g.tilt, ox), dot(g.tilt, oy)) * (0.06 + 0.35 * aged);
   } else if (iron) {
     Shot g = shot(8, at / 1.6, ox / 1.6, oy / 1.6); float old_ = smoothstep(0.35, 0.75, g.x * 0.55 + nBig * 0.5) * (0.35 + 0.65 * step(0.1, vFinish.z - 0.28)) * (0.3 + 0.7 * aged);
     vec3 c = diffuseColor.rgb * mix(1.0, clamp(dot(g.c, vec3(0.33)), 0.45, 1.8), 0.35 + 0.4 * aged);
@@ -195,9 +199,9 @@ const REAL_GL = /* glsl */ `{
     gloss = 0.3 * old_ - 0.08 * (1.0 - g.x); dent = -vec2(dot(g.tilt, ox), dot(g.tilt, oy)) * 0.5;
   } else if (coat) { // Paint: smudged, faintly wavy, and chipped through to primer and steel.
     Shot g = shot(7, at / 0.9, ox / 0.9, oy / 0.9), h = shot(8, at / 0.7 + 0.3, ox / 0.7, oy / 0.7);
-    bared = max(smoothstep(0.52, 0.8, g.x), smoothstep(0.8, 0.9, (1.0 - h.x) * 0.45 + nMid * 0.35 + nFine * 0.25)) * (0.45 + 0.4 * aged);
-    diffuseColor.rgb *= clamp(g.c.r, 0.6, 1.5) * (0.92 + 0.16 * h.x); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.155, 0.15), bared);
-    gloss = 0.1 * (nBig - 0.4) + 0.08 * h.x + 0.15 * bared; dent = -vec2(dot(g.tilt, ox), dot(g.tilt, oy)) * 0.5;
+    bared = max(smoothstep(0.52, 0.8, g.x), smoothstep(0.8, 0.9, (1.0 - h.x) * 0.45 + nMid * 0.35 + nFine * 0.25)) * mix(0.04, 1.0, aged);
+    diffuseColor.rgb *= mix(1.0, clamp(g.c.r, 0.6, 1.5) * (0.92 + 0.16 * h.x), 0.15 + 0.85 * aged); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.155, 0.15), bared);
+    gloss = (0.1 * (nBig - 0.4) + 0.08 * h.x) * aged + 0.15 * bared; dent = -vec2(dot(g.tilt, ox), dot(g.tilt, oy)) * (0.04 + 0.5 * aged);
   }
 }`;
 
@@ -237,18 +241,19 @@ export class MachineSkin {
         varying vec3 vFinish; varying vec3 vBody; varying vec3 vSelf; varying vec2 vHub;
         uniform vec3 uPaint; uniform float uFade, uWet, uFrost; float snowed; uniform highp sampler3D uDirt; uniform vec3 uLo; uniform vec3 uSpan;
         ${NOISE}
-        float mudAmt; float rustAmt;
+        float mudAmt, rustAmt, aged, dusty;
         ${SHOT_GL}
         vec2 dent = vec2(0.0); float gloss = 0.0, bared = 0.0; // slope across the screen, change in roughness, and bare metal showing`)
         .replace("#include <color_fragment>", `#include <color_fragment>
+        aged = clamp(uFade / ${KEPT}, 0.0, 1.0);
         float nBig = vnoise3(vSelf * 3.1), nMid = vnoise3(vSelf * 11.0), nFine = vnoise3(vSelf * 37.0);
         if (vFinish.x > 0.5) {
           float grey = dot(uPaint, vec3(0.33));
           vec3 chalk = mix(uPaint, vec3(grey), 0.45) * 0.8 + 0.09;
-          diffuseColor.rgb *= mix(uPaint, chalk, uFade * (0.65 + 0.35 * nBig));
+          diffuseColor.rgb *= mix(uPaint, chalk, aged * aged * 0.6 * (0.65 + 0.35 * nBig));
         }
         { // Oil stain, bleached patches and stone chips.
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))), 0.26) * (0.56 + 0.5 * nBig * (0.6 + 0.6 * nMid)), ${KEPT});
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))), 0.26) * (0.56 + 0.5 * nBig * (0.6 + 0.6 * nMid)), ${KEPT} * mix(0.15, 1.3, aged));
           float chip = smoothstep(0.74, 0.78, nFine * 0.6 + nMid * 0.45) * vFinish.x * (0.35 + 0.65 * uFade);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.038, 0.032), chip * 0.85);
         }
@@ -261,8 +266,10 @@ export class MachineSkin {
         vec3 mud = mix(vec3(0.105, 0.066, 0.04), vec3(0.24, 0.165, 0.105), nMid) * (1.0 - mix(0.25, 0.6, uWet));
         diffuseColor.rgb = mix(diffuseColor.rgb, mud, mudAmt * 0.93);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.23, 0.16) * (1.0 - mix(0.2, 0.65, uWet)), clamp(d * 0.35, 0.0, 0.3) * (1.0 - mudAmt));
+        dusty = clamp(d * 2.2, 0.0, 1.0);
         snowed = uFrost > 0.0 ? smoothstep(0.6, 0.85, abs(normalize(cross(dFdx(vBody), dFdy(vBody))).y)) * smoothstep(0.0, 0.3, uFrost * 1.2 - 0.5 * nBig - 0.25 * nMid) : 0.0; diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW}, snowed);`)
-        .replace("#include <roughnessmap_fragment>", `float roughnessFactor = mix(vFinish.z, 0.75, vFinish.x * uFade * 0.8);
+        .replace("#include <roughnessmap_fragment>", `float roughnessFactor = vFinish.x > 0.5 ? mix(0.2, 0.62, aged) : vFinish.z;
+        roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.6), dusty * 0.8);
         roughnessFactor = clamp(roughnessFactor + gloss, 0.12, 1.0);
         roughnessFactor = mix(roughnessFactor, 0.95 - 0.4 * uWet * mudAmt, max(mudAmt, rustAmt)); roughnessFactor = mix(roughnessFactor, 0.95, snowed);`)
         .replace("#include <metalnessmap_fragment>", `float metalnessFactor = vFinish.y * (1.0 - max(max(mudAmt, rustAmt), snowed));
@@ -270,6 +277,17 @@ export class MachineSkin {
         .replace("#include <normal_fragment_maps>", `
         { vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1) * faceDirection;
           normal = normalize(abs(det) * normal - sign(det) * (dent.x * r1 + dent.y * r2) * (1.0 - 0.8 * max(mudAmt, snowed))); }`);
+      // The sky mirrored in clean paint and bare steel. Worked out from the light that's there, so it costs no extra picture.
+      s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", `
+        #if NUM_HEMI_LIGHTS > 0
+        { float shine = (1.0 - dusty) * (1.0 - max(max(mudAmt, rustAmt), snowed)), steely = step(0.85, vFinish.y);
+          if (shine > 0.01 && (vFinish.x > 0.5 || steely > 0.5)) {
+            vec3 from = normalize(vViewPosition); float up = inverseTransformDirection(reflect(-from, normal), viewMatrix).y, edge = pow(1.0 - clamp(dot(normal, from), 0.0, 1.0), 5.0);
+            vec3 seen = mix(hemisphereLights[0].groundColor * 0.35, hemisphereLights[0].skyColor * mix(1.5, 0.75, smoothstep(0.0, 0.8, up)), smoothstep(-0.12, 0.1, up));
+            outgoingLight += seen * shine * mix(vec3((0.05 + 0.7 * edge) * (1.0 - aged) * (1.0 - bared)), diffuseColor.rgb * 0.5 * (1.0 - 0.6 * aged), steely);
+          } }
+        #endif
+        #include <opaque_fragment>`);
       soften(s);
     };
   }
