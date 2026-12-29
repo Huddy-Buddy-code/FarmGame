@@ -9,13 +9,14 @@ import { STOCK_FLOOR } from "../machines/haulers";
 import { stiffen } from "../land/relief";
 import { bank, bankMesh, banks } from "../land/banks";
 import { CowModel } from "./cow";
+import { FUR_GONE, setFur } from "./cowshape";
 import { Kit, propMaterial, seeded } from "../kit";
 import { GALV, HAY, STEEL, WOOD, roundBale } from "../plants/scenery";
 import { weedLine, weedMesh, weedRing } from "../land/yard";
 import type { Weed } from "../land/yard";
 
 /** Farther out than this, a cow is too small to need every curl. */
-const CLOSE = 42;
+const CLOSE = FUR_GONE;
 /** Barbed wire is too thin to see from very high up, and would only shimmer. */
 const WIRES_GONE = 105;
 /** Old wire gone dull, so it doesn't glitter in a low sun. */
@@ -90,7 +91,7 @@ export class Cattle {
     water.receiveShadow = true;
     this.mat = mat;
     const sale = farm.buildings.find((q) => q.kind === "salebarn");
-    if (sale) for (const [i, [q, s, h]] of [[-4, 7, 0.3], [-2.5, 9, 2.8], [-5, 12.5, 4], [-1.5, 13, 1], [3.4, 6.4, 5]].entries()) this.penned.push(new Cow(200 + i, (["angus", "red", "baldy", "hereford", "angus"] as const)[i]!, { ...outOf(sale, q!, s!), h: h! }, 700 + i * 130));
+    if (sale) for (const [i, [q, s, h]] of [[-4, 7, 0.3], [-2.5, 9, 2.8], [-5, 12.5, 4], [-1.5, 13, 1], [3.4, 6.4, 5]].entries()) this.penned.push(new Cow(200 + i, (["charolais", "red", "baldy", "shorthorn", "simmental"] as const)[i]!, { ...outOf(sale, q!, s!), h: h! }, 700 + i * 130));
     for (const c of [...herd.cows, ...this.penned]) this.bring(c);
     this.group.add(k.build(mat), this.wires, water, weedMesh(weeds, rnd), bankMesh(drifts), this.gate, this.bale);
   }
@@ -113,7 +114,10 @@ export class Cattle {
   /** `dt` is game time and `real` the player's. They amble along at much their own pace, however fast the farm's clock runs. */
   update(farm: Farm, dt: number, real: number, zoom: number, at: { x: number; z: number }): void {
     const own = Math.min(dt, real * 1.6);
-    this.herd.update(own, farm.minutes / 60, season(farm.moment).green);
+    const { green } = season(farm.moment);
+    this.herd.update(own, farm.minutes / 60, green);
+    // They grow a winter coat as the grass dies back, and shed it in spring.
+    setFur(zoom, 1 - green);
     this.wires.visible = zoom < WIRES_GONE;
     this.gate.rotation.y += ((this.herd.gate.open ? 1.45 : 0) - this.gate.rotation.y) * Math.min(1, dt * 1.5);
     const { hay } = this.herd, part = hay <= 0 ? 0 : hay % 1 || 1;

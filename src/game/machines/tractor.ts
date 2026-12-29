@@ -16,7 +16,7 @@ import type { Hand } from "../crew";
 import { Dirt } from "./dirt";
 import { STEP, dubinsLength, dubinsPaths, guiding, joinPaths, straight, wrapPi } from "../driving/dubins";
 import type { PathPoint } from "../driving/dubins";
-import { Cow, packCow, unpackCow } from "../cattle/herd";
+import { BREEDS, Cow, packCow, unpackCow } from "../cattle/herd";
 import type { Stop } from "../cattle/herd";
 import { CATTLE, GROUPS, LOTS, buys, sells } from "../cattle/stock";
 import type { Count, Group } from "../cattle/stock";
@@ -1443,10 +1443,10 @@ export class Tractor {
     yield* this.board(at, load, (c) => { want[c.group]--; herd.part(c); return true; });
   }
   private *buyUp(want: Count): Job {
-    const farm = this.farm, herd = farm.herd!, at = this.stopAt(true)!, load: Cow[] = [], breeds = ["angus", "baldy", "red", "hereford"] as const;
+    const farm = this.farm, herd = farm.herd!, at = this.stopAt(true)!, load: Cow[] = [];
     yield* this.pullUpTo(at);
     for (const g of ["cow", "calf"] as const) for (let i = 0; i < want[g] && load.length < CATTLE.aboard && herd.cows.length + load.length < CATTLE.most; i++) {
-      const id = herd.fresh(load), c = new Cow(id, breeds[id % 4]!, { ...at.inside, z: at.inside.z, h: at.spot.h + Math.PI / 2 }, LOTS[g]! * (0.96 + (id % 7) * 0.013));
+      const id = herd.fresh(load), c = new Cow(id, BREEDS[id % BREEDS.length]!, { ...at.inside, z: at.inside.z, h: at.spot.h + Math.PI / 2 }, LOTS[g]! * (0.96 + (id % 7) * 0.013));
       c.bought = true; load.push(c);
     }
     if (!load.length) { want.cow = want.calf = 0; farm.notice("The pasture's full.", "warn"); return; }

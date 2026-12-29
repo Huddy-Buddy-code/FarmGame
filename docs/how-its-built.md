@@ -96,6 +96,14 @@ The combine's two beacons mean one thing, day or night: it has called a wagon, o
 
 Lights stay in the scene at zero when off, since adding or removing one rebuilds every material. The start of the file swaps in a spot-light loop that skips lights that are off or out of reach; without it the frame rate halves.
 
+## Cattle
+
+`cowshape.ts` is the body and how long the hair grows where (`hairAt`); `cow.ts` is the coat and how she moves.
+- **Hair** is the skin drawn again in up to 10 layers, each a little further out, keeping only the hairs that reach that far. The card repeats the layers itself, so it's one more thing to draw for each cow, not ten. `setFur` draws fewer as you zoom out, and none past `FUR_GONE`. It gets longer as the grass dies back (winter coats).
+- Skin and hair take their color from the same `PATTERN`, so change markings there or the two won't match. `looksOf` picks each cow's markings.
+- Her build (rib, belly, neck) is bent in the shader, not in the shape, so all cows share the same few shapes. Horns do need their own.
+- Move a joint and the numbers in the shader for hooves, udder and eyes have to follow (`DRAWN_IN`, `EYE_AT`).
+
 ## Photo textures
 
 Gravel, stony dirt, peeling paint, corrugated tin, galvanized iron, straw and concrete come from photographs (`src/view/photos.ts`; sources and license in `src/view/photos/README.md`). Everything else is still drawn by the game.
