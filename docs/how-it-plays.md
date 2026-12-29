@@ -118,4 +118,4 @@ Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `mo
 
 ## Testing tools
 
-The **Testing** button (or `Y`), only when the game runs on your own computer (`npm run dev` or `start-game.bat`), never on the website: jump to any day or hour, season buttons, **Finish every job now**, **Add $100,000**, and buttons that bring on any weather. Jumping changes only the date (`Farm.jump`): no wear, and corn looks as it would that day. The menu also shows how fast the game is running, and **Run speed test** flies over the farm at every height and says where it's slow.
+The **Testing** button (or `Y`), on your own computer and on the website alike: jump to any day or hour, season buttons, **Finish every job now**, **Add $100,000**, and buttons that bring on any weather. Jumping changes only the date (`Farm.jump`): no wear, and corn looks as it would that day. The menu also shows how fast the game is running, and **Run speed test** flies over the farm at every height and says where it's slow.
