@@ -9,6 +9,7 @@ The rules of the farm, and where each one lives in the code. How it's built is i
 - **Next day** (in the bar, or `N`) plays on to 7:30 the next morning as fast as the computer can, and everyone works until dark, then starts again at first light (`Controls.nextDay`, `rush`). With nobody busy it just skips the day. Press it again, or `Esc`, to stop.
 - Corn ripens in about 125 days. It starts wet and dries in the field to 15%; wet corn weighs in lighter. From November the stalks go down and it loses more every day.
 - Seen close up, corn and wheat tip back and ride into the header as it cuts them, with bits of leaf and chaff flying. From farther off the crop simply goes.
+- Fields have lush and pale patches, and the pale ones ripen first. That's only for looks, not a sign of yield. Gusts of wind cross the crop as lighter waves, and leaves glow when the sun is low behind them.
 - Goldie the combine holds 240 bushels, a wagon 480, the old bins 4,500. With no wagon around, the combine takes its own load in.
 - **Unloading on the go:** at about 75% full the combine calls a wagon, which drives beside it on the side that's already cut. The wagon stops about 30 m before the end of the row and waits there until the combine has turned and is well into the next one. It can only ride along on every other row, and not on the field edges, where the combine still stops to unload. The numbers are `ROLLING` in `config.ts`.
 - The elevator down the road pays the day's price, lowest from fall to spring and highest in early July.

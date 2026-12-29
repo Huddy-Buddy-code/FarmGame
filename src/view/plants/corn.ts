@@ -17,7 +17,7 @@ import { NOISE } from "../kit";
 import { YAW } from "../seen";
 import { shade } from "../sky/looks";
 import { REAP_GL, reapIs, reaping } from "./reaping";
-import { scatter } from "./scatter";
+import { scatter, wind } from "./scatter";
 import type { Bit } from "./scatter";
 import { BEND, IN_ROW } from "../land/trace";
 
@@ -30,11 +30,15 @@ export const cornIs = {
   uCorn: { value: FIELDS.map(() => new THREE.Vector4()) },
   /** 1 where the crop is wheat, or its stubble. */
   uKind: { value: FIELDS.map(() => 0) },
+  /** The clock the wind blows by. */
+  uGust: wind,
+  /** What the sun adds to leaves it shines through toward the camera, and how much it glances off the ones facing it. The camera always looks the same way, so this is worked out once a frame. */
+  uGlow: { value: new THREE.Vector4() },
 };
 
 const c3 = (hex: string): string => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 /** `cornAt` says how the crop stands at a spot, and sets `wheaty` for the rest if it's wheat; `cornColor` is a leaf (0), stalk (1), tassel (2) or ear (3), `up` the plant from 0 to 1. */
-export const CORN_GL = /* glsl */ `uniform vec4 uBox[${N}], uCorn[${N}]; uniform float uKind[${N}]; float wheaty = 0.0;
+export const CORN_GL = /* glsl */ `uniform vec4 uBox[${N}], uCorn[${N}]; uniform float uKind[${N}], uGust; uniform vec4 uGlow; float wheaty = 0.0;
   vec4 cornAt(vec2 w){ for (int i = 0; i < ${N}; i++) { vec4 b = uBox[i]; if (w.x > b.x && w.x < b.y && w.y > b.z && w.y < b.w) { wheaty = uKind[i]; return uCorn[i]; } } return vec4(0.0); }
   // Height as corn would have it: wheat closes in while it's a third as tall.
   float closes(float tall){ return tall * (1.0 + ${(CORN.tall / WHEAT.tall - 1).toFixed(2)} * wheaty); }
@@ -49,6 +53,7 @@ export const CORN_GL = /* glsl */ `uniform vec4 uBox[${N}], uCorn[${N}]; uniform
     float dry = clamp(ripe * 1.45 - 0.45 * tone * (1.0 - ripe) - up * 0.25 * (1.0 - ripe), 0.0, 1.0);
     vec3 green = mix(mix(${c3("#233c17")}, ${c3("#43612b")}, up), ${c3("#6f8c42")}, young * 0.55);
     vec3 tan_ = mix(${c3("#7f6839")}, ${c3("#b89c66")}, 0.2 + 0.8 * tone);
+    green = mix(green, ${c3("#7d7a35")}, smoothstep(0.42, 0.1, up) * smoothstep(0.45, 0.9, tone) * (1.0 - young) * 0.7); // the lowest leaves go first
     if (part > 0.5 && part < 1.5) { green = mix(${c3("#4c662f")}, ${c3("#728646")}, tone); tan_ = ${c3("#947d4c")}; }
     if (part > 1.5) { green = ${c3("#b09a58")}; tan_ = ${c3("#a38a5c")}; }
     if (part > 2.5) { green = ${c3("#7c9440")}; tan_ = ${c3("#cfb880")}; }
@@ -60,8 +65,15 @@ export const CORN_GL = /* glsl */ `uniform vec4 uBox[${N}], uCorn[${N}]; uniform
   float cornDeep(float up, float tall){ return mix(1.0, 0.24 + 0.86 * smoothstep(0.1, 0.95, up), smoothstep(0.4, 1.8, closes(tall))); }
   // How the shade of a stand drifts across the field. Green corn is patchy; once it has dried it's much more even, with faint streaks along the rows.
   float cornTone(vec2 w, float ripe){ float patches = vnoise(w * 0.09) * 0.6 + vnoise(w * 0.31) * 0.4, swell = vnoise(w * vec2(0.008, 0.02) + 3.0), streak = vnoise(w * vec2(0.012, 0.3)); return 0.5 + (patches - 0.5) * mix(0.5, 0.12, ripe) + ((swell - 0.5) * 0.18 + (streak - 0.5) * 0.24) * ripe; }
+  // How the crop is doing at a spot, 0 to 1 (dark and lush in the low ground, pale on the rises), and the gust going over it. Thin spots ripen first.
+  vec2 cornLook(vec2 w, inout vec4 corn){
+    float lush = smoothstep(0.25, 0.75, vnoise(w * 0.011 + 20.0) * 0.55 + vnoise(w * 0.037 + 40.0) * 0.45);
+    corn.y = clamp(corn.y + (0.5 - lush) * 2.4 * corn.y * (1.0 - corn.y), 0.0, 1.0);
+    return vec2(lush, smoothstep(0.42, 0.82, vnoise(vec2((w.x * 0.92 + w.y * 0.39) * 0.05 - uGust * 0.22, (w.y * 0.92 - w.x * 0.39) * 0.021)))); }
+  // What that does to its color. Bent over, it shows its paler side.
+  vec3 cornTint(vec2 look, float ripe){ return mix(mix(vec3(1.13, 1.05, 0.88), vec3(0.87, 0.93, 0.92), look.x), mix(vec3(1.1, 1.06, 1.0), vec3(0.87, 0.82, 0.78), look.x), ripe) * (1.0 + (look.y - 0.3) * mix(0.13, 0.24, wheaty)); }
   // What a whole stand comes to once single leaves are too small to see.
-  vec3 cornFar(vec4 corn, float tone){ float young = 1.0 - smoothstep(0.1, 0.9, closes(corn.x)); return mix(cornColor(0.7, 0.0, corn.y, tone, young), cornColor(1.0, 2.0, corn.y, 0.5, young), mix(0.1, 0.55, wheaty) * corn.z) * cornDeep(mix(0.66, 0.74, wheaty), corn.x) * mix(vec3(0.72, 0.78, 0.8), vec3(0.76, 0.78, 0.77), wheaty); }`;
+  vec3 cornFar(vec4 corn, float tone){ float young = 1.0 - smoothstep(0.1, 0.9, closes(corn.x)); return mix(cornColor(0.7, 0.0, corn.y, tone, young), cornColor(1.0, 2.0, corn.y, 0.5, young), mix(0.1, 0.55, wheaty) * corn.z) * cornDeep(mix(0.66, 0.74, wheaty), corn.x) * mix(vec3(0.72, 0.78, 0.8), vec3(0.76, 0.78, 0.77), wheaty) * (1.0 + 0.45 * uGlow.rgb); }`;
 
 /** One plant at full height. `aPart` holds: what it is, how high it joins the stalk, how far along it is, and a shade. */
 function plant(rnd: () => number, leaves: number): THREE.BufferGeometry {
@@ -207,6 +219,7 @@ export class CornField {
         keep = (1.0 - wheaty) * step(0.0, landAt(root).r) * step(0.02 + 0.96 * hash21(floor(root * vec2(5.0, 1.25))), nearHere(root)) * step(0.03, corn.x) * step(under.b, 1.2);
         float on = onHeader(root);
         keep *= max(step(2.3, under.g), step(0.5, on));
+        vec2 look = vec2(0.5, 0.0); if (keep >= 0.02) look = cornLook(root, corn);
         float size = corn.x / ${FULL} * (0.9 + 0.16 * vnoise(root * 0.06) + 0.1 * tone), spread = pow(size, 0.55), up = position.y / ${FULL};
         p = position;
         if (aPart.x > 1.5) p = mix(vec3(0.0, aPart.x > 2.5 ? 1.05 : 2.25, 0.0), p, corn.z); // no tassel or ear yet
@@ -215,11 +228,15 @@ export class CornField {
         vec3 n = vec3(cos(aSpot.z) * normal.x + sin(aSpot.z) * normal.z, normal.y, cos(aSpot.z) * normal.z - sin(aSpot.z) * normal.x);
         float gust = sin(uWind * 1.5 + root.x * 0.13 + root.y * 0.09) * 0.6 + sin(uWind * 3.3 + root.x * 0.5 + tone * 3.0) * 0.3;
         float laid = cornLaid(root, corn.w); p.x += p.y * 0.85 * laid * (0.7 + 0.5 * tone); p.z += p.y * 0.35 * laid * (tone - 0.3); p.y *= 1.0 - (0.78 - 0.2 * tone) * laid;
-        p.x += gust * 0.09 * up * up * size * 2.0; p.z += gust * 0.04 * aPart.z * size;
+        p.x += (gust * 0.18 + look.y * 0.16) * up * up * size; p.z += gust * 0.04 * aPart.z * size;
         float carried = rideIn(on, root, p, 0.0);
         lift = max(0.0, under.r) * 0.5 + carried;
-        // Leaves facing the sun are a little brighter.
-        tint = cornColor(up, aPart.x, corn.y, fract(aPart.w + tone * 0.6), 1.0 - smoothstep(0.1, 0.9, corn.x)) * mix(cornDeep(up, corn.x), 1.6, rode) * (0.74 + 0.36 * abs(dot(normalize(n), uSun)));`,
+        tint = cornColor(up, aPart.x, corn.y, fract(aPart.w + tone * 0.6), 1.0 - smoothstep(0.1, 0.9, corn.x)) * mix(cornDeep(up, corn.x), 1.6, rode) * cornTint(look, corn.y);
+        // Leaves facing the sun are brighter. The ones it's behind let some through, yellower, and a few catch it like satin.
+        vec3 flat_ = normalize(n * vec3(1.0, 0.5, 1.0)), eye = normalize(cameraPosition - vec3(root.x, p.y, root.y)); float lit = dot(flat_, uSun), leaf = step(aPart.x, 0.5), open = smoothstep(0.35, 0.9, up);
+        float through = leaf * smoothstep(0.02, -0.12, lit * sign(dot(flat_, eye)));
+        tint *= mix(vec3(0.72 + 0.44 * abs(lit)), mix(vec3(1.5, 1.42, 0.62), vec3(1.34, 1.12, 0.78), corn.y) * (0.6 + 0.55 * open), through);
+        tint += vec3(0.20, 0.23, 0.19) * leaf * open * (1.0 - 0.6 * corn.y) * pow(abs(dot(flat_, normalize(uSun + eye))), 18.0);`,
     });
     // It carries its own shade, the same at every distance. The shadow map would darken only the near plants.
     this.near.receiveShadow = false;
@@ -234,6 +251,7 @@ export class CornField {
         float on = onHeader(root);
         if (on > 0.0) stands = step(0.03, corn.x) * step(under.b, 1.2); // on the head, though its ground is already cut
         keep = wheaty * step(0.0, landAt(root).r) * step(0.02 + 0.96 * hash21(floor(root * vec2(5.0, 4.0))), nearHere(root)) * max(stands, stub);
+        vec2 look = vec2(0.5, 0.0); if (keep >= 0.02) look = cornLook(root, corn);
         float size = corn.x / ${SHORT} * (0.92 + 0.14 * vnoise(root * 0.06) + 0.08 * tone), up = position.y / ${SHORT};
         p = position;
         if (stands < 0.5) { size = 1.0; up *= 0.6; p = aPart.x > 0.5 && aPart.x < 1.5 ? vec3(p.x, p.y * (0.16 + 0.07 * tone) * (1.0 - 0.7 * smoothstep(0.2, 0.5, under.b)), p.z) : vec3(0.0); }
@@ -246,11 +264,11 @@ export class CornField {
         // Wind runs over it in slow waves.
         float gust = sin(uWind * 1.3 + root.x * 0.21 + root.y * 0.13) * 0.6 + sin(uWind * 2.7 + root.x * 0.6 + tone * 2.0) * 0.25;
         float laid = cornLaid(root, corn.w) * stands; p.x += p.y * 0.85 * laid * (0.7 + 0.5 * tone); p.z += p.y * 0.35 * laid * (tone - 0.3); p.y *= 1.0 - (0.75 - 0.2 * tone) * laid;
-        p.x += gust * 0.07 * up * up * size * stands;
+        p.x += (gust * 0.06 + look.y * 0.2) * up * up * size * stands;
         float carried = stands > 0.5 ? rideIn(on, root, p, 1.0) : 0.0;
         lift = max(0.0, under.r) * 0.5 - (1.0 - stands) * uDeep + carried;
         float shown = fract(aPart.w + tone * 0.6);
-        tint = stands > 0.5 ? cornColor(up, aPart.x, corn.y, shown, 1.0 - smoothstep(0.1, 0.9, closes(corn.x))) * mix(cornDeep(up, corn.x), 1.6, rode) * (0.9 + 0.2 * shown) : wheatColor(1.0, 1.0, 1.0, shown, 0.0) * (0.45 + 3.4 * p.y);`,
+        tint = stands > 0.5 ? cornColor(up, aPart.x, corn.y, shown, 1.0 - smoothstep(0.1, 0.9, closes(corn.x))) * mix(cornDeep(up, corn.x), 1.6, rode) * (0.9 + 0.2 * shown) * cornTint(look, corn.y) * (1.0 + uGlow.rgb * up * (0.5 + shown)) : wheatColor(1.0, 1.0, 1.0, shown, 0.0) * (0.45 + 3.4 * p.y);`,
     });
     this.stems.receiveShadow = false;
 
@@ -258,19 +276,21 @@ export class CornField {
     card.setAttribute("position", new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3)); card.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); card.setIndex([0, 1, 2, 0, 2, 3]);
     /** Upright cards along every row. `round` has the ones that follow the edges of the fields: where they stand and how wide they are. */
     const cards = (size: number, long: number, apart: number, shows: string, round?: Bit[], between = false): THREE.Mesh => {
-      const cols = Math.round(size / long), rows = Math.round(size / apart), varying = "varying vec3 vRow; varying vec2 vRoot, vSide; varying float vKind, vOdd;", wide = round ? "aSpot.z" : f1(long);
+      const cols = Math.round(size / long), rows = Math.round(size / apart), varying = "varying vec3 vRow; varying vec2 vRoot, vSide; varying float vKind, vOdd; varying vec4 vLook;", wide = round ? "aSpot.z" : f1(long);
       return scatter({
         across: size, count: round?.length ?? cols * rows, where: this.standing, tall: 16, shape: card, upright: true, fade: "", shadow: true, noShadow: between ? "true" : round ? "aMore.y > 0.5" : `mod(floor(root.y / ${f1(apart)}), 2.0) > 0.5`, uniforms: { ...cornIs, tRow: photo, tUp: photoUp },
         head: `${varying} ${CORN_GL}`, fragmentHead: `${varying} uniform sampler2D tRow, tUp; uniform vec3 uAt; ${NOISE} ${CORN_GL} ${LEVELS}`,
         place: (i) => round?.[i] ?? bit(((i % cols) + 0.5) * long, (Math.floor(i / cols) + (between ? 1 : 0.5)) * apart),
         vertex: /* glsl */ `vec4 corn = cornAt(root);
           keep = step(0.03, corn.x)${between ? " * wheaty" : ""}; vKind = wheaty; vOdd = aMore.y;
+          // All this drifts slowly enough to work out at the corners, instead of at every dot.
+          vec2 here = root + vec2(position.x * ${wide}, 0.0), look = cornLook(here, corn); vLook = vec4(cornTint(look, corn.y), cornTone(here, corn.y));
           float size = corn.x / ${FULL} * (0.94 + 0.16 * vnoise(root * 0.06) + 0.05 * tone);
           p = vec3(position.x * ${wide}, mix(${LOW.toFixed(2)}, ${HIGH.toFixed(2)}, position.y) * size, (tone - 0.5) * 0.1);
           vSide = vec2(position.x, ${wide});
           vRow = vec3(position.x * ${wide} / ${f1(ROW_LONG)} + floor(tone * 15.0) / 15.0, position.y * 0.248 + 0.001 + 0.25 * step(corn.y, 0.35 + 0.3 * tone) + 0.5 * wheaty, tone); vMore = corn; vRoot = root + p.xz;
           p.y *= 1.0 - 0.72 * cornLaid(root + p.xz, corn.w);
-          p.x += sin(uWind * 1.5 + root.x * 0.13 + root.y * 0.09) * 0.12 * position.y * position.y * size;`,
+          p.x += sin(uWind * 1.5 + root.x * 0.13 + root.y * 0.09) * 0.12 * position.y * position.y * size + look.y * 0.16 * position.y * position.y * size;`,
         // Gone where it's been cut, driven down, or never planted. No tassels before their time.
         cutout: /* glsl */ `wheaty = vKind; vec4 row = texture2D(tRow, vRow.xy), kind = texture2D(tUp, vRow.xy) / max(row.a, 0.01); float finest = length(fwidth(vRoot));
           // From far off the gaps between leaves close up. Pinholes there would only glitter.
@@ -287,10 +307,12 @@ export class CornField {
           row.rgb /= row.a; kind = clamp(kind, 0.0, 1.0);
           // Single leaves blur into the stand as they get too small to see.
           float apartC = length(cameraPosition - vec3(vRoot.x, 1.5, vRoot.y)), blurC = smoothstep(60.0, 260.0, apartC);
-          float toneC = mix(fract(row.b + vRow.z * 0.6 + floor(vRoot.x / 0.21) * 0.37), cornTone(vRoot, vMore.y), blurC), young = 1.0 - smoothstep(0.1, 0.9, closes(vMore.x));
+          float toneC = mix(fract(row.b + vRow.z * 0.6 + floor(vRoot.x / 0.21) * 0.37), vLook.a, blurC), young = 1.0 - smoothstep(0.1, 0.9, closes(vMore.x));
           vec3 inkC = cornColor(row.g, 0.0, vMore.y, toneC, young) * max(0.0, 1.0 - kind.r - kind.g - kind.b) + cornColor(row.g, 1.0, vMore.y, toneC, young) * kind.r + cornColor(row.g, 2.0, vMore.y, toneC, young) * kind.g + cornColor(row.g, 3.0, vMore.y, toneC, young) * kind.b;
+          // Some leaves have the sun behind them, and some catch it.
+          inkC *= 1.0 + uGlow.rgb * row.g * 1.7 * smoothstep(0.35, 0.9, row.b); inkC += vec3(0.075, 0.085, 0.07) * uGlow.a * smoothstep(0.7, 0.95, row.b) * smoothstep(0.4, 0.9, row.g) * (1.0 - 0.6 * vMore.y);
           // A lone wheat card shows its dark foot as a fleck, so that lightens with distance.
-          diffuseColor.rgb = mix(inkC * cornDeep(mix(row.g, 0.75, wheaty * smoothstep(45.0, 110.0, apartC)), vMore.x) * row.r, cornFar(vMore, toneC), blurC * 0.8);`,
+          diffuseColor.rgb = mix(inkC * cornDeep(mix(row.g, 0.75, wheaty * smoothstep(45.0, 110.0, apartC)), vMore.x) * row.r, cornFar(vMore, toneC), blurC * 0.8) * vLook.rgb;`,
       });
     };
     const cell = "hash21(floor(vRoot * vec2(5.0, 1.25)))", clump = "hash21(floor(vRoot * vec2(1.0, 1.25)) + 3.0)";
@@ -304,6 +326,9 @@ export class CornField {
 
   update(farm: Farm, zoom: number): void {
     reaping(farm);
+    // The camera looks away from (sin YAW, cos YAW). Low sun ahead of it shines through the crop; behind it, it glances off.
+    const sun = shade.uSun.value, ahead = -(sun.x * Math.sin(YAW) + sun.z * Math.cos(YAW)), day = shade.uDay.value, through = THREE.MathUtils.smoothstep(ahead, -0.1, 0.6) * day;
+    cornIs.uGlow.value.set(0.42 * through, 0.3 * through, -0.12 * through, THREE.MathUtils.smoothstep(-ahead, -0.3, 0.7) * day);
     let any = false, corn = false, wheat = false;
     farm.soils.forEach((s, i) => {
       const c = s.stand(farm.moment), v = cornIs.uCorn.value[i]!, w = s.crop === "wheat";
