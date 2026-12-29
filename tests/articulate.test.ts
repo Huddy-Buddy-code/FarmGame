@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { MOST_BEND, rollOn } from "../src/game/driving/articulate";
 import type { Rolled } from "../src/game/driving/articulate";
 import type { Tractor } from "../src/game/machines/tractor";
-import { farm, gap } from "./help/help";
+import { dayOf } from "../src/game/crops/crop";
+import { farm, gap, plantNow } from "./help/help";
 
 const HALF = 2.1;
 /** Both axles: where each is, and which way its tires point. */
@@ -72,6 +73,25 @@ describe("tractors that steer with their front wheels", () => {
     expect(roll[0]).toBeGreaterThan(1500);
     for (const i of [0, 1]) expect(slid[i]! / roll[i]!).toBeLessThan(0.002);
     expect(sharp).toBe(0);
+    expect(most).toBeLessThan(1);
+    expect(working).toBeLessThan(0.3);
+  });
+
+  it.each(["row", "harvester"] as const)("%s combine: harvests without its tires sliding, steering from the back", (make) => {
+    const { f } = farm(); f.money = 1e6;
+    plantNow(f, "corner", dayOf(5, 1)); f.day = dayOf(10, 20);
+    const t = make === "row" ? f.tractors.find((q) => q.combine)! : f.buy("harvester") as Tractor, base = -t.spec.wheelbase, roll = [0, 0], slid = [0, 0];
+    t.fuel = t.spec.tankGal; t.give({ kind: "harvest", field: "corner" });
+    let was: Rolled | null = null, most = 0, working = 0;
+    for (let s = 0; s < 700; s += 1 / 30) {
+      f.update(1 / 30);
+      const now = t.rolled!, off = gap(now, t.pose), at = (p: Rolled) => both({ ...p, bend: -p.bend }, base);
+      if (was) { const [p, q] = [at(was), at(now)]; for (const i of [0, 1]) { const [on, side] = moved(p[i]!, q[i]!); roll[i]! += on; slid[i]! += side; } }
+      most = Math.max(most, off); if (t.cutting) working = Math.max(working, off);
+      was = now;
+    }
+    expect(roll[0]).toBeGreaterThan(500);
+    for (const i of [0, 1]) expect(slid[i]! / roll[i]!).toBeLessThan(0.002);
     expect(most).toBeLessThan(1);
     expect(working).toBeLessThan(0.3);
   });

@@ -233,7 +233,7 @@ export class Tractor {
   /** Gallons in a pickup's bed tank. */
   bed = 0;
   readonly input = { throttle: 0, steer: 0 };
-  /** How a tractor really rolls along behind the driving, for drawing it and its tracks. Combines keep to their line. */
+  /** How a tractor really rolls along behind the driving, for drawing it and its tracks. */
   rolled: Rolled | null = null;
   /** The bend or lock each point of the path it's on calls for, the one it called for a step ago, and where it was then. */
   private bends: { path: PathPoint[]; at: Float32Array } | null = null;
@@ -1516,7 +1516,7 @@ export class Tractor {
       const bend = path[Math.min(path.length - 1, i + 36)]!.k, brake = Math.sqrt(2 * this.spec.accel * (total - s)) + 0.4;
       let want = this.stalled || this.holding ? 0 : Math.min((Math.abs(bend) > 0.05 ? Math.min(cap, 5) : cap) * this.power, down || coast ? cap : brake);
       // It turns its wheels, or its joint, before it sets off.
-      if (!this.combine && Math.abs(this.speed) < 1 && this.rolled && this.along < 0.3 && Math.abs(this.wanted - this.rolled.bend) > 0.1 && this.bends?.path === path) want = 0;
+      if (Math.abs(this.speed) < 1 && this.rolled && this.along < 0.3 && Math.abs(this.wanted - this.rolled.bend) > 0.1 && this.bends?.path === path) want = 0;
       if (pace && !over) { const v = pace(dt); if (v === null) over = true; else want = Math.min(want, v); }
       if (until?.()) over = true;
       if (over) { want = 0; if (Math.abs(this.speed) < 0.05) break; }
@@ -1568,7 +1568,7 @@ export class Tractor {
     if (this.hand && this.order && !this.rainedOff) this.farm.crew.worked(this.hand, dt / 3600, this.cutting);
 
     // Tool up and down. A plow rolls over at the top, ready for the next pass.
-    if (!this.combine) this.rollAlong(dt);
+    this.rollAlong(dt);
     const p = this.tool;
     if (p?.trails) this.trail(p, dt);
     else if (p) {
@@ -1643,13 +1643,13 @@ export class Tractor {
       if (snowy ? Math.abs(tr.seed + 1 + this.farm.sky.fell) > 0.15 : tr.seed < 0) { tr.seed = snowy ? -1 - this.farm.sky.fell : 0; tr.open = -1; }
       marks.lay(tr, ax, az, bx, bz, time);
     };
-    // Front tires roll where the front half points, or where they're steered.
+    // The tires that steer roll where they're pointed, or where the front half is. A combine's are at the back, and turn the other way.
     const { half, rolled } = this, base = this.stance, at = (w: Tire, dz: number): [number, number] => {
       let q: Pose = base, dx = w.dx;
       if (half && rolled && dx > half) { q = { ...ahead(rolled, half), h: rolled.h + rolled.bend }; dx -= half; }
       const c = Math.cos(q.h), n = Math.sin(q.h);
-      const hub = !half && rolled && dx > 1 ? w.dz : 0;
-      if (hub) { const a = q.h + rolled!.bend, off = dz - hub; return [q.x + c * dx - n * hub - Math.sin(a) * off, q.z + n * dx + c * hub + Math.cos(a) * off]; }
+      const hub = !half && rolled && Math.abs(dx) > 1 ? w.dz : 0;
+      if (hub) { const a = q.h + Math.sign(dx) * rolled!.bend, off = dz - hub; return [q.x + c * dx - n * hub - Math.sin(a) * off, q.z + n * dx + c * hub + Math.cos(a) * off]; }
       return [q.x + c * dx - n * dz, q.z + n * dx + c * dz];
     };
     this.tires.forEach((w, i) => roll(this.wheels[i]!, ...at(w, w.dz - w.w / 2), ...at(w, w.dz + w.w / 2)));
@@ -1745,12 +1745,12 @@ export class Tractor {
     this.steer += clamp(this.input.steer * limit - this.steer, -this.spec.steerRate * dt, this.spec.steerRate * dt);
 
     if (this.half) { this.bendByHand(dt); return; }
-    if (!this.combine && this.rolled && apart(this.rolled, this.pose) < 3) this.pose = { x: this.rolled.x, z: this.rolled.z, h: this.rolled.h };
+    if (this.rolled && apart(this.rolled, this.pose) < 3) this.pose = { x: this.rolled.x, z: this.rolled.z, h: this.rolled.h };
     const h = this.pose.h + ((this.speed * Math.tan(this.steer)) / this.spec.wheelbase) * dt;
     const next = { x: this.pose.x + Math.cos(h) * this.speed * dt, z: this.pose.z + Math.sin(h) * this.speed * dt, h };
     if (this.farm.bumps(this, next)) { this.speed = 0; return; }
     this.pose = next;
-    if (!this.combine) this.rolled = { ...next, bend: this.steer };
+    this.rolled = { ...next, bend: this.steer };
   }
 
   /** The wheel turns the joint, and the joint turns both halves. */

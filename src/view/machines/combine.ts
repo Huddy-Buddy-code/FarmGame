@@ -18,8 +18,6 @@ import type { Machine } from "./machines";
 import { wheel } from "./wheels";
 
 const lerp = THREE.MathUtils.lerp, ease = (t: number): number => t * t * (3 - 2 * t);
-/** How far the back wheels are drawn turned: any further and they'd be in the frame. */
-const SHOWN_LOCK = 0.6;
 
 /** A header for corn or for wheat: what's drawn, the parts that turn, the reel if it has one, and how it folds, if it does. */
 export interface Head { group: THREE.Object3D; spin: THREE.Object3D[]; reel?: THREE.Object3D[]; fold?: (open: number) => void }
@@ -49,6 +47,8 @@ export class CombineModel implements Machine {
   private readonly heads: Record<Crop, Head>;
   private readonly auger: THREE.Mesh;
   private readonly big: THREE.Object3D[] = [];
+  /** Where each hub was last. */
+  private readonly hubs: { x: number; z: number }[] = [];
   private readonly small: { pivot: THREE.Group; wheel: THREE.Object3D }[] = [];
   private readonly load: THREE.Mesh;
   readonly skin: MachineSkin;
@@ -93,10 +93,12 @@ export class CombineModel implements Machine {
 
   update(dt: number, real: number, time: number, night: number): void {
     const t = this.unit, plan = this.plan, { big, small } = plan, tank = t.tool!, full = tank.grain / tank.room;
-    stand(this.root, t.pose, 1, t.spec.wheelbase, 1.2);
-    for (const w of this.big) w.rotation.z -= (t.speed * dt) / big.r;
-    for (const f of this.small) { f.wheel.rotation.z -= (t.speed * dt) / small.r; f.pivot.rotation.y = THREE.MathUtils.clamp(t.steer, -SHOWN_LOCK, SHOWN_LOCK); } // steers from the back
-    this.shape.steering.rotation.z = t.steer * 4;
+    stand(this.root, t.stance, 1, t.spec.wheelbase, 1.2);
+    // It steers from the back. Each wheel turns by the ground its own hub has covered.
+    const lock = t.rolled?.bend ?? 0;
+    this.big.forEach((w, i) => this.spin(i, w, 0, w.position.z, 0, big.r));
+    this.small.forEach((f, i) => { f.pivot.rotation.y = lock; this.spin(this.big.length + i, f.wheel, small.x, f.pivot.position.z, -lock, small.r); });
+    this.shape.steering.rotation.z = lock * 4;
     this.shake += ((t.engineOn ? 1 : 0) - this.shake) * Math.min(1, dt * 4);
     this.body.position.y = Math.sin(time * 39) * 0.005 * this.shake;
     this.body.rotation.x = Math.sin(t.pose.x * 0.9 - t.pose.z * 1.7) * 0.006 * Math.min(1, Math.abs(t.speed) / 3);
@@ -119,6 +121,12 @@ export class CombineModel implements Machine {
     this.lamps.update(real, t.engineOn && night > DUSK, t.signaling);
     this.decal.set(t.name, t.fade); this.skin.update(t.paint, t.fade);
     this.exhaust.set(...this.shape.smoke).applyMatrix4(this.root.matrixWorld);
+  }
+
+  private spin(i: number, w: THREE.Object3D, on: number, side: number, turned: number, r: number): void {
+    const p = this.unit.stance, c = Math.cos(p.h), s = Math.sin(p.h), x = p.x + c * on - s * side, z = p.z + s * on + c * side, was = this.hubs[i], h = p.h + turned;
+    if (was) { const d = (x - was.x) * Math.cos(h) + (z - was.z) * Math.sin(h); if (Math.abs(d) < 20) w.rotation.z -= d / r; }
+    this.hubs[i] = { x, z };
   }
 
   /** The grain fits the tank: narrow at the bottom, and spreading as it comes up between the flared sides. */
