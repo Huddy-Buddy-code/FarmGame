@@ -13,10 +13,10 @@ export class Finish {
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   private readonly cam = new THREE.Camera();
   private readonly picture = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.FloatType) });
-  private readonly contact = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
+  private readonly contact = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, format: THREE.RedFormat });
   private readonly u = {
     tPic: { value: this.picture.texture }, tDepth: { value: this.picture.depthTexture }, tContact: { value: this.contact.texture },
-    uUnproj: { value: new THREE.Matrix4() }, uWorld: { value: new THREE.Matrix4() }, uHalf: { value: new THREE.Vector2() }, uFull: { value: new THREE.Vector2() }, uPx: { value: 1 },
+    uUnproj: { value: new THREE.Matrix4() }, uWorld: { value: new THREE.Matrix4() }, uHalf: { value: new THREE.Vector2() }, /** The share of the pictures in use. */ uUsed: { value: new THREE.Vector2(1, 1) }, uHalfUsed: { value: new THREE.Vector2(1, 1) }, uFull: { value: new THREE.Vector2() }, uPx: { value: 1 },
     uFocus: { value: new THREE.Vector4() }, uTime: { value: 0 }, uHaze: { value: new THREE.Color() }, uFar: { value: 1 }, uExposure: { value: 1 },
     uSat: { value: 1 }, uContrast: { value: 1 }, uTint: { value: new THREE.Color() }, uClouds: { value: 0 }, uFaded: { value: 0 }, uDay: { value: 1 },
     /** What's in the air: rain, snow, fog and wind, then how far the view has slid, how fine to draw it, and lightning. */
@@ -24,9 +24,9 @@ export class Finish {
   };
   private readonly shadeMat = new THREE.ShaderMaterial({
     uniforms: this.u, vertexShader: VERT, depthTest: false, depthWrite: false, toneMapped: false,
-    fragmentShader: /* glsl */ `varying vec2 vUv; uniform sampler2D tDepth; uniform mat4 uUnproj; uniform vec2 uHalf, uFull; uniform float uPx;
+    fragmentShader: /* glsl */ `varying vec2 vUv; uniform sampler2D tDepth; uniform mat4 uUnproj; uniform vec2 uHalf, uFull, uUsed; uniform float uPx;
       // Work from the exact spot each depth was taken at. Anywhere between, sloping ground seems to shade itself, in stripes.
-      vec3 at(vec2 uv){ uv = (floor(uv * uFull) + 0.5) / uFull; vec4 p = uUnproj * vec4(vec3(uv, texture2D(tDepth, uv).x) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+      vec3 at(vec2 uv){ uv = (floor(uv * uFull) + 0.5) / uFull; vec4 p = uUnproj * vec4(vec3(uv, texture2D(tDepth, uv * uUsed).x) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
       void main(){
         vec2 px = 1.0 / uHalf; vec3 p = at(vUv);
         vec3 r = at(vUv + vec2(px.x, 0.0)) - p, l = p - at(vUv - vec2(px.x, 0.0)), u = at(vUv + vec2(0.0, px.y)) - p, d = p - at(vUv - vec2(0.0, px.y));
@@ -43,7 +43,7 @@ export class Finish {
   });
   private readonly gradeMat = new THREE.ShaderMaterial({
     uniforms: this.u, vertexShader: VERT, depthTest: false, depthWrite: false,
-    fragmentShader: /* glsl */ `varying vec2 vUv; uniform sampler2D tPic, tDepth, tContact; uniform mat4 uWorld; uniform vec2 uHalf; uniform vec3 uHaze, uTint; uniform vec4 uFocus;
+    fragmentShader: /* glsl */ `varying vec2 vUv; uniform sampler2D tPic, tDepth, tContact; uniform mat4 uWorld; uniform vec2 uHalf, uUsed, uHalfUsed; uniform vec3 uHaze, uTint; uniform vec4 uFocus;
       uniform float uTime, uFar, uExposure, uSat, uContrast, uClouds, uFaded, uDay, uFine, uFlash; uniform vec4 uAir; uniform vec2 uSlide, uFull; ${NOISE}
       // One sheet of falling streaks. The size is how many fit up the window.
       float streaks(vec2 p, float size, float speed, float slant, float much){
@@ -56,11 +56,14 @@ export class Finish {
         vec2 c = floor(p); float k = hash21(c + size); vec2 at_ = 0.25 + 0.5 * vec2(hash21(c + 1.7), hash21(c + 4.1)); float r = 0.025 + 0.05 * hash21(c + 9.0), px = 1.4 * size / uFull.y;
         return step(k, much) * smoothstep(r + px, r - px, length(fract(p) - at_)); }
       void main(){
-        float z = texture2D(tDepth, vUv).x; vec4 w4 = uWorld * vec4(vec3(vUv, z) * 2.0 - 1.0, 1.0); vec3 w = w4.xyz / w4.w;
-        float ao = 0.0; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) ao += texture2D(tContact, vUv + (vec2(float(i), float(j)) - 1.5) / uHalf).r; ao /= 16.0;
-        vec3 c = texture2D(tPic, vUv).rgb * mix(vec3(0.16, 0.13, 0.11), vec3(1.0), ao);
-        float cloud = smoothstep(0.35, 0.7, fbm(w.xz * 0.0065 + uTime * vec2(0.012, 0.005)));
-        c *= 1.0 - uClouds * cloud * 0.75 * uDay;
+        float z = texture2D(tDepth, vUv * uUsed).x; vec4 w4 = uWorld * vec4(vec3(vUv, z) * 2.0 - 1.0, 1.0); vec3 w = w4.xyz / w4.w;
+        // The average of a square of 4 by 4 dots, read in 9 goes by letting the card blend neighbors.
+        vec2 t_ = vUv * uHalf - 2.0, b_ = floor(t_), f_ = t_ - b_; vec2 most_ = uHalf - 0.5, at0 = min(b_ + 0.5 + 1.0 / (2.0 - f_), most_) / uHalf * uHalfUsed, at1 = min(b_ + 3.0, most_) / uHalf * uHalfUsed, at2 = min(b_ + 4.5, most_) / uHalf * uHalfUsed; vec3 wx = vec3(2.0 - f_.x, 2.0, f_.x), wy = vec3(2.0 - f_.y, 2.0, f_.y);
+        float ao = (dot(wx, vec3(texture2D(tContact, at0).r, texture2D(tContact, vec2(at1.x, at0.y)).r, texture2D(tContact, vec2(at2.x, at0.y)).r)) * wy.x
+          + dot(wx, vec3(texture2D(tContact, vec2(at0.x, at1.y)).r, texture2D(tContact, at1).r, texture2D(tContact, vec2(at2.x, at1.y)).r)) * wy.y
+          + dot(wx, vec3(texture2D(tContact, vec2(at0.x, at2.y)).r, texture2D(tContact, vec2(at1.x, at2.y)).r, texture2D(tContact, at2).r)) * wy.z) / 16.0;
+        vec3 c = texture2D(tPic, min(vUv, 1.0 - 0.5 / uFull) * uUsed).rgb * mix(vec3(0.16, 0.13, 0.11), vec3(1.0), ao);
+        if (uClouds * uDay > 0.0) c *= 1.0 - uClouds * smoothstep(0.35, 0.7, fbm(w.xz * 0.0065 + uTime * vec2(0.012, 0.005))) * 0.75 * uDay;
         float far = distance(w.xz, uFocus.xz);
         c = mix(c, uHaze * (0.04 + 0.5 * uDay), (1.0 - exp(-pow(max(far / uFocus.w - 60.0, 0.0) / uFar, 1.35))) * 0.92);
         // Fog lies on the land in slow banks, with treetops and roofs standing out of it.
@@ -89,6 +92,9 @@ export class Finish {
       }`,
   });
 
+  /** How finely the land is drawn, where 1 is every dot of the screen. See pace.ts. */
+  sharp = 1;
+
   constructor() { this.quad.frustumCulled = false; this.scene.add(this.quad); }
 
   /** What's falling and drifting. From very high up, single drops and flakes are too much. */
@@ -107,8 +113,11 @@ export class Finish {
   render(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, focus: THREE.Vector3, zoom: number, time: number, day: number): void {
     const size = r.getDrawingBufferSize(new THREE.Vector2()), u = this.u;
     if (this.picture.width !== size.x || this.picture.height !== size.y) { this.picture.setSize(size.x, size.y); this.contact.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2)); }
-    u.uFull.value.copy(size); u.uHalf.value.set(this.contact.width, this.contact.height);
-    u.uPx.value = this.contact.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    // Drawn a little small when the card can't keep up, in a corner of the same picture, since a new one would take time to make.
+    const w = Math.round(size.x * this.sharp), h = Math.round(size.y * this.sharp), hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
+    for (const [t, x, y] of [[this.picture, w, h], [this.contact, hw, hh]] as const) { t.viewport.set(0, 0, x, y); t.scissor.set(0, 0, x, y); t.scissorTest = true; }
+    u.uFull.value.set(w, h); u.uHalf.value.set(hw, hh); u.uUsed.value.set(w / size.x, h / size.y); u.uHalfUsed.value.set(hw / this.contact.width, hh / this.contact.height);
+    u.uPx.value = hh / (2 * Math.tan((camera.fov * Math.PI) / 360));
     u.uUnproj.value.copy(camera.projectionMatrixInverse);
     u.uWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     u.uFocus.value.set(focus.x, focus.y, focus.z, Math.max(1, zoom / 170)); u.uTime.value = time; u.uDay.value = day;

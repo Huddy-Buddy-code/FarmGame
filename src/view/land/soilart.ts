@@ -152,7 +152,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
       float lodS; float amp;
       // Two layers of the same square, one turned and shrunk, so the repeat never shows.
       float clod(vec2 p, float lod){ return 0.62 * textureLod(tSoil, p / ${TILE.toFixed(1)}, lod).r + 0.38 * textureLod(tSoil, TURN * p / 2.1 + 0.37, lod + 0.6).r; }
-      float relief(vec2 p){ return ground(p, 0.0) + amp * clod(p, lodS); }
+      float relief(vec2 p){ return ground(p, 0.0) + (amp > 0.0 ? amp * clod(p, lodS) : 0.0); }
       vec2 slopeAll; float roughV; float sunlit; float nook; float roofed;`)
       .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
         vec2 w0 = vW.xz, dx = dFdx(w0), dy = dFdy(w0); float px = max(length(dx), length(dy)), inside = landAt(w0).r;
@@ -220,13 +220,14 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         // Lie of the ground, from its true height on every side.
         float e1 = max(0.03, px), e2 = max(0.005, px * 0.8);
         slopeAll = vec2(ground(p + vec2(e1, 0.0), 0.0) - ground(p - vec2(e1, 0.0), 0.0), ground(p + vec2(0.0, e1), 0.0) - ground(p - vec2(0.0, e1), 0.0)) / (2.0 * e1);
-        slopeAll += amp * vec2(clod(p + vec2(e2, 0.0), lodS) - clod(p - vec2(e2, 0.0), lodS), clod(p + vec2(0.0, e2), lodS) - clod(p - vec2(0.0, e2), lodS)) / (2.0 * e2) * 0.8;
+        if (amp > 0.0) slopeAll += amp * vec2(clod(p + vec2(e2, 0.0), lodS) - clod(p - vec2(e2, 0.0), lodS), clod(p + vec2(0.0, e2), lodS) - clod(p - vec2(0.0, e2), lodS)) / (2.0 * e2) * 0.8;
 
         // Clods and ridges throw their own shadows across the soil.
         float h0 = relief(p), climb = uSun.y / max(length(uSun.xz), 0.05), dark = 0.0; vec2 toSun = normalize(uSun.xz);
         // Nothing out there stands higher than this, so past where the light clears it there's no shade to find.
         float most = ${TALLEST} + amp - h0;
-        float reach = 0.018 + px * 0.5; if (uDeep < 0.06 || plowed > 0.01) for (int i = 0; i < 11; i++) { if (dark >= 1.0 || reach * climb > most) break; dark = max(dark, (relief(p + toSun * reach) - h0 - reach * climb) / (0.012 + reach * 0.16)); reach *= 1.46; }
+        // Nor is any wanted under a crop that hides the soil, or from so high up that flat ground has nothing on it to throw one.
+        float painted = shut * bed * smoothstep(0.05, 0.18, px), reach = 0.018 + px * 0.5; if (painted < 0.99 && (amp > 0.0 || plowed > 0.01) && (uDeep < 0.06 || plowed > 0.01)) for (int i = 0; i < 11; i++) { if (dark >= 1.0 || reach * climb > most) break; dark = max(dark, (relief(p + toSun * reach) - h0 - reach * climb) / (0.012 + reach * 0.16)); reach *= 1.46; }
         sunlit = 1.0 - clamp(dark, 0.0, 1.0) * mix(0.5, 1.0, plowed);
         nook = mix(1.0, (0.42 + 0.58 * smoothstep(-0.19, 0.06, big)) * (0.45 + 0.75 * smoothstep(0.08, 0.6, lump)), plowed);
         // Freshly sheared faces have a wet shine before they dry.
@@ -235,7 +236,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         // Rain lies in the bottoms of the furrows.
         float pool = uWet * plowed * smoothstep(-0.1, -0.135, big + lump * 0.05) * smoothstep(0.42, 0.55, patchy * 0.5 + broad * 0.5);
         diffuseColor.rgb = mix(diffuseColor.rgb, ${lin("#4a4a44")}, pool * 0.8); slopeAll *= 1.0 - pool; roughV = mix(roughV, 0.08, pool); sunlit = mix(sunlit, 1.0, pool);
-        float painted = shut * bed * smoothstep(0.05, 0.18, px); sunlit = mix(sunlit, 1.0, painted); nook = mix(nook, 1.0, painted); slopeAll *= 1.0 - painted;
+        sunlit = mix(sunlit, 1.0, painted); nook = mix(nook, 1.0, painted); slopeAll *= 1.0 - painted;
         // Snow fills the furrows and lies between the rows, with the ridges and stalks standing out of it.
         if (uSnow > 0.0) {
           float lies = 0.14 * patchy + 0.08 * broad + 0.12 * streak + plowed * (1.0 - bed) * 0.95 * smoothstep(-0.06, 0.2, big + lump * 0.08) + 0.16 * lump + (1.0 - plowed) * mix(0.75 * max(row, max(s1in, s2in)), 0.68, far) + 0.18 * f.b * (1.0 - uSnow), swept = drifted(p, px), press = pressed(p, dx, dy);

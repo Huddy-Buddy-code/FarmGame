@@ -12,10 +12,12 @@ import { Hud } from "./ui/hud";
 import { erase, read, setAside, write, writeNow } from "./ui/store";
 import { loadShots } from "./view/photos";
 import { Stage } from "./view/stage";
+import { refreshRate } from "./view/pace";
+import { Speed } from "./ui/speed";
 
 async function start(): Promise<void> {
   // The name painted on the hood needs its font ready before it's drawn.
-  await document.fonts.load("italic 700 78px 'Barlow Condensed'").catch(() => undefined);
+  const [hz] = await Promise.all([refreshRate(), document.fonts.load("italic 700 78px 'Barlow Condensed'").catch(() => undefined)]);
   const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
   // Carry on where the last game left off.
   let farm = new Farm(), hello = "", trouble = "";
@@ -25,6 +27,8 @@ async function start(): Promise<void> {
     catch (e) { console.error(e); farm = new Farm(); await setAside(saved); trouble = "Your saved farm is from an older version and couldn't be opened. It's been kept, and this is a new one."; }
   }
   const stage = new Stage(canvas, farm), ctl = new Controls(farm, stage), hud = new Hud(document.querySelector<HTMLElement>("#ui")!, farm, stage, ctl);
+  stage.pace.hz = hz;
+  const speed = hud.speed = new Speed(farm, stage);
   const sound = new Sound(farm, stage, ctl);
   volumeSliders(document.querySelector<HTMLElement>("#ui [data-r=sound]")!, sound);
   loadShots().catch((e: unknown) => { console.error(e); }); // plain colors stand in until then
@@ -118,7 +122,7 @@ async function start(): Promise<void> {
   let last = performance.now(), hover = 0;
   const frame = (now: number): void => {
     // After a stall or a hidden tab, carry on rather than leap ahead.
-    const real = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    const began = performance.now(), gap = now - last, real = Math.min(0.1, Math.max(0, gap / 1000));
     last = now;
     const axis = (plus: string[], minus: string[]): number => Number(plus.some((k) => held.has(k))) - Number(minus.some((k) => held.has(k)));
     const y = axis(["KeyW", "ArrowUp"], ["KeyS", "ArrowDown"]), x = axis(["KeyD", "ArrowRight"], ["KeyA", "ArrowLeft"]);
@@ -141,6 +145,7 @@ async function start(): Promise<void> {
       hud.tip(hint, mouse.x, mouse.y);
       canvas.style.cursor = ctl.placing ? "grabbing" : ctl.choosing ? "crosshair" : t && (t.tractor || t.tool || t.building) ? "pointer" : "";
     }
+    if (import.meta.env.DEV) speed.update(gap, performance.now() - began);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

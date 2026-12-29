@@ -16,6 +16,7 @@ import { NOISE, seeded } from "../kit";
 import { shade, SNOW } from "../sky/looks";
 import { scatter, wind } from "../plants/scatter";
 import { soften } from "../plants/treeshade";
+import { Crowd, crowds } from "../seen";
 
 /** The ground the pictures cover, and their dots per meter. */
 const X0 = -100, Z0 = -72, W = 128, D = 136, DOT = 8;
@@ -194,13 +195,20 @@ function weedMaterial(): THREE.MeshStandardMaterial {
   return m;
 }
 
-export function weedMesh(all: Weed[], rnd: () => number): THREE.Mesh {
+const weedy: THREE.Mesh[] = [];
+/** From this far up every one of them has shrunk away to nothing (`far_`, above). */
+export function hideWeeds(zoom: number): void { for (const m of weedy) m.visible = zoom < 480; }
+
+/** `still`: it's laid out on the land itself and never moves, so only the clumps in view need drawing. */
+export function weedMesh(all: Weed[], rnd: () => number, still = false): THREE.Mesh {
   const g = new THREE.InstancedBufferGeometry(), shape = clump ??= weedShape(17, 4, 5), spot = new Float32Array(all.length * 4);
   all.forEach((w, i) => spot.set([w.x, w.z, rnd() * 6.283, w.size], i * 4));
   g.setAttribute("position", shape.attributes.position!); g.setAttribute("normal", shape.attributes.normal!); g.setAttribute("aPart", shape.attributes.aPart!); g.setIndex(shape.index);
-  g.setAttribute("aSpot", new THREE.InstancedBufferAttribute(spot, 4)); g.instanceCount = all.length;
+  if (still) { const crowd = new Crowd(spot, 4, 0, 1, 2, (n) => { g.instanceCount = n; }, 12); g.setAttribute("aSpot", crowd.to); g.instanceCount = 0; crowds.push(crowd); }
+  else { g.setAttribute("aSpot", new THREE.InstancedBufferAttribute(spot, 4)); g.instanceCount = all.length; }
   const mesh = new THREE.Mesh(g, weedMaterial());
   mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.renderOrder = 1;
+  weedy.push(mesh);
   return mesh;
 }
 

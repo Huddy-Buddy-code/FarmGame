@@ -102,7 +102,7 @@ function coat(cow: Cow, look: Looks): [THREE.MeshStandardMaterial, THREE.MeshSta
           float trunk = smoothstep(0.5, 0.75, position.y), mid = smoothstep(0.75, 0.1, abs(position.x + 0.05));
           transformed.z *= 1.0 + trunk * (0.17 * uBuild.x * mid + 0.14 * uBuild.z * smoothstep(0.45, 0.8, position.x) * smoothstep(1.2, 0.95, position.x));
           transformed.y -= 0.055 * uBuild.y * mid * mid * smoothstep(0.95, 0.6, position.y) * smoothstep(0.3, 0.55, position.y);
-          ${hair ? /* glsl */ `vLayer = aLayer / uLayers;
+          ${hair ? /* glsl */ `vLayer = (uLayers + 1.0 - aLayer) / uLayers; // the tips first, so the card skips the hair and skin they hide
           vec3 back = position.x > 1.02 ? vec3(0.45, -0.75, 0.0) : vec3(-0.6, -0.75, 0.0);
           back -= normal * dot(back, normal);
           transformed += (normal * vLayer + back * vLayer * vLayer * 0.8) * aHair * uLong * uShag + normal * 0.003 * uLong; // a rougher shape than the skin, so held clear of it` : ""}`);
@@ -230,7 +230,7 @@ export class CowModel {
       inner.add(q); return q;
     };
     this.fine = mesh(cowShape(cow.calf, true, look.horns), m); this.plain = mesh(cowShape(cow.calf, false, look.horns), m);
-    this.hair = mesh(furShape(cow.calf), hair); this.hair.castShadow = false;
+    this.hair = mesh(furShape(cow.calf), hair); this.hair.castShadow = false; this.fine.renderOrder = 0.1;
     if (cow.calf) this.bones.get("head")!.scale.setScalar(1.12); // all head and ears
     this.root.add(inner); stiffen(this.root);
     const leg = (front: boolean, side: 1 | -1, beat: number): Leg => {

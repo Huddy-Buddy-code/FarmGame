@@ -24,6 +24,7 @@ import type { Order, Tool, Unit } from "../game/machines/tractor";
 import { LOOKS } from "../view/sky/looks";
 import type { LookId } from "../view/sky/looks";
 import type { Stage, Target } from "../view/stage";
+import type { Speed } from "./speed";
 import { BONUS, describe, span } from "./controls";
 import type { Choice, Command, Controls } from "./controls";
 import { Minimap } from "./minimap";
@@ -354,6 +355,7 @@ export class Hud {
       case "weather": f.setWeather(f.weather.off); this.toast(f.weather.off ? "Weather off. It stays fair and dry." : "Weather on."); break;
       case "money": f.money += TEST_MONEY; this.toast(`${money(TEST_MONEY)} added.`, "good"); break;
       case "rush": c.finishAll(); break;
+      case "speed": this.speed?.test(); break;
       case "home": if (who) c.startHoming(who); break;
       case "see": if (who) this.stage.goTo(who.home.x, who.home.z, Math.min(this.stage.zoom, 45)); break;
       case "fetch": if (who && !(who instanceof Tractor)) c.fetchHome(who); break;
@@ -740,13 +742,21 @@ export class Hud {
     return `<h2>Skip ahead</h2><p class="model">${busy ? "Everyone works through the next day. On longer skips they hold still, then carry on." : "Let the days go by and watch the farm change."}</p><ul><li><button data-act="nextDay"><b>Next day</b><em>1 day</em><span>${dateText(f.day < 365 ? f.day + 1 : 1)}</span></button></li>${f.dates.filter((d) => d.days > 1).map((d) => `<li><button data-skip="${d.days}"><b>${d.label}</b><em>${d.days} day${d.days > 1 ? "s" : ""}</em><span${d.warn ? ' class="warn"' : ""}>${d.note}</span></button></li>`).join("")}</ul>`;
   }
 
+  speed: Speed | null = null;
+  /** The running count, or what the last test found: the slowest view at each height. */
+  private speedText(): string {
+    const all = this.speed?.results; if (!all) return this.speed?.text || "Counting";
+    return [...new Set(all.map((r) => r.zoom))].map((z) => { const r = all.filter((q) => q.zoom === z).sort((a, b) => a.fps - b.fps)[0]!; return `Zoom ${z}: ${Math.round(r.fps)} a second, ${Math.round(r.low)} at worst, by the ${r.name.toLowerCase()}. Card ${r.card ? `${r.card.toFixed(1)} ms` : "not timed"}, code ${r.code.toFixed(1)} ms`; }).join("<br>");
+  }
+
   /** For trying things out: money, jobs, any day or hour, any weather. */
   private testPanel(): string {
     if (!TESTING) return "";
     const f = this.farm, busy = f.tractors.some((t) => t.busy), slide = (name: string, now: string, attr: string, max: number, v: number, min = 0): string => `<label class="slide"><span>${name}<b>${now}</b></span><input type="range" min="${min}" max="${max}" value="${Math.round(v)}" ${attr} aria-label="${name}" /></label>`;
     return `<h2>Testing</h2><div class="acts"><button data-act="money">Add ${money(TEST_MONEY)}</button><button data-act="rush"${busy ? "" : ' disabled title="Nobody has a job"'}>${this.ctl.rushing ? "Stop" : "Finish every job now"}</button></div>
       <h2>Time</h2><p class="model">Jump to any day or hour. Nothing wears out, and crops look as they would that day.</p>${slide("Day", dateText(f.day), 'data-jump="1"', 365, f.day, 1)}${slide("Hour", hourText(f.minutes), 'data-hour="1"', 1439, f.minutes)}<div class="days">${SEASONS.map(([n, d]) => `<button data-day="${d}">${n}</button>`).join("")}</div>
-      <h2>Weather</h2>${f.weather.off ? '<p class="model">The weather is switched off. Turn it on in the forecast panel (V).</p>' : `<div class="days">${CALLS.map(([k, n]) => `<button data-call="${k}">${n}</button>`).join("")}</div>`}`;
+      <h2>Weather</h2>${f.weather.off ? '<p class="model">The weather is switched off. Turn it on in the forecast panel (V).</p>' : `<div class="days">${CALLS.map(([k, n]) => `<button data-call="${k}">${n}</button>`).join("")}</div>`}
+      <h2>Speed</h2><p class="model">${this.speedText()}</p><div class="acts"><button data-act="speed"${this.speed?.testing ? " disabled" : ""}>Run speed test</button></div>`;
   }
 
   /** Work nobody has been given yet. Once it's ordered, it moves to the jobs list. */

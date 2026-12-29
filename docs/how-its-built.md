@@ -134,6 +134,12 @@ Moving the view must stay smooth at every zoom. The graphics card is the limit, 
 - Check what else is using the card first (`nvidia-smi pmon -c 1`): the game open in another browser is enough to ruin the numbers.
 - Never work out what can't be seen. In the ground's shader use `speck`, `cloudy` and `stones`, which cost nothing once finer than a pixel, and keep yard and road work inside their `if`s. `thin` in `scatter.ts` hides plants too small to see; `Country.thin` draws the woods with fewer, bigger leaves from high up.
 - `seen.ts` works out what's in view. Scattered plants (`Patch`) and the ground (`Pieces`) are cut into squares, and only the squares in view are drawn. Give anything new that's scattered a `where`, so it's skipped off its fields too.
+- `Crowd` in `seen.ts` does the same for things standing all over the land (the woods, weeds along walls), nearest first, and `parts` for big welded shapes that never move (fences, the yard's trees). Give either a new one of its kind.
+- Grass is drawn with fewer, wider blades once they're finer than a pixel (`thinGrass` in `scenery.ts`).
+- The shade under trees is redrawn a batch a frame (`treeshade.ts`), into a spare picture that's swapped in when it's whole.
+- `pace.ts` times the card and eases the sharpness of the land, down to 70%, when a frame won't fit in one refresh of the screen. It's a safety net: a change that leans on it is too slow. Measure at full sharpness.
+- **Run speed test** in the Testing menu flies over the cattle, the yard and a field at six heights, at full sharpness, and gives frames a second and the card's time at each.
+- Counting triangles and draws (`renderer.info`) needs no graphics card, so it works in a cloud copy. Times from there mean nothing for a real card.
 - Lamps share a fixed set of lights (`Spots` in `lights.ts`). Never add a light with a machine: a different number of lights makes the card rebuild every shader, which froze the game for seconds.
 - Spread big redraws over several frames (the weed map in `weeds.ts`, the wide ground maps in `trace.ts`), and stop a search as soon as the answer can't change (`dubinsFirst`, `nextPass`).
 - The ground draws after everything solid, so nothing is spent on what trees and roofs hide.
