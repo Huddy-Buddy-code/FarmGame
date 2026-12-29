@@ -73,6 +73,24 @@ export class Kit {
     return this.tube(r, r, len, hex, { at: [mid.x, mid.y, mid.z], rot: [e.x, e.y, e.z] }, finish, sides);
   }
 
+  /** Takes in everything from another kit, at a different size. */
+  join(other: Kit, scale: number): this {
+    for (const g of other.parts) {
+      const hub = g.attributes.aHub!;
+      for (let i = 0; i < hub.count; i++) hub.setXY(i, hub.getX(i) * scale, hub.getY(i) * scale);
+      this.parts.push(g.scale(scale, scale, scale));
+    }
+    other.parts = [];
+    return this;
+  }
+
+  /** Tips everything in it over about x, then about z, and moves it to `at`. */
+  turn(x: number, at: [number, number, number], z = 0): this {
+    matrix.compose(pos.set(...at), quat.setFromEuler(euler.set(x, 0, z)), scl.setScalar(1));
+    for (const g of this.parts) g.applyMatrix4(matrix);
+    return this;
+  }
+
   build(material: THREE.Material): THREE.Mesh {
     const geo = mergeGeometries(this.parts);
     if (!geo) throw new Error("Shapes couldn't be merged");

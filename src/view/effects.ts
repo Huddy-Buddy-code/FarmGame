@@ -151,7 +151,7 @@ export class Effects {
     if (t.cutting === "harvest") {
       // Husks and leaf blowing out of the back, and dust off the head.
       for (let i = this.count("husk", 90 * few * (t.large ? 1.7 : 1), dt); i > 0; i--) {
-        const [x, z] = world(t.large ? -6.4 : -5.7, rand(-0.7, 0.7) * (t.large ? 1.6 : 1)), out = rand(0.6, 2.6);
+        const [x, z] = world(t.large ? -6.6 : -5.9, rand(-0.8, 0.8) * (t.large ? 1.3 : 1.1)), out = rand(0.6, 2.6);
         this.emit({ x, y: rand(1.0, 1.6), z, vx: -cos * out + rand(-0.5, 0.9), vy: rand(-0.3, 0.9), vz: -sin * out + rand(-0.6, 0.5), size: t.tool?.crop === "wheat" ? rand(0.03, 0.08) : rand(0.05, 0.16), life: rand(0.6, 1.3), color: t.tool?.crop === "wheat" ? CHAFF : HUSK, alpha: 0.9, gravity: 3.2, drag: 1.3, hard: 0.8 });
       }
       for (let i = this.count("haze", 26 * this.dust * few, dt); i > 0; i--) {

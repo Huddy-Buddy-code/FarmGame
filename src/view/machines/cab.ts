@@ -48,13 +48,14 @@ export function molded(r: Roof, levels: [number, number][], ends: { under?: bool
 /**
  * The roof: a dark band with work lights let into it front and back, a painted cap domed over that, and on top a hatch,
  * vents, the guidance receiver, aerials and beacons. `lamps` are how far out each light sits. Returns the lenses.
+ * With `stalks`, the beacons stand up on them, and there are no lights at the back: there's a grain tank right behind.
  */
-function roof(k: Kit, r: Roof, lamps: number[], beacons: number[]): THREE.BufferGeometry[] {
+function roof(k: Kit, r: Roof, lamps: number[], beacons: number[], stalks = 0): THREE.BufferGeometry[] {
   const { y } = r, top = y + 0.27;
   k.add(molded(r, [[y, 0.075], [y + 0.035, 0.012], [y + 0.12, 0]], { under: true }), "#1a1c1e", {}, PLASTIC);
   k.add(molded(r, [[y + 0.118, -0.004], [y + 0.175, 0.012], [y + 0.222, 0.06], [y + 0.25, 0.15], [y + 0.264, 0.25]], { crown: top }), "#ffffff", {}, PAINT);
   const lenses: THREE.BufferGeometry[] = [];
-  for (const way of [1, -1] as const) for (const s of [1, -1]) for (const z of lamps) {
+  for (const way of stalks ? [1] as const : [1, -1] as const) for (const s of [1, -1]) for (const z of lamps) {
     const at = (way > 0 ? r.x1 : r.x0) + way * r.bow * (1 - (z / r.half) ** 2);
     k.round(0.06, 0.074, 0.135, 0.018, SEAL, { at: [at - way * 0.016, y + 0.067, s * z] }, GLOSSY);
     lenses.push(new THREE.BoxGeometry(0.012, 0.046, 0.1).translate(at + way * 0.013, y + 0.067, s * z));
@@ -66,7 +67,8 @@ function roof(k: Kit, r: Roof, lamps: number[], beacons: number[]): THREE.Buffer
   // The guidance receiver, up front.
   k.add(new THREE.LatheGeometry([[0.13, 0], [0.13, 0.025], [0.11, 0.055], [0.06, 0.072], [0.001, 0.076]].map(([a, b]) => new THREE.Vector2(a, b)), 24), "#e4e2da", { at: [r.x1 - 0.24, top - 0.022, 0] }, { rough: 0.35 });
   for (const [dz, tall] of [[0.34, 0.4], [-0.16, 0.22]] as const) k.tube(0.022, 0.03, 0.05, BLACK, { at: [r.x0 + 0.2, top, dz] }, PLASTIC, 8).bar([r.x0 + 0.2, top, dz], [r.x0 + 0.12, top + tall, dz], 0.005, BLACK, PLASTIC, 5);
-  for (const z of beacons) k.tube(0.09, 0.105, 0.07, "#141618", { at: [r.x0 + 0.17, y + 0.245, z] }, PLASTIC, 18);
+  for (const z of beacons) k.tube(0.09, 0.105, 0.07, "#141618", { at: [r.x0 + 0.17, y + 0.245 + stalks, z] }, PLASTIC, 18);
+  if (stalks) for (const z of beacons) k.tube(0.02, 0.024, stalks + 0.06, "#141618", { at: [r.x0 + 0.17, y + 0.22 + stalks / 2, z] }, PLASTIC, 8).tube(0.05, 0.062, 0.05, "#141618", { at: [r.x0 + 0.17, y + 0.255, z] }, PLASTIC, 12);
   return lenses;
 }
 
@@ -79,13 +81,20 @@ export interface CabPlan {
   lamps: number[]; beacons: number[];
   /** Where the driver sits. */
   seat: { x: number; y: number };
+  /** How far the windshield curves out in the middle. */
+  bow?: number;
+  /** Where the steering column stands, in a cab with glass to the floor and no dash. */
+  column?: number;
+  /** How far up on stalks its beacons stand, on a machine with something tall behind the cab. */
+  stalks?: number;
 }
 
 /** Builds the cab into `k`. The glass, the wheel and the light lenses come back to be added on their own. */
 export function cab(k: Kit, mat: THREE.Material, p: CabPlan): { glass: THREE.Mesh; col: THREE.Group; steering: THREE.Object3D; lenses: THREE.BufferGeometry[] } {
-  const rows = p.rows, [floor, back, front, half] = rows[0]!, last = rows[rows.length - 1]!;
+  const rows = p.rows, [floor, back, front, half] = rows[0]!, last = rows[rows.length - 1]!, bow = p.bow ?? 0, bend = (f: number): number => bow * (1 - f * f);
   // The tub it sits in, so there's no looking straight through underneath.
-  k.round(front - back + 0.08, 0.2, half * 2 + 0.06, 0.05, DARK, { at: [(front + back) / 2, floor - 0.07, 0] }, PLASTIC);
+  if (bow) k.add(molded({ x0: back - 0.04, x1: front + 0.03, half: half + 0.03, corner: 0.06, bow, y: 0 }, [[floor - 0.2, 0.09], [floor - 0.15, 0.02], [floor - 0.06, 0], [floor + 0.02, 0]], { under: true, crown: floor + 0.02 }), DARK, {}, PLASTIC);
+  else k.round(front - back + 0.08, 0.2, half * 2 + 0.06, 0.05, DARK, { at: [(front + back) / 2, floor - 0.07, 0] }, PLASTIC);
   // Posts: stout at the corners, slimmer behind the door.
   for (let i = 1; i < rows.length; i++) for (const s of [1, -1]) {
     const [y0, a0, b0, w0] = rows[i - 1]!, [y1, a1, b1, w1] = rows[i]!;
@@ -94,7 +103,9 @@ export function cab(k: Kit, mat: THREE.Material, p: CabPlan): { glass: THREE.Mes
     if (i < rows.length - 1) for (const [x, r] of [[a1, 0.047], [b1, 0.037], [a1 + (b1 - a1) * p.door, 0.029]] as const) k.add(new THREE.IcosahedronGeometry(r, 1), SEAL, { at: [x, y1, s * w1] }, GLOSSY);
   }
   for (const [y, a, b, w] of [rows[0]!, last]) {
-    k.bar([b, y, -w], [b, y, w], 0.038, SEAL, GLOSSY).bar([a, y, -w], [a, y, w], 0.042, SEAL, GLOSSY);
+    if (bow) for (let i = 0; i < 8; i++) { const f = i / 4 - 1, g = f + 0.25; k.bar([b + bend(f), y, f * w], [b + bend(g), y, g * w], 0.036, SEAL, GLOSSY); }
+    else k.bar([b, y, -w], [b, y, w], 0.038, SEAL, GLOSSY);
+    k.bar([a, y, -w], [a, y, w], 0.042, SEAL, GLOSSY);
     for (const s of [1, -1]) k.bar([a, y, s * w], [b, y, s * w], 0.032, SEAL, GLOSSY);
   }
   /** A spot partway up the glass: [height, back, front, half the width]. */
@@ -116,21 +127,23 @@ export function cab(k: Kit, mat: THREE.Material, p: CabPlan): { glass: THREE.Mes
   }
   // A wiper parked across the windshield.
   const w0 = at(0.08), w1 = at(0.62);
-  k.bar([w0[2] + 0.035, w0[0], 0.12], [w1[2] + 0.04, w1[0], -0.08], 0.009, SEAL, PLASTIC, 5).bar([w0[2] + 0.02, w0[0], -0.1], [w1[2] + 0.025, w1[0] - 0.06, 0.03], 0.011, SEAL, PLASTIC, 5);
+  k.bar([w0[2] + bow + 0.035, w0[0], 0.12], [w1[2] + bow + 0.04, w1[0], -0.08], 0.009, SEAL, PLASTIC, 5).bar([w0[2] + bow + 0.02, w0[0], -0.1], [w1[2] + bow + 0.025, w1[0] - 0.06, 0.03], 0.011, SEAL, PLASTIC, 5);
 
   // Inside: seat on its pedestal, armrest with its lever, screen, dash and column.
   const { x, y } = p.seat;
   k.round(0.3, Math.max(0.06, y - floor - 0.1), 0.3, 0.04, DARK, { at: [x - 0.04, (y - 0.08 + floor) / 2, 0] }, PLASTIC).round(0.46, 0.13, 0.48, 0.055, SEAT, { at: [x - 0.02, y - 0.07, 0] }, PLASTIC)
     .round(0.13, 0.62, 0.46, 0.06, SEAT, { at: [x - 0.27, y + 0.26, 0], rot: [0, 0, 0.13] }, PLASTIC).round(0.11, 0.14, 0.26, 0.05, SEAT, { at: [x - 0.33, y + 0.66, 0] }, PLASTIC);
   k.round(0.44, 0.075, 0.13, 0.03, SEAT, { at: [x + 0.08, y + 0.17, 0.31] }, PLASTIC).round(0.36, 0.3, 0.12, 0.04, DARK, { at: [x + 0.04, y - 0.01, 0.33] }, PLASTIC).bar([x + 0.24, y + 0.2, 0.31], [x + 0.28, y + 0.33, 0.31], 0.018, "#d9a032", PLASTIC);
-  k.round(0.05, 0.2, 0.28, 0.015, SEAL, { at: [front - 0.34, y + 0.4, half - 0.06], rot: [0, 0.5, 0] }, GLOSSY).box(0.012, 0.16, 0.23, "#5fa6c9", { at: [front - 0.37, y + 0.4, half - 0.075], rot: [0, 0.5, 0] }, { rough: 0.1 });
-  const col: V3 = [front - 0.5, floor + 0.51, 0];
-  k.round(0.2, 0.42, 0.34, 0.07, "#1f2123", { at: [front - 0.2, floor + 0.22, 0] }, PLASTIC).round(0.14, 0.09, 0.3, 0.035, "#1f2123", { at: [front - 0.24, floor + 0.46, 0], rot: [0, 0, 0.35] }, PLASTIC).bar([front - 0.24, floor + 0.2, 0], col, 0.035, DARK, PLASTIC);
+  const ahead = p.column === undefined ? front - 0.34 : p.column + 0.12;
+  k.round(0.05, 0.2, 0.28, 0.015, SEAL, { at: [ahead, y + 0.4, half - 0.06], rot: [0, 0.5, 0] }, GLOSSY).box(0.012, 0.16, 0.23, "#5fa6c9", { at: [ahead - 0.03, y + 0.4, half - 0.075], rot: [0, 0.5, 0] }, { rough: 0.1 });
+  const col: V3 = [p.column ?? front - 0.5, floor + 0.51, 0];
+  if (p.column !== undefined) k.bar([p.column + 0.13, floor, 0], [p.column + 0.02, floor + 0.49, 0], 0.045, DARK, PLASTIC).round(0.24, 0.03, 0.34, 0.012, "#1f2123", { at: [p.column + 0.14, floor + 0.05, 0], rot: [0, 0, 0.3] }, PLASTIC).round(0.09, 0.07, 0.2, 0.025, "#1f2123", { at: [p.column + 0.05, floor + 0.47, 0], rot: [0, 0, 0.45] }, PLASTIC);
+  else k.round(0.2, 0.42, 0.34, 0.07, "#1f2123", { at: [front - 0.2, floor + 0.22, 0] }, PLASTIC).round(0.14, 0.09, 0.3, 0.035, "#1f2123", { at: [front - 0.24, floor + 0.46, 0], rot: [0, 0, 0.35] }, PLASTIC).bar([front - 0.24, floor + 0.2, 0], col, 0.035, DARK, PLASTIC);
   const steering = new Kit().add(new THREE.TorusGeometry(0.175, 0.019, 8, 28), BLACK, {}, { rough: 0.5 }).box(0.33, 0.022, 0.016, BLACK).box(0.016, 0.17, 0.014, BLACK, { at: [0, -0.085, 0] }).tube(0.048, 0.048, 0.034, BLACK, { rot: [Math.PI / 2, 0, 0] }).build(mat);
   const wheel = new THREE.Group(), tilt = new THREE.Group();
   wheel.position.set(...col); wheel.rotation.y = -Math.PI / 2; tilt.rotation.x = -0.85; tilt.add(steering); wheel.add(tilt);
-  const lenses = roof(k, p.roof, p.lamps, p.beacons);
-  return { glass: loft(rows), col: wheel, steering, lenses };
+  const lenses = roof(k, p.roof, p.lamps, p.beacons, p.stalks);
+  return { glass: loft(rows, bow), col: wheel, steering, lenses };
 }
 
 /**
