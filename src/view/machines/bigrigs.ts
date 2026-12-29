@@ -10,6 +10,7 @@ import { BLACK, CAST, IRON, PAINT, RUBBER, SCALE, STEEL, moldboard, tireGeo } fr
 import type { TractorShape } from "./machines";
 import { DARK, LED, PLASTIC, SILVER, arch, loft, posts, radial, slab } from "./shapes";
 import type { Rows } from "./shapes";
+import { quadHood } from "./hood";
 
 /** Wheel sizes, in the models' own units: 1.3 of these is a meter and a third on the farm. */
 const R = 1.04, W = 0.5, INNER = 0.79, OUTER = 1.38;
@@ -144,9 +145,8 @@ export function dualsShape(mat: THREE.Material): TractorShape {
 export function quadShape(mat: THREE.Material): TractorShape {
   const k = new Kit(62), back = new Kit(63), BASE = 4.2 / 1.3, TRIM = "#16181a", RIM = SILVER, CX = 2.2, CY = 1.62;
   // Front half: engine and cab.
-  k.round(3.3, 0.55, 0.72, 0.07, "#262a2d", { at: [3.3, 1.0, 0] }, IRON).tube(0.22, 0.22, 2.5, "#262a2d", { at: [BASE, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON).round(0.5, 0.8, 0.5, 0.06, CAST, { at: [1.82, 0.98, 0] }, IRON);
-  const eyes = hood(k, 3.1, 4.95, 2.4, 1.06, TRIM, TRIM), c = cab(k, mat, CX, CY);
-  weights(k, 5.1, 1.12, 10, "#c2410c");
+  k.round(3.2, 0.55, 0.72, 0.07, "#262a2d", { at: [3.25, 1.0, 0] }, IRON).tube(0.22, 0.22, 2.5, "#262a2d", { at: [BASE, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON).round(0.5, 0.8, 0.5, 0.06, CAST, { at: [1.82, 0.98, 0] }, IRON);
+  const eyes = quadHood(k), c = cab(k, mat, CX, CY);
   guard(k, BASE, 0.62, 2.62);
   ladder(k, 1.98, 1.58, 1.02); k.box(0.62, 0.05, 0.6, "#4a4f52", { at: [1.98, 1.58, -0.78] }, IRON);
   stack(k, 3.2, 0.64, 2.0, 3.55); stack(k, 3.2, -0.64, 2.0, 3.55);
@@ -170,9 +170,9 @@ export function quadShape(mat: THREE.Material): TractorShape {
     wheels.push({ rear, pivot, front });
   }
   return { body: [k.build(mat), c.col, loft(c.rows)], still: [back.build(mat)], hinge: BASE / 2, wheels, rearR: R, frontR: R, steering: c.steering, lenses: [...eyes, ...c.lenses],
-    lamps: { ahead: [[5.05, 1.96, 0.26], [5.05, 1.96, -0.26], [CX + 1.08, CY + 1.53, 0.42], [CX + 1.08, CY + 1.53, -0.42]], far: [[4.98, 2.1, 0], [19, 0, 0]], near: [[CX + 1.05, CY + 1.55, 0], [9, 0, 0]],
+    lamps: { ahead: [[5.02, 1.89, 0.26], [5.02, 1.89, -0.26], [CX + 1.08, CY + 1.53, 0.42], [CX + 1.08, CY + 1.53, -0.42]], far: [[4.98, 2.1, 0], [19, 0, 0]], near: [[CX + 1.05, CY + 1.55, 0], [9, 0, 0]],
       back: [[CX - 1.02, CY + 1.53, 0.5], [-4.6, 0, 2.6]], tail: [-0.97, 1.73, 0.9], beacons: [[CX - 0.55, CY + 1.76, -0.62], [CX - 0.55, CY + 1.76, 0.62]] },
-    exhaust: [3.15, 3.65, 0.64], seat: { x: CX - 0.1, y: CY + 0.45 }, name: { x: 3.95, y: 2.21, out: 0.525, taper: 0.06, size: 1.05 } };
+    exhaust: [3.15, 3.65, 0.64], seat: { x: CX - 0.1, y: CY + 0.45 }, name: { x: 4.19, y: 2.15, out: 0.522, taper: 0.04, size: 0.95 } };
 }
 
 /** The big plow: eight bottoms each way up, on a beam that swings out wide to work and folds in line for the road. */
