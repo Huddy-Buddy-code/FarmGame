@@ -12,6 +12,7 @@ import { Kit, MachineSkin, NOISE } from "../kit";
 import { BLACK, CAST, CREAM, IRON, NameDecal, PAINT, RUBBER, SCALE, STEEL, dishGeo, farmer, tireGeo } from "./machines";
 import type { Machine } from "./machines";
 import { DARK, PLASTIC, SILVER, combineShape, radial, slab } from "./shapes";
+import { slowSign } from "./sign";
 import { wrapPi } from "../../game/driving/dubins";
 
 const lerp = THREE.MathUtils.lerp, ease = (t: number): number => t * t * (3 - 2 * t);
@@ -133,7 +134,7 @@ export class WagonModel {
       k.box(0.03, 0.11, 0.18, "#b3261a", { at: [-L - 0.08, DECK + 0.1, s * 0.98] }, { rough: 0.25 });
     }
     // Running gear: a reach pole, with an axle and bolster at each end.
-    k.tube(0.06, 0.06, AXLE * 2, CAST, { at: [0, 0.56, 0], rot: [0, 0, Math.PI / 2] }, IRON).box(0.15, 0.15, 1.62, CAST, { at: [-AXLE, 0.5, 0] }, IRON).add(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 3), "#ee5a1c", { at: [-L - 0.09, 2.2, 0], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
+    k.tube(0.06, 0.06, AXLE * 2, CAST, { at: [0, 0.56, 0], rot: [0, 0, Math.PI / 2] }, IRON).box(0.15, 0.15, 1.62, CAST, { at: [-AXLE, 0.5, 0] }, IRON); slowSign(k, -L - 0.09, 2.2);
     for (const t of [1, -1]) k.box(0.16, 0.14, 1.2, CAST, { at: [t * AXLE, 0.74, 0] }, IRON).box(0.12, 0.24, 0.16, CAST, { at: [t * AXLE, 0.6, 0] }, IRON);
     // Chute and its door, and the wheel that opens it. A ladder on the front, and a window to see how full it is.
     k.box(0.92, 0.05, 0.8, "#c8ccca", { at: [0, 0.94, -1.46], rot: [-0.55, 0, 0] }, STEEL).box(0.96, 0.5, 0.05, "#ffffff", { at: [0, 1.24, -W - 0.05] }, PAINT);

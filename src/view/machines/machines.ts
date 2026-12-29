@@ -256,7 +256,7 @@ export class PlowModel {
       put(plate([[0.09, -0.06], [-0.13, -0.06], [-0.2, -0.3], [-0.2, -0.62], [-0.1, -0.76], [0.08, -0.76], [0, -0.6], [-0.02, -0.34]], 0.055), "#ffffff", PAINT);
       put(blade.clone().translate(0, -0.79, 0), "#b9bbbd", { metal: 0.95, rough: 0.2 });
       put(new THREE.BoxGeometry(0.3, 0.16, 0.035).translate(-0.12, -0.66, 0.03), CAST, IRON);
-      put(new THREE.BoxGeometry(0.5, 0.045, 0.12).rotateY(-0.4).translate(0.06, -0.795, -0.08), "#8f9294", STEEL);
+      put(new THREE.BoxGeometry(0.5, 0.045, 0.12).rotateY(0.4).translate(0.06, -0.795, -0.08), "#8f9294", STEEL);
       put(new THREE.BoxGeometry(0.2, 0.05, 0.07).rotateZ(-0.12).translate(0.33, -0.81, -0.19), "#6d7072", STEEL);
       put(new THREE.BoxGeometry(0.62, 0.11, 0.03).translate(-0.24, -0.74, -0.18), "#8f9294", STEEL);
       // Skimmer: a small board running ahead that turns the trash under first.

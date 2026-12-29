@@ -8,6 +8,7 @@ import { Kit, MachineSkin } from "../kit";
 import type { Finish } from "../kit";
 import { BLACK, CAST, IRON, PAINT, RUBBER, SCALE, STEEL, dishGeo, tireGeo } from "./machines";
 import { DARK, PLASTIC, SILVER, slab } from "./shapes";
+import { slowSign } from "./sign";
 
 const lerp = THREE.MathUtils.lerp, smooth = THREE.MathUtils.smoothstep, ease = (t: number): number => t * t * (3 - 2 * t);
 export const ORANGE = "#e2580f", GLOSS: Finish = { rough: 0.25 }, POLY: Finish = { rough: 0.38 };
@@ -21,9 +22,9 @@ function blade(r: number, notches: number): THREE.BufferGeometry {
   return new THREE.ExtrudeGeometry(s, { depth: 0.01, bevelEnabled: false, curveSegments: 20 });
 }
 
-/** A lit triangle, tail reflectors and warning stripes for the back of anything wide. */
+/** The slow-vehicle sign, tail reflectors and warning stripes for the back of anything wide. */
 export function rear(k: Kit, x: number, y: number, z: number): void {
-  k.add(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 3), "#ee5a1c", { at: [x, y, 0], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
+  slowSign(k, x, y);
   for (const s of [1, -1]) k.box(0.03, 0.1, 0.2, "#b3261a", { at: [x, y - 0.05, s * z] }, REFLECT).box(0.03, 0.07, 0.12, "#e58a1c", { at: [x, y - 0.05, s * (z + 0.18)] }, REFLECT);
 }
 
@@ -133,7 +134,7 @@ export class DrillModel {
     // The box: sloped to the back, with a hinged lid, and a small one for grass seed on the front of it.
     k.add(slab((q) => { q.moveTo(-1.6, 0.8); q.lineTo(-1.78, 0.8); q.lineTo(-1.98, 1.08); q.lineTo(-1.98, 1.3); q.lineTo(-1.44, 1.3); q.lineTo(-1.44, 1.0); }, W * 2, 0.015), "#ffffff", {}, PAINT);
     k.add(slab((q) => { q.moveTo(-1.4, 1.31); q.lineTo(-2.02, 1.31); q.lineTo(-1.98, 1.37); q.lineTo(-1.46, 1.39); }, W * 2 + 0.03, 0.01), "#e9e6dc", {}, { rough: 0.45 }); for (const z of [-0.75, 0, 0.75]) k.box(0.05, 0.05, 0.12, CAST, { at: [-1.44, 1.35, z] }, IRON);
-    k.box(0.02, 0.05, W * 1.9, "#d9b13b", { at: [-1.985, 1.2, 0] }, { rough: 0.45 }).tube(0.018, 0.018, W * 2, "#b4b7b9", { at: [-1.68, 0.76, 0], rot: [Math.PI / 2, 0, 0] }, STEEL);
+    k.box(0.02, 0.05, W * 1.9, "#d9b13b", { at: [-1.992, 1.2, 0] }, { rough: 0.45 }).tube(0.018, 0.018, W * 2, "#b4b7b9", { at: [-1.68, 0.76, 0], rot: [Math.PI / 2, 0, 0] }, STEEL);
     k.box(0.24, 0.03, W * 1.96, "#5b4a35", { at: [-2.16, 0.6, 0] }, { rough: 0.9 }).bar([-2.0, 0.6, 0.9], [-2.26, 0.6, 0.9], 0.02, CAST, IRON).bar([-2.0, 0.6, -0.9], [-2.26, 0.6, -0.9], 0.02, CAST, IRON); // the plank you stood on to fill it
     for (let i = 0; i < 16; i++) { const z = (i - 7.5) * 0.148; k.box(0.08, 0.07, 0.06, CAST, { at: [-1.69, 0.78, z] }, IRON); opener(k, -1.62 - (i % 2) * 0.14, z, 0.52, [-1.7, 0.74, z]); }
     this.lifter.add(k.build(mat), ...this.wheels);
@@ -196,7 +197,7 @@ export class AirDrillModel {
     for (const z of [-0.3, -0.1, 0.1, 0.3]) c.bar([X + 0.55, 0.94, z], [X + 1.55, 0.95, z * 1.6], 0.045, "#26282a", RUBBER).bar([X + 1.55, 0.95, z * 1.6], [X + 2.2, 1.0, z * 3], 0.045, "#26282a", RUBBER);
     for (const x of [-0.55, -0.15]) c.bar([X + x, 0.7, -1.5], [X + x, 2.9, -1.2], 0.022, DARK, IRON); for (let i = 0; i < 6; i++) c.box(0.42, 0.03, 0.2, "#4a4f52", { at: [X - 0.35, 0.78 + i * 0.36, -1.44 + i * 0.045] }, IRON);
     c.bar([X - 1.0, 3.5, 0.95], [X + 0.95, 3.5, 0.95], 0.02, DARK, IRON); for (const x of [-1, 0, 0.95]) c.bar([X + x, 2.85, 0.95], [X + x, 3.5, 0.95], 0.02, DARK, IRON);
-    rear(c, X - 1.14, 1.5, 0.75);
+    rear(c, X - 1.21, 2.1, 0.75);
     this.sway.add(c.build(mat));
     const wheel = (x: number, z: number, r: number, w: number): void => { const o = new Kit(126).add(tireGeo(r, w, r * 0.52), "#1f2021", {}, RUBBER).add(dishGeo(r * 0.55, w * 0.4), ORANGE, {}, { rough: 0.4 }).add(dishGeo(r * 0.55, w * 0.4), ORANGE, { rot: [0, Math.PI, 0] }, { rough: 0.4 }).build(mat); o.position.set(x, r, z); this.wheels.push({ w: o, r }); this.sway.add(o); };
     for (const s of [1, -1]) { wheel(X - 0.1, s * 1.1, 0.66, 0.55); wheel(-P + 1.25, s * 1.15, 0.4, 0.26); }

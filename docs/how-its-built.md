@@ -17,7 +17,7 @@ Everything in `src/game/` is rules: no graphics, fully tested. Everything in `sr
 | `src/view/` | `stage.ts` is the camera and light, and draws the rest. `kit.ts` has the shared materials and shapes, `structures.ts` the buildings, `overlay.ts` rings and routes, `effects.ts` dust and smoke, `seen.ts` what's in view. |
 | `src/view/land/` | Ground, soil, grass, snow, the yard, and the countryside around it. |
 | `src/view/plants/` | Crops, weeds, trees, and what's scattered on the ground. |
-| `src/view/machines/` | `machines.ts` is the small tractors and plow, `bigrigs.ts` the big tractors, `harvest.ts` the planter, wagon and combine, `wide.ts` the big planter and harvester. Then tillage, sprayers, spreaders, haulers and lights. |
+| `src/view/machines/` | `machines.ts` is the small tractors and plow, `bigrigs.ts` the big tractors, `harvest.ts` the planter, wagon and combine, `wide.ts` the big planter and harvester, `sign.ts` the slow-vehicle sign. Then tillage, sprayers, spreaders, haulers and lights. |
 | `src/view/cattle/`, `sky/`, `photos/` | The cows; weather, light and the finishing pass; and the photo textures. |
 | `src/ui/` | `controls.ts` turns clicks and keys into orders, `hud.ts` is the panels, `minimap.ts` the corner map, `store.ts` saving. |
 | `src/sound/` | `hear.ts` decides what's heard and how loud (rules only, tested), `sound.ts` plays it, `files/` has the recordings. |
@@ -96,6 +96,8 @@ Gravel, stony dirt, peeling paint, corrugated tin, galvanized iron, straw and co
 - Colors are used relative to each photo's average, so the code still sets the color, and a photo fades to plain color from afar.
 - All of them share one stack of pictures, because the ground shader is at its limit of 16. That's also why the yard's two maps are now one (`tYard`).
 - `propMaterial` puts peeling paint on anything as rough as `WOOD`, by age, and ribs on anything with a roughness of exactly 0.42 (`TIN`, `SHEET`). The same trick picks the photo for `GALV` (grain bins), `HAY`, `CONCRETE` and `FLOOR` (concrete with sawn joints), so use those by name and keep their numbers to themselves.
+
+Machines get their shine in `MachineSkin` (`kit.ts`), and `aged` (0 new, 1 old) drives all the wear: fresh paint is smooth and mirrors a little sky, old paint is chalky and chipped. Bare steel (metal above 0.85) stays bright and only spots with rust as it ages. Dust dulls the shine and mud hides it. The sky in it is worked out from the sky light, not a reflection picture, because of the limit of 16.
 
 ## Sound
 

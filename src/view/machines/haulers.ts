@@ -97,7 +97,7 @@ export class TrailerModel {
       for (let x = X0 + 0.2; x < X1; x += 0.4) k.box(0.07, LIP - DECK, 0.04, "#c3c7c8", { at: [x, (LIP + DECK) / 2, s * (W + 0.035)] }, SKIN);
       k.round(X1 - X0 + 0.1, 0.1, 0.1, 0.02, "#e1e3e3", { at: [(X0 + X1) / 2, LIP, s * W] }, SKIN).box(X1 - X0, 0.12, 0.08, "#ffffff", { at: [(X0 + X1) / 2, DECK - 0.02, s * (W + 0.02)] }, PAINT);
       // Frame rails, the neck up over the truck's bed, and landing legs.
-      k.box(7.6, 0.2, 0.12, DARK, { at: [0.9, 1.2, s * 0.62] }, IRON).box(0.16, 0.9, 0.12, DARK, { at: [X1 + 0.1, 1.5, s * 0.62] }, IRON).box(0.13, 1.1, 0.13, CAST, { at: [X1 - 0.15, 0.82, s * 0.86] }, IRON).box(0.3, 0.04, 0.26, CAST, { at: [X1 - 0.15, 0.26, s * 0.86] }, IRON);
+      k.box(7.6, 0.2, 0.12, DARK, { at: [0.9, 1.2, s * 0.62] }, IRON).box(0.16, 0.9, 0.12, DARK, { at: [X1 + 0.1, 1.5, s * 0.62] }, IRON).box(0.13, 1.46, 0.13, CAST, { at: [X1 - 0.15, 1.0, s * 0.86] }, IRON).box(0.3, 0.04, 0.26, CAST, { at: [X1 - 0.15, 0.26, s * 0.86] }, IRON);
       k.bar([X1 + 0.1, 1.86, s * 0.62], [NECK - 0.1, 1.86, s * 0.12], 0.1, DARK, IRON);
       for (const x of [X0 + 0.5, 0.9, X1 - 0.5]) k.box(0.1, 0.05, 0.02, "#e58a1c", { at: [x, DECK - 0.02, s * (W + 0.07)] }, { rough: 0.2 });
       for (const x of [-0.72, 0.34]) for (const z of [0.72, 1.04]) { const w = new Kit(162).add(tireGeo(R, 0.27, 0.23), "#1f2021", {}, RUBBER).add(dishGeo(0.24, 0.12), SILVER, {}, STEEL).add(dishGeo(0.24, 0.12), SILVER, { rot: [0, Math.PI, 0] }, STEEL).build(mat); w.position.set(x, R, s * z); this.wheels.push(w); this.root.add(w); }
@@ -110,7 +110,7 @@ export class TrailerModel {
     for (let i = 0; i < 5; i++) k.bar([X1 + 0.08, 1.35 + i * 0.3, 0.13], [X1 + 0.08, 1.35 + i * 0.3, 0.47], 0.016, DARK, IRON); k.add(new THREE.TorusGeometry(0.16, 0.014, 6, 20), BLACK, { at: [CHUTE + 1.05, 1.32, -W - 0.12] }, IRON);
     // The tarp, rolled up along the right, over its bows.
     k.tube(0.1, 0.1, X1 - X0, "#23506b", { at: [(X0 + X1) / 2, LIP + 0.1, W], rot: [0, 0, Math.PI / 2] }, PLASTIC); for (let x = X0 + 1; x < X1; x += 1.5) k.bar([x, LIP + 0.03, -W], [x, LIP + 0.12, 0], 0.018, SILVER, STEEL).bar([x, LIP + 0.12, 0], [x, LIP + 0.03, W], 0.018, SILVER, STEEL);
-    k.box(0.08, 0.14, 2.1, DARK, { at: [X0 - 0.06, 0.62, 0] }, IRON).bar([X0, 1.6, 0.62], [X0 - 0.06, 0.62, 0.62], 0.04, DARK, IRON).bar([X0, 1.6, -0.62], [X0 - 0.06, 0.62, -0.62], 0.04, DARK, IRON);
+    k.box(0.08, 0.14, 2.1, DARK, { at: [X0 - 0.06, 0.62, 0] }, IRON).bar([X0, DECK, 0.62], [X0 - 0.06, 0.62, 0.62], 0.04, DARK, IRON).bar([X0, DECK, -0.62], [X0 - 0.06, 0.62, -0.62], 0.04, DARK, IRON);
     rear(k, X0 - 0.06, 1.95, 0.72);
     this.root.add(k.build(mat), this.load); this.load.position.x = (X0 + X1) / 2;
   }
@@ -141,7 +141,7 @@ export class StockModel {
       for (const s of [1, -1]) k.box(X1 - X0, y1 - y0, 0.04, hex, { at: [(X0 + X1) / 2, (y0 + y1) / 2, s * W] }, PAINT, 0.02);
       // The front comes to a blunt nose.
       const n = Math.hypot(NOSE - X1, 0.42), a = Math.atan2(NOSE - X1, 0.42);
-      for (const s of [1, -1]) k.box(0.04, y1 - y0, n + 0.03, hex, { at: [(X1 + NOSE) / 2, (y0 + y1) / 2, s * (W - 0.21)], rot: [0, s * a, 0] }, PAINT);
+      for (const s of [1, -1]) k.box(0.04, y1 - y0, n + 0.03, hex, { at: [(X1 + NOSE) / 2, (y0 + y1) / 2, s * (W - 0.21)], rot: [0, -s * a, 0] }, PAINT);
       k.box(0.04, y1 - y0, 2 * (W - 0.42) + 0.02, hex, { at: [NOSE, (y0 + y1) / 2, 0] }, PAINT);
     };
     skin(FLOOR, LIP); for (const y of [1.52, 1.78, 2.04]) skin(y, y + 0.13); skin(TOP - 0.1, TOP);

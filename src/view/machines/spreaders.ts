@@ -85,7 +85,7 @@ export class BigSpreaderModel {
     k.bar([-0.2, 0.8, 0.08], [-0.6, 0.95, 0.2], 0.018, BLACK, RUBBER).bar([L1 + 0.06, 0.95, 0.72], [L1 + 0.06, LIP, 0.72], 0.016, DARK, IRON).bar([L1 + 0.06, 0.95, 0.98], [L1 + 0.06, LIP, 0.98], 0.016, DARK, IRON); for (let i = 0; i < 4; i++) k.bar([L1 + 0.06, 1.1 + i * 0.28, 0.72], [L1 + 0.06, 1.1 + i * 0.28, 0.98], 0.014, DARK, IRON);
     for (let i = 0; i < 3; i++) k.bar([L0 + 0.7 + i, LIP + 0.02, -W], [L0 + 0.7 + i, LIP + 0.02, W], 0.022, "#ececec", PAINT);
     mound(k, MID, 1.82, LONG - 0.06, W * 2 - 0.06, 0.34);
-    rear(k, L0 - 0.04, 1.9, 0.85);
+    rear(k, L0 - 0.03, 1.9, 0.85);
     this.sway.add(k.build(mat)); this.sway.position.x = -P;
     this.root.add(new Kit(166).box(P - 0.75, 0.12, 0.14, CAST, { at: [-(P + 0.75) / 2, 0.62, 0] }, IRON).tube(0.1, 0.1, 0.28, CAST, { at: [-P, 0.66, 0] }, IRON).build(mat), this.sway);
   }

@@ -77,15 +77,15 @@ export class BigSprayerModel {
     for (const s of [1, -1]) k.box(2.7, 0.2, 0.12, "#ffffff", { at: [-1.75, 0.98, s * 0.48] }, PAINT).bar([-0.5, 0.98, s * 0.48], [-0.05, 0.72, s * 0.05], 0.075, "#ffffff", PAINT).bar([AX, R, s * 0.85], [AX, 1.0, s * 0.48], 0.09, CAST, IRON).bar([-0.2, 0.84, s * 0.08], [-1.0, 1.1, s * 0.2], 0.02, BLACK, RUBBER);
     k.tube(0.09, 0.09, 1.9, CAST, { at: [AX, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON).box(0.14, 0.2, 1.1, "#ffffff", { at: [-3.0, 0.98, 0] }, PAINT);
     // The tank: long, white, flattened, on a cradle, with bands and a lid you could climb in through.
-    k.add(new THREE.CapsuleGeometry(0.78, 1.15, 14, 40).rotateZ(Math.PI / 2), "#e9eae3", { at: [-1.72, 1.78, 0], scale: [1, 0.9, 0.98] }, POLY);
-    for (const x of [-2.28, -1.15]) k.add(new THREE.TorusGeometry(0.79, 0.022, 8, 44).rotateY(Math.PI / 2), DARK, { at: [x, 1.78, 0], scale: [1, 0.9, 0.98] }, IRON).add(slab((q) => { q.moveTo(-0.1, 0); q.lineTo(0.1, 0); q.lineTo(0.1, 0.4); q.lineTo(-0.1, 0.4); }, 1.1, 0.02), "#ffffff", { at: [x, 1.0, 0] }, PAINT);
-    k.tube(0.27, 0.27, 0.08, DARK, { at: [-1.72, 2.5, 0] }, PLASTIC, 26).tube(0.22, 0.25, 0.05, ORANGE, { at: [-1.72, 2.56, 0] }, GLOSS, 26).round(0.5, 0.42, 1.25, 0.12, "#2b6d86", { at: [-0.62, 1.42, 0] }, POLY);
-    for (const s of [1, -1]) k.add(slab((q) => { q.moveTo(-2.35, 1.5); q.lineTo(-1.05, 1.74); q.lineTo(-1.05, 1.9); q.lineTo(-2.35, 1.66); }, 0.02, 0.004), ORANGE, { at: [0, 0, s * 0.775] }, GLOSS).add(new THREE.BoxGeometry(0.02, 0.9, 0.05), "#bfc7b6", { at: [-1.05, 1.8, s * 0.77] }, { rough: 0.3 });
+    k.add(new THREE.CapsuleGeometry(0.78, 0.84, 14, 40).rotateZ(Math.PI / 2), "#e9eae3", { at: [-1.58, 1.78, 0], scale: [1, 0.9, 0.98] }, POLY);
+    for (const x of [-1.95, -1.21]) k.add(new THREE.TorusGeometry(0.79, 0.022, 8, 44).rotateY(Math.PI / 2), DARK, { at: [x, 1.78, 0], scale: [1, 0.9, 0.98] }, IRON).add(slab((q) => { q.moveTo(-0.1, 0); q.lineTo(0.1, 0); q.lineTo(0.1, 0.4); q.lineTo(-0.1, 0.4); }, 1.1, 0.02), "#ffffff", { at: [x, 1.0, 0] }, PAINT);
+    k.tube(0.27, 0.27, 0.08, DARK, { at: [-1.58, 2.5, 0] }, PLASTIC, 26).tube(0.22, 0.25, 0.05, ORANGE, { at: [-1.58, 2.56, 0] }, GLOSS, 26).round(0.5, 0.42, 1.25, 0.12, "#2b6d86", { at: [-0.62, 1.42, 0] }, POLY);
+    for (const s of [1, -1]) k.add(slab((q) => { q.moveTo(-2.0, 1.56); q.lineTo(-1.16, 1.72); q.lineTo(-1.16, 1.88); q.lineTo(-2.0, 1.72); }, 0.02, 0.004), ORANGE, { at: [0, 0, s * 0.775] }, GLOSS).add(new THREE.BoxGeometry(0.02, 0.9, 0.05), "#bfc7b6", { at: [-1.05, 1.8, s * 0.77] }, { rough: 0.3 });
     // Walkway, steps and rail on the left, the mixing hopper, pump and filters.
     k.box(1.2, 0.04, 0.4, "#4a4f52", { at: [-1.0, 1.16, -0.9] }, IRON).bar([-0.45, 1.16, -1.08], [-0.45, 2.1, -1.08], 0.02, DARK, IRON).bar([-1.55, 1.16, -1.08], [-1.55, 2.1, -1.08], 0.02, DARK, IRON).bar([-1.55, 2.1, -1.08], [-0.45, 2.1, -1.08], 0.02, DARK, IRON); for (let i = 0; i < 3; i++) k.box(0.36, 0.03, 0.18, "#4a4f52", { at: [-0.42, 0.42 + i * 0.26, -1.05] }, IRON); for (const x of [-0.58, -0.26]) k.bar([x, 0.4, -1.12], [x, 1.16, -1.0], 0.016, DARK, IRON);
     k.tube(0.2, 0.08, 0.3, "#e0b23a", { at: [-0.65, 0.92, 0.75] }, POLY, 22).round(0.3, 0.26, 0.3, 0.05, "#b3261a", { at: [-0.35, 0.92, 0.2] }, { rough: 0.35 }); for (let i = 0; i < 3; i++) k.tube(0.05, 0.05, 0.3, DARK, { at: [-2.9, 1.22, -0.25 + i * 0.16] }, PLASTIC);
     k.box(0.1, 1.5, 0.1, "#ffffff", { at: [-2.86, 1.62, 0.46] }, PAINT).box(0.1, 1.5, 0.1, "#ffffff", { at: [-2.86, 1.62, -0.46] }, PAINT).box(0.1, 0.1, 1.0, "#ffffff", { at: [-2.86, 2.34, 0] }, PAINT);
-    rear(k, -2.94, 2.1, 0.32);
+    rear(k, -2.92, 2.12, 0.32);
     // Cradles up front that the folded booms rest in.
     for (const s of [1, -1]) k.bar([-0.6, 0.98, s * 0.48], [-0.6, 1.2, s * 1.3], 0.03, DARK, IRON).box(0.16, 0.05, 0.4, DARK, { at: [-0.6, 1.2, s * 1.42] }, RUBBER);
     this.sway.add(k.build(mat));
