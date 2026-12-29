@@ -1,11 +1,12 @@
 /** Fertilizer spreaders: a hopper on the linkage, and a 5-ton box on wheels. Both throw it off spinning discs at the back. */
 import * as THREE from "three";
 import { stand } from "../land/relief";
-import { RIGS } from "../../game/config";
+import { BOTTOMS, PLOW_WIDTH, RIGS } from "../../game/config";
 import { wrapPi } from "../../game/driving/dubins";
 import type { Tool } from "../../game/machines/tractor";
 import { Kit, MachineSkin } from "../kit";
 import type { Finish } from "../kit";
+import { Broadcast } from "./broadcast";
 import { funnel } from "./harvest";
 import { BLACK, CAST, IRON, PAINT, RUBBER, SCALE, STEEL } from "./machines";
 import { Jack, drawbarEnd } from "./parts";
@@ -39,6 +40,7 @@ export class SpreaderModel {
   readonly root = new THREE.Group();
   readonly skin: MachineSkin;
   private readonly lifter = new THREE.Group(); private readonly discs: THREE.Mesh[] = [];
+  private readonly fan: Broadcast;
 
   constructor(readonly unit: Tool) {
     this.root.scale.setScalar(SCALE);
@@ -66,11 +68,13 @@ export class SpreaderModel {
     k.tube(0.055, 0.055, 0.86, "#2a2c2d", { at: [X, 1.52, W + 0.02], rot: [0, 0, Math.PI / 2] }, RUBBER, 12); for (const dx of [-0.26, 0.26]) k.box(0.05, 0.13, 0.13, DARK, { at: [X + dx, 1.52, W + 0.02] }, PLASTIC);
     slowSign(k, X - 0.435, 1.29, 0, 0.14);
     this.lifter.add(k.build(mat)); this.root.add(this.lifter);
+    this.fan = new Broadcast(this.lifter, X - 0.14, 0.42, 0.36, SCALE, (RIGS.spreader.does / BOTTOMS) * PLOW_WIDTH);
   }
 
-  update(dt: number): void {
+  update(dt: number, real: number): void {
     const p = this.unit;
     stand(this.root, p.by?.stance ?? p.pose, 0.4, 2.8, 1.2);
+    this.fan.update(p.by?.cutting === "feed", p.by?.speed ?? 0, dt, real);
     this.lifter.position.y = p.by ? lerp(0.2, 0.36, ease(p.lift)) : -0.12;
     if (p.by?.cutting === "feed") this.discs.forEach((d, i) => { d.rotation.y += (i ? -1 : 1) * dt * 26; });
     this.skin.update("#3d6379", p.fade);
@@ -83,6 +87,7 @@ export class BigSpreaderModel {
   readonly skin: MachineSkin;
   private readonly sway = new THREE.Group(); private readonly discs: THREE.Mesh[] = []; private readonly wheels: THREE.Object3D[] = [];
   private readonly jack: Jack;
+  private readonly fan: Broadcast;
 
   constructor(readonly unit: Tool) {
     this.skin = new MachineSkin(this.root, unit.dirt);
@@ -118,10 +123,12 @@ export class BigSpreaderModel {
     drawbarEnd(drawbar, 0.6);
     this.jack = new Jack(mat, -1.45, 0.58, 0.16, !!unit.by);
     this.root.add(drawbar.build(mat), this.jack.group, this.sway);
+    this.fan = new Broadcast(this.sway, L0 - 0.32, 0.72, 0.38, 1, (RIGS.bigspreader.does / BOTTOMS) * PLOW_WIDTH);
   }
 
-  update(dt: number): void {
+  update(dt: number, real: number): void {
     const p = this.unit, t = p.by, pose = t?.stance ?? p.pose;
+    this.fan.update(t?.cutting === "feed", t?.speed ?? 0, dt, real);
     stand(this.root, pose, 0.4, 6, 1.1);
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
     this.jack.update(dt, !!t);
