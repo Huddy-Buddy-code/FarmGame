@@ -59,7 +59,7 @@ export class Kit {
     return this.add(new THREE.BoxGeometry(w, h, d), hex, place, finish, jitter);
   }
   round(w: number, h: number, d: number, r: number, hex: string, place?: Place3, finish?: Finish): this {
-    return this.add(new RoundedBoxGeometry(w, h, d, 3, r), hex, place, finish);
+    return this.add(new RoundedBoxGeometry(w, h, d, r < 0.025 ? 1 : r < 0.05 ? 2 : 3, r), hex, place, finish); // small corners need fewer facets
   }
   /** Cylinder along y unless rotated. */
   tube(r0: number, r1: number, len: number, hex: string, place?: Place3, finish?: Finish, sides = 16): this {
@@ -254,11 +254,11 @@ export class MachineSkin {
         }
         { // Oil stain, bleached patches and stone chips.
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))), 0.26) * (0.56 + 0.5 * nBig * (0.6 + 0.6 * nMid)), ${KEPT} * mix(0.15, 1.3, aged));
-          float chip = smoothstep(0.74, 0.78, nFine * 0.6 + nMid * 0.45) * vFinish.x * (0.35 + 0.65 * uFade);
+          float chip = smoothstep(0.74, 0.78, nFine * 0.6 + nMid * 0.45) * vFinish.x * mix(0.03, 0.35 + 0.65 * uFade, aged); // new paint is whole
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.038, 0.032), chip * 0.85);
         }
         ${REAL_GL}
-        rustAmt = step(0.12, vFinish.z) * uFade * (0.4 + 0.6 * vFinish.x) * smoothstep(0.62, 0.72, nBig * 0.45 + nMid * 0.4 + nFine * 0.25 + 0.06 * uFade);
+        rustAmt = step(0.12, vFinish.z) * step(0.05, vFinish.x + vFinish.y) * uFade * (0.4 + 0.6 * vFinish.x) * smoothstep(0.62, 0.72, nBig * 0.45 + nMid * 0.4 + nFine * 0.25 + 0.06 * uFade); // plastic doesn't rust
         if (vFinish.z > 0.93 && vFinish.y < 0.01) rustAmt = 0.0; // tires don't rust
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.16, 0.055, 0.02), vec3(0.32, 0.12, 0.04), nFine), rustAmt * 0.9);
         float d = texture(uDirt, clamp((vBody - uLo) / uSpan, 0.03, 0.97)).r;

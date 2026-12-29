@@ -44,7 +44,8 @@ export function rowHood(k: Kit): THREE.BufferGeometry[] {
   k.add(shell([[0.98, 1.648, 0.342, 0.9], [1.036, 1.648, 0.342, 0.9]], ACROSS, true), DARK, {}, PLASTIC);
 
   // The black lower half, wrapping round into the grille.
-  const under: Slice[] = [[1, 1.32, half(1) - 0.02, 0.8], [2, 1.27, half(2) - 0.02, 0.8], [2.58, 1.3, half(2.58) - 0.014, 0.78], [2.72, 1.32, 0.272, 0.78], [2.81, 1.33, 0.248, 0.79], [2.85, 1.33, 0.214, 0.8]];
+  // It pinches in ahead of the cab, to leave the front tires room to turn.
+  const under: Slice[] = [[1, 1.32, half(1) - 0.02, 0.8], [1.7, 1.29, half(1.7) - 0.022, 0.8], [1.98, 1.27, 0.242, 0.8], [2.58, 1.3, 0.242, 0.78], [2.72, 1.32, 0.242, 0.78], [2.81, 1.33, 0.232, 0.79], [2.85, 1.33, 0.214, 0.8]];
   k.add(shell(under, UNDER, true), DARK, {}, PLASTIC);
   // Grille: a frame, slats across it, and a plain bright bar down the middle.
   k.box(0.02, 0.36, 0.4, HOLE, { at: [2.848, 0.99, 0] }, PLASTIC);
