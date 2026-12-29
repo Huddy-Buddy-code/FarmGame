@@ -6,7 +6,9 @@ import { wrapPi } from "../../game/driving/dubins";
 import type { Tool } from "../../game/machines/tractor";
 import { Kit, MachineSkin } from "../kit";
 import { BLACK, CAST, IRON, PAINT, RUBBER, SCALE, STEEL } from "./machines";
-import { DARK, PLASTIC, SILVER, radial, slab } from "./shapes";
+import { Jack, Ram, drawbarEnd } from "./parts";
+import { DARK, PLASTIC, SILVER, arch, radial, slab } from "./shapes";
+import { slowSign } from "./sign";
 import { GLOSS, ORANGE, POLY, rear } from "./tillage";
 
 const lerp = THREE.MathUtils.lerp, smooth = THREE.MathUtils.smoothstep, ease = (t: number): number => t * t * (3 - 2 * t);
@@ -44,6 +46,12 @@ export class SprayerModel {
     // Pump, filter, and the valve block with its hoses.
     k.round(0.2, 0.2, 0.2, 0.04, "#b3261a", { at: [-1.0, 0.68, 0] }, { rough: 0.35 }).tube(0.05, 0.05, 0.22, DARK, { at: [-1.98, 0.68, 0.22] }, PLASTIC).round(0.1, 0.12, 0.4, 0.02, DARK, { at: [-2.1, 0.76, -0.1] }, PLASTIC); for (let i = 0; i < 4; i++) k.box(0.04, 0.05, 0.05, "#e0b23a", { at: [-2.12, 0.85, -0.25 + i * 0.1] }, GLOSS).bar([-2.12, 0.72, -0.25 + i * 0.1], [-2.18, 0.5, (i - 1.5) * 0.5], 0.013, BLACK, RUBBER, 6);
     k.bar([-1.0, 0.6, 0], [-1.5, 0.5, 0], 0.03, BLACK, RUBBER);
+    // A guarded shaft forward to the tractor, the pressure gauge, marks beside the sight tube and feet under the legs.
+    k.tube(0.05, 0.05, 0.3, "#e0b23a", { at: [-0.74, 0.68, 0], rot: [0, 0, Math.PI / 2] }, PLASTIC).bar([-0.6, 0.68, 0], [-0.45, 0.69, 0], 0.022, CAST, IRON);
+    k.tube(0.055, 0.055, 0.025, "#f4f4f0", { at: [-2.14, 0.93, 0.14], rot: [0, 0, Math.PI / 2] }, { rough: 0.2 }).add(new THREE.TorusGeometry(0.058, 0.01, 6, 18), DARK, { at: [-2.155, 0.93, 0.14], rot: [0, Math.PI / 2, 0] }, IRON).bar([-2.1, 0.82, 0.08], [-2.13, 0.91, 0.14], 0.008, DARK, IRON);
+    for (let i = 0; i < 6; i++) k.box(0.02, 0.012, i % 2 ? 0.05 : 0.09, DARK, { at: [-1.085, 0.66 + i * 0.105, 0.28 - (i % 2 ? 0.035 : 0.055)] }, PLASTIC);
+    for (const s of [1, -1]) { for (const x of [-1.95, -1.2]) k.box(0.2, 0.035, 0.14, CAST, { at: [x, 0.14, s * 0.4] }, IRON); k.bar([-2.12, 0.74, s * 0.12], [-2.2, 0.5, s * 0.55], 0.014, BLACK, RUBBER, 6).bar([-2.2, 0.5, s * 0.55], [-2.29, 0.5, s * 0.96], 0.014, BLACK, RUBBER, 6); }
+    slowSign(k, -2.09, 1.47, 0, 0.14);
     this.lifter.add(k.build(mat));
     const c = new Kit(132); boom(c, -0.98, 0.98, 0.24, 0.385, 0.02, "#ffffff"); this.rack.add(c.build(mat)); this.rack.position.set(-2.23, 0.52, 0);
     for (const s of [1, -1]) {
@@ -67,8 +75,9 @@ export class BigSprayerModel {
   readonly root = new THREE.Group();
   readonly skin: MachineSkin;
   private readonly sway = new THREE.Group(); private readonly rack = new THREE.Group();
-  private readonly arms: { inner: THREE.Group; outer: THREE.Group; s: number }[] = [];
+  private readonly arms: { inner: THREE.Group; outer: THREE.Group; s: number; ram: Ram }[] = [];
   private readonly wheels: THREE.Object3D[] = [];
+  private readonly jack: Jack;
 
   constructor(readonly unit: Tool) {
     this.skin = new MachineSkin(this.root, unit.dirt);
@@ -82,35 +91,49 @@ export class BigSprayerModel {
     k.tube(0.27, 0.27, 0.08, DARK, { at: [-1.58, 2.5, 0] }, PLASTIC, 26).tube(0.22, 0.25, 0.05, ORANGE, { at: [-1.58, 2.56, 0] }, GLOSS, 26).round(0.5, 0.42, 1.25, 0.12, "#2b6d86", { at: [-0.62, 1.42, 0] }, POLY);
     for (const s of [1, -1]) k.add(slab((q) => { q.moveTo(-2.0, 1.56); q.lineTo(-1.16, 1.72); q.lineTo(-1.16, 1.88); q.lineTo(-2.0, 1.72); }, 0.02, 0.004), ORANGE, { at: [0, 0, s * 0.775] }, GLOSS).add(new THREE.BoxGeometry(0.02, 0.9, 0.05), "#bfc7b6", { at: [-1.05, 1.8, s * 0.77] }, { rough: 0.3 });
     // Walkway, steps and rail on the left, the mixing hopper, pump and filters.
-    k.box(1.2, 0.04, 0.4, "#4a4f52", { at: [-1.0, 1.16, -0.9] }, IRON).bar([-0.45, 1.16, -1.08], [-0.45, 2.1, -1.08], 0.02, DARK, IRON).bar([-1.55, 1.16, -1.08], [-1.55, 2.1, -1.08], 0.02, DARK, IRON).bar([-1.55, 2.1, -1.08], [-0.45, 2.1, -1.08], 0.02, DARK, IRON); for (let i = 0; i < 3; i++) k.box(0.36, 0.03, 0.18, "#4a4f52", { at: [-0.42, 0.42 + i * 0.26, -1.05] }, IRON); for (const x of [-0.58, -0.26]) k.bar([x, 0.4, -1.12], [x, 1.16, -1.0], 0.016, DARK, IRON);
+    k.box(1.2, 0.04, 0.4, "#4a4f52", { at: [-1.0, 1.16, -0.9] }, IRON).bar([-0.45, 1.16, -1.04], [-0.45, 1.98, -1.04], 0.02, DARK, IRON).bar([-1.55, 1.16, -1.04], [-1.55, 1.98, -1.04], 0.02, DARK, IRON).bar([-1.55, 1.98, -1.04], [-0.45, 1.98, -1.04], 0.02, DARK, IRON); for (let i = 0; i < 3; i++) k.box(0.36, 0.03, 0.18, "#4a4f52", { at: [-0.42, 0.42 + i * 0.26, -1.05] }, IRON); for (const x of [-0.58, -0.26]) k.bar([x, 0.4, -1.12], [x, 1.16, -1.0], 0.016, DARK, IRON);
     k.tube(0.2, 0.08, 0.3, "#e0b23a", { at: [-0.65, 0.92, 0.75] }, POLY, 22).round(0.3, 0.26, 0.3, 0.05, "#b3261a", { at: [-0.35, 0.92, 0.2] }, { rough: 0.35 }); for (let i = 0; i < 3; i++) k.tube(0.05, 0.05, 0.3, DARK, { at: [-2.9, 1.22, -0.25 + i * 0.16] }, PLASTIC);
     k.box(0.1, 1.5, 0.1, "#ffffff", { at: [-2.86, 1.62, 0.46] }, PAINT).box(0.1, 1.5, 0.1, "#ffffff", { at: [-2.86, 1.62, -0.46] }, PAINT).box(0.1, 0.1, 1.0, "#ffffff", { at: [-2.86, 2.34, 0] }, PAINT);
     rear(k, -2.92, 2.12, 0.32);
-    // Cradles up front that the folded booms rest in.
-    for (const s of [1, -1]) k.bar([-0.6, 0.98, s * 0.48], [-0.6, 1.2, s * 1.3], 0.03, DARK, IRON).box(0.16, 0.05, 0.4, DARK, { at: [-0.6, 1.2, s * 1.42] }, RUBBER);
+    // Cradles up front that the folded booms rest in, high enough to clear the tires.
+    for (const s of [1, -1]) k.bar([-0.6, 0.98, s * 0.48], [-0.6, 1.9, s * 1.14], 0.035, DARK, IRON).box(0.16, 0.05, 0.4, DARK, { at: [-0.6, 1.9, s * 1.16] }, RUBBER);
     this.sway.add(k.build(mat));
-    for (const s of [1, -1] as const) { const w = radial(mat, s, R, 0.34, ORANGE, 24, 0.8); w.position.set(AX, R, s * 0.98); this.wheels.push(w); this.sway.add(w); const g = new Kit(142).box(1.5, 0.03, 0.42, DARK, { at: [AX, R * 2 + 0.1, s * 0.98] }, PLASTIC).box(0.6, 0.03, 0.42, DARK, { at: [AX - 0.98, R * 2 - 0.09, s * 0.98], rot: [0, 0, 0.62] }, PLASTIC).box(0.6, 0.03, 0.42, DARK, { at: [AX + 0.98, R * 2 - 0.09, s * 0.98], rot: [0, 0, -0.62] }, PLASTIC).build(mat); this.sway.add(g); }
+    for (const s of [1, -1] as const) {
+      const w = radial(mat, s, R, 0.34, ORANGE, 24, 0.8); w.position.set(AX, R, s * 0.98); this.wheels.push(w); this.sway.add(w);
+      // A curved fender on two stays, with a mud flap.
+      const g = new Kit(142).add(arch(R + 0.09, 0.42, 0.45, 2.65), DARK, { at: [AX, R, s * 0.98] }, PLASTIC).box(0.025, 0.4, 0.4, "#1d1e1f", { at: [AX - 0.9, 1.2, s * 0.98] }, RUBBER);
+      for (const dx of [-0.55, 0.55]) g.bar([AX + dx, 1.05, s * 0.5], [AX + dx, R + Math.sqrt((R + 0.09) ** 2 - dx * dx), s * 0.8], 0.018, DARK, IRON);
+      this.sway.add(g.build(mat));
+    }
     // Booms: a center section on the mast, and two sections a side.
-    const c = new Kit(143); boom(c, -HINGE, HINGE, 0.42, 0.5, 0.03, "#ffffff"); c.box(0.08, 0.5, 0.95, DARK, { at: [0.08, 0.24, 0] }, IRON); for (const s of [1, -1]) c.bar([0.08, 0.05, s * 0.3], [0.3, 0.6, s * 0.46], 0.03, SILVER, STEEL);
+    const c = new Kit(143); boom(c, -HINGE, HINGE, 0.42, 0.5, 0.03, "#ffffff"); c.box(0.08, 0.5, 0.95, DARK, { at: [0.08, 0.24, 0] }, IRON); for (const s of [1, -1]) c.bar([0.08, 0.05, s * 0.3], [0.3, 0.6, s * 0.46], 0.03, SILVER, STEEL).bar([0.08, 0.27, s * 0.45], [0.27, 0.27, s * 0.68], 0.028, DARK, IRON);
     this.rack.add(c.build(mat)); this.rack.position.x = -P - 0.1;
     const LONG = (16 * 0.8) / 2 - HINGE, half = LONG / 2;
     for (const s of [1, -1]) {
       const inner = new THREE.Group(), outer = new THREE.Group(), a = new Kit(144), b = new Kit(145);
-      boom(a, 0, s * half, 0.42, 0.5, 0.027, "#ffffff"); a.tube(0.05, 0.05, 0.55, CAST, { at: [0, 0.21, 0] }, IRON).bar([0.14, 0.2, -s * 0.3], [0.05, 0.2, s * 0.7], 0.03, SILVER, STEEL);
+      boom(a, 0, s * half, 0.42, 0.5, 0.027, "#ffffff"); a.tube(0.05, 0.05, 0.55, CAST, { at: [0, 0.21, 0] }, IRON).box(0.09, 0.1, 0.09, CAST, { at: [0.05, 0.27, s * 0.45] }, IRON);
       boom(b, 0, s * half, 0.3, 0.5, 0.022, "#ffffff"); b.tube(0.04, 0.04, 0.4, CAST, { at: [0, 0.15, 0] }, IRON).box(0.03, 0.2, 0.08, "#b3261a", { at: [-0.03, 0.15, s * half] }, { rough: 0.2 }).box(0.04, 0.32, 0.04, ORANGE, { at: [0, 0.15, s * (half + 0.02)] }, GLOSS);
-      inner.position.z = s * HINGE; outer.position.set(0, 0.02, s * half); outer.add(b.build(mat)); inner.add(a.build(mat), outer); this.rack.add(inner); this.arms.push({ inner, outer, s });
+      // The ram that swings the whole side forward.
+      const ram = new Ram(mat, [0.27, 0.27, s * 0.68], [0.05, 0.27, s * 0.45], 0.42, 0.045);
+      inner.position.z = s * HINGE; outer.position.set(0, 0.02, s * half); outer.add(b.build(mat)); inner.add(a.build(mat), outer); this.rack.add(inner, ram.group); this.arms.push({ inner, outer, s, ram });
     }
     this.sway.add(this.rack); this.sway.position.x = -P;
-    this.root.add(new Kit(146).box(P - 0.75, 0.12, 0.14, CAST, { at: [-(P + 0.75) / 2, 0.62, 0] }, IRON).tube(0.1, 0.1, 0.28, CAST, { at: [-P, 0.66, 0] }, IRON).build(mat), this.sway);
+    const drawbar = new Kit(146).box(P - 0.75, 0.12, 0.14, CAST, { at: [-(P + 0.75) / 2, 0.61, 0] }, IRON).tube(0.1, 0.1, 0.28, CAST, { at: [-P, 0.66, 0] }, IRON);
+    for (const s of [1, -1]) drawbar.bar([-P + 0.1, 0.74, s * 0.05], [-1.2, 0.71, s * 0.05], 0.017, BLACK, RUBBER).bar([-1.2, 0.71, s * 0.05], [-0.72, 0.82, s * 0.09], 0.017, BLACK, RUBBER);
+    drawbar.tube(0.055, 0.055, P - 1.3, "#e0b23a", { at: [-(P + 0.75) / 2, 0.49, 0], rot: [0, 0, Math.PI / 2] }, PLASTIC).bar([-P + 0.2, 0.49, 0], [-0.7, 0.49, 0], 0.022, CAST, IRON);
+    drawbarEnd(drawbar, 0.6);
+    this.jack = new Jack(mat, -1.45, 0.58, 0.16, !!unit.by);
+    this.root.add(drawbar.build(mat), this.jack.group, this.sway);
   }
 
   update(dt: number): void {
     const p = this.unit, t = p.by, pose = t?.pose ?? p.pose, e = p.open;
     stand(this.root, pose, 0.4, 6, 1.1);
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
-    this.rack.position.y = lerp(1.38, lerp(0.92, 1.3, ease(p.lift)), smooth(e, 0.4, 1));
+    this.rack.position.y = lerp(2.06, lerp(0.92, 1.3, ease(p.lift)), smooth(e, 0.4, 1));
     // The ends fold back on themselves, then both swing forward along the tank.
-    for (const { inner, outer, s } of this.arms) { inner.rotation.y = s * (Math.PI / 2) * (1 - smooth(e, 0, 0.62)); outer.rotation.y = s * (Math.PI - 0.12) * (1 - smooth(e, 0.45, 1)); }
+    for (const { inner, outer, s, ram } of this.arms) { inner.rotation.y = s * (Math.PI / 2) * (1 - smooth(e, 0, 0.62)); outer.rotation.y = s * (Math.PI - 0.12) * (1 - smooth(e, 0.45, 1)); ram.aim(inner); }
+    this.jack.update(dt, !!t);
     if (t) for (const w of this.wheels) w.rotation.z -= (t.speed * dt) / 0.92;
     this.skin.update("#c2410c", p.fade);
   }
