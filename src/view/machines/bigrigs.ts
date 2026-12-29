@@ -97,13 +97,13 @@ export function dualsShape(mat: THREE.Material): TractorShape {
   const wheels: TractorShape["wheels"] = [];
   for (const s of [1, -1] as const) {
     const rear = pair(mat, s, RIM), front = wheel(mat, s, F, 0.42, RIM, 20, 1.3, "gear"), pivot = new THREE.Group(), over = new Kit();
-    rear.position.y = R; pivot.position.set(BASE, F, s * 0.81);
+    rear.position.y = R; pivot.position.set(BASE, F, s * 0.86);
     frontGuard(over, F + 0.07, 0.42, s, true);
     pivot.add(front, over.build(mat));
     wheels.push({ rear, pivot, front });
   }
   const axle = new Kit();
-  frontAxle(axle, BASE, F, 0.81, 1.25);
+  frontAxle(axle, BASE, F, 0.86, 1.25);
   return { body: [k.build(mat), c.col, c.glass], still: [axle.build(mat)], wheels, rearR: R, frontR: F, steering: c.steering, lenses: [...eyes, ...c.lenses],
     lamps: { ahead: [[3.8, 1.7, 0.22], [3.8, 1.7, -0.22], [CX + 1.13, CY + 1.65, 0.46], [CX + 1.13, CY + 1.65, -0.46]], far: [[3.75, 1.85, 0], [18, 0, 0]], near: [[CX + 1.16, CY + 1.65, 0], [7.5, 0, 0]],
       back: [[CX - 1.02, CY + 1.65, 0.5], [-5, 0, 2.3]], tail: [-1.19, 1.85, 0.82], beacons: [[CX - 0.77, CY + 1.9, -0.62]] },

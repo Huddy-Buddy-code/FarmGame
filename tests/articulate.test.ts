@@ -50,3 +50,29 @@ describe("a tractor that bends in the middle", () => {
     expect(gap(t.rolled!, t.pose)).toBeLessThan(1e-6);
   });
 });
+
+describe("tractors that steer with their front wheels", () => {
+  /** The back axle, and the front one with the way its wheels point. */
+  const both = (p: Rolled, base: number): { x: number; z: number; h: number }[] => [p, { x: p.x + Math.cos(p.h) * base, z: p.z + Math.sin(p.h) * base, h: p.h + p.bend }];
+
+  it.each(["row", "duals"] as const)("%s: plows without its tires sliding, and keeps to its line", (make) => {
+    const { f, a } = farm(); f.money = 1e6;
+    if (make === "duals") f.buy("bigplow");
+    const t = make === "row" ? a : f.buy("duals") as Tractor, base = t.spec.wheelbase, roll = [0, 0], slid = [0, 0];
+    t.give({ kind: "plow", field: "corner" });
+    let was: Rolled | null = null, most = 0, working = 0, sharp = 0;
+    for (let s = 0; s < 900; s += 1 / 30) {
+      f.update(1 / 30);
+      const now = t.rolled!, off = gap(now, t.pose);
+      if (was) { const [p, q] = [both(was, base), both(now, base)]; for (const i of [0, 1]) { const [on, side] = moved(p[i]!, q[i]!); roll[i]! += on; slid[i]! += side; if (side > 0.12 * on + 1e-3) sharp++; } }
+      expect(Math.abs(now.bend)).toBeLessThanOrEqual(t.spec.maxSteer + 1e-6);
+      most = Math.max(most, off); if (t.cutting) working = Math.max(working, off);
+      was = now;
+    }
+    expect(roll[0]).toBeGreaterThan(1500);
+    for (const i of [0, 1]) expect(slid[i]! / roll[i]!).toBeLessThan(0.002);
+    expect(sharp).toBe(0);
+    expect(most).toBeLessThan(1);
+    expect(working).toBeLessThan(0.3);
+  });
+});
