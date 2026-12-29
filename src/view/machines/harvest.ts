@@ -7,7 +7,7 @@ import { Kit, MachineSkin, NOISE } from "../kit";
 import { band, blade, hull, inset, ribbed, within } from "./parts";
 import type { Ring } from "./parts";
 import { BLACK, CAST, CREAM, IRON, PAINT, RUBBER, SCALE, STEEL, dishGeo, tireGeo } from "./machines";
-import { DARK, PLASTIC, slab } from "./shapes";
+import { DARK, PLASTIC, SILVER, slab } from "./shapes";
 import { slowSign } from "./sign";
 import { wrapPi } from "../../game/driving/dubins";
 
