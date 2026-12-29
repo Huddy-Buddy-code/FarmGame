@@ -293,7 +293,7 @@ export class Stage {
       const t = m.unit, w = t.work;
       if (t.pouring && Math.hypot(t.pose.x - this.focus.x, t.pose.z - this.focus.z) < this.zoom * 1.6 + 20) {
         // From the combine's spout, or the wagon's chute, or down out of a bin.
-        if (t.combine) { const p = beside(t.pose, t.auger!.ahead, t.auger!.side); this.effects.grain(t.tool!.crop, p.x, p.z, t.large ? 3.7 : 3.1, t.at ? 0.5 : 2.4, real); }
+        if (t.combine) { const p = beside(t.stance, t.auger!.ahead, t.auger!.side); this.effects.grain(t.tool!.crop, p.x, p.z, t.large ? 3.7 : 3.1, t.at ? 0.5 : 2.4, real); }
         else if (w?.label === "Loading") { const p = beside(t.pose, -t.tool!.reach, 0); this.effects.grain(t.tool!.crop, p.x, p.z, 3.9, t.tool!.big ? 3 : 2.4, real); }
         else if (t.tool?.rig.spout) { const { rig, pose, reach, crop, big } = t.tool, s = rig.spout!, p = beside(pose, s.ahead + reach, s.side); this.effects.grain(crop, p.x, p.z, big ? 3.6 : 0.85, 0.2, real); }
       }

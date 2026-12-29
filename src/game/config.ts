@@ -159,14 +159,14 @@ export const TRACTOR = {
 
 /** A four-row combine of the same age. Its axle is up front under the cab, and it steers from the back. */
 export const COMBINE: typeof TRACTOR = {
-  ...TRACTOR, wheelbase: 4.2, turnRadius: 4.6, maxSteer: 0.75, accel: 1.2, roadSpeed: 6, reverseSpeed: 1.8, turnSpeed: 2.6, tankGal: 70, fuelIdle: 1.4, fuelRoad: 6, nose: 5, tail: 5.8, half: 1.9,
+  ...TRACTOR, wheelbase: 4.2, turnRadius: 4.6, maxSteer: 0.8, accel: 1.2, roadSpeed: 6, reverseSpeed: 1.8, turnSpeed: 2.6, tankGal: 70, fuelIdle: 1.4, fuelRoad: 6, nose: 5, tail: 5.8, half: 1.9,
 };
 /** A one-ton pickup, on dual rear tires. It's the quickest thing on the farm, and can't pull anything but its trailer. */
 const PICKUP: typeof TRACTOR = { ...TRACTOR, wheelbase: 4.8, turnRadius: 6.6, maxSteer: 0.66, steerRate: 2.4, accel: 2.6, roadSpeed: 15, reverseSpeed: 2.4, turnSpeed: 3.6, tankGal: 40, fuelIdle: 0.5, fuelRoad: 3.4, nose: 6.05, tail: 1.65, half: 1.55 };
 /** Gallons in the fuel tank in the pickup's bed, for filling up tractors out in the field. */
 export const BED_TANK = 110;
 /** An eight-row one, on dual front tires. */
-const HARVESTER: typeof TRACTOR = { ...COMBINE, wheelbase: 4.7, turnRadius: 5.4, accel: 1.3, roadSpeed: 7, turnSpeed: 2.8, tankGal: 220, fuelIdle: 2.6, fuelRoad: 12, nose: 5.9, tail: 6.6, half: 2.3 };
+const HARVESTER: typeof TRACTOR = { ...COMBINE, wheelbase: 4.7, turnRadius: 5.4, maxSteer: 0.78, accel: 1.3, roadSpeed: 7, turnSpeed: 2.8, tankGal: 220, fuelIdle: 2.6, fuelRoad: 12, nose: 5.9, tail: 6.6, half: 2.3 };
 /** 380 horsepower, on dual rear tires. */
 const DUALS: typeof TRACTOR = { ...TRACTOR, wheelbase: 3.5, turnRadius: 5, maxSteer: 0.68, steerRate: 1.5, accel: 1.8, roadSpeed: 9.5, tankGal: 150, fuelIdle: 1.7, fuelRoad: 9, nose: 5.2, tail: 1.6, half: 2.1 };
 /** 640 horsepower on eight tires. It bends in the middle to steer. */

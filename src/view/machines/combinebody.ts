@@ -118,7 +118,7 @@ export interface Belly {
 /** Everything under the panels: frame, front axle with its final drives, cleaning fan, the shoe the grain falls through, belts, elevators and the steering axle. */
 export function belly(k: Kit, b: Belly): void {
   const { r, room, rear, half, end, frame } = b, fan = -r - 0.32;
-  k.box(-0.5 - end, 0.9, half * 1.5, SHADOW, { at: [(0.1 + end + 0.6) / 2, frame + 0.62, 0] }, PLASTIC); // dark behind it all
+  k.box(-0.5 - end, 0.9, half * 1.3, SHADOW, { at: [(0.1 + end + 0.6) / 2, frame + 0.62, 0] }, PLASTIC); // dark behind it all
   for (const s of [1, -1]) k.box(0.2 - rear.x + 0.35, 0.2, 0.12, FRAME, { at: [(0.2 + rear.x - 0.35) / 2, frame, s * half * 0.62] }, SATIN);
   // Front axle: gearbox in the middle, a tube each way, and a tall case that steps down to the wheel.
   k.round(0.62, 0.56, 0.6, 0.07, CAST, { at: [-0.04, r + 0.1, 0] }, IRON).tube(0.17, 0.17, 0.06, FRAME, { at: [0.29, r + 0.1, 0], rot: ALONG }, IRON, 20);
