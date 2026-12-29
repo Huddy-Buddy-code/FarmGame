@@ -77,7 +77,7 @@ Nothing drives through anything: walls, trees, brush, poles, fences, bales, clut
 - The ground shader uses all 16 pictures Windows allows it. To add another, make it a layer of one that's there, as the land and road maps do.
 - `shade.uWet` and `shade.uSnow` (0 to 1) reach every surface: puddles, dark soil, snow in the furrows and on roofs and parked machines. Falling rain and snow, fog and lightning are drawn over the finished picture in `finish.ts`, so they cost the same at every zoom.
 - All are set in a real place. `country.ts` loads public USDA/USGS aerial photos of Story County, Iowa while playing (needs internet; falls back to plain ground), shifts them from summer to late fall, and stands 3D trees where the photo shows woods. `finish.ts` adds contact shading, haze and film grain.
-- Machines and buildings are the modern set only. `shapes.ts` has the tractor and combine bodies, and the tires (`radial`) and fenders (`arch`) that the bigger tools share. The V of the tread points the way the wheel rolls.
+- Machines and buildings are the modern set only. `shapes.ts` has the tractor and combine bodies (`hood.ts` the front ends of the small tractor and the Quad, `rear.ts` the back end all three share), and the tires (`radial`) and fenders (`arch`) that the bigger tools share. The V of the tread points the way the wheel rolls.
 - The wagon, grain cart and grain trailer boxes are stacks of rounded outlines (`hull` in `parts.ts`), bottom first. The same outlines say how wide a box is at any height (`within`), so a load of grain fits inside it: change a box's shape there and the grain follows. Their wheel positions match the tire tracks in `WAGON_TIRES` (`config.ts`).
 - On the disc, the drawbar hinges at the hitch pin so it meets the frame at any height, and the wing rams are aimed and stretched each frame as the wings fold (`tillage.ts`). Parts that move against each other need that; a fixed rod ends up floating or in the ground.
 
@@ -126,8 +126,8 @@ Moving the view must stay smooth at every zoom. The graphics card is the limit, 
 ## Commits
 
 - Never stash or check out older code here while the game is open in a browser: it reloads into the old code and saves over the farm. Try risky changes in a copy of the folder, on another port.
-- Each finished round of work gets one local commit on `master`, once the typecheck and all tests pass. The message says in plain words what changed for the player.
-- Commits stay on this computer until Hudson asks for a push. A push to `master` also publishes the game as a website (`.github/workflows/deploy.yml`).
+- Each finished round of work gets one commit, once the typecheck and all tests pass. The message says in plain words what changed for the player.
+- Work goes in through pull requests, merged as soon as they're ready and their tests pass, and then pulled down to Hudson's computer. A merge to `master` also publishes the game as a website (`.github/workflows/deploy.yml`).
 - The first game, a different one played on a satellite map, is in the history under the tag `old-game`.
 
 ## Worth knowing

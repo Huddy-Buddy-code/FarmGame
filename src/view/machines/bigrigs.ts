@@ -9,35 +9,39 @@ import type { Finish } from "../kit";
 import { BLACK, CAST, IRON, PAINT, SCALE, STEEL, moldboard, plowShare } from "./machines";
 import { ribbed } from "./parts";
 import type { TractorShape } from "./machines";
-import { DARK, LED, PLASTIC, SILVER, arch, loft, posts, radial, slab } from "./shapes";
+import { DARK, LED, PLASTIC, SILVER, arch, beaconFoot, loft, posts, radial, roofTop, slab, trim, worklights } from "./shapes";
 import type { Rows } from "./shapes";
+import { quadHood } from "./hood";
+import { backEnd, tailLights } from "./rear";
 
 /** Wheel sizes, in the models' own units: 1.3 of these is a meter and a third on the farm. */
 const R = 1.04, W = 0.5, INNER = 0.79, OUTER = 1.38;
 const GLOSS: Finish = { rough: 0.25 }, GRIT: Finish = { rough: 0.85 };
 
-/** A cab with its roof lights, seat and wheel, sitting with its floor at `y` and its middle at `x`. */
-function cab(k: Kit, mat: THREE.Material, x: number, y: number): { rows: Rows; col: THREE.Group; steering: THREE.Object3D; lenses: THREE.BufferGeometry[] } {
+/** A cab with its roof lights, seat and wheel, sitting with its floor at `y` and its middle at `x`. `beacons`: how far out each one sits. */
+function cab(k: Kit, mat: THREE.Material, x: number, y: number, beacons: number[]): { rows: Rows; col: THREE.Group; steering: THREE.Object3D; lenses: THREE.BufferGeometry[] } {
   const at = (a: number, b: number, c: number): [number, number, number] => [x + a, y + b, c];
   // Windshield raked forward at the bottom, wide shoulders, and a deep visor over it.
   const rows: Rows = [[y + 0.05, x - 0.74, x + 0.86, 0.5], [y + 0.55, x - 0.84, x + 0.92, 0.55], [y + 0.72, x - 0.88, x + 0.92, 0.74], [y + 1.42, x - 0.74, x + 0.68, 0.7]];
-  k.round(1.72, 0.24, 1.08, 0.05, DARK, { at: at(0, -0.04, 0) }, PLASTIC); posts(k, rows, 0.034, 0.3);
+  k.round(1.72, 0.24, 1.08, 0.05, DARK, { at: at(0, -0.04, 0) }, PLASTIC); posts(k, rows, 0.034, 0.3); trim(k, rows, 0.034, 0.3);
   for (const s of [1, -1]) {
     k.box(1.8, 0.05, 0.06, DARK, { at: at(0.02, 0.71, s * 0.74) }, PLASTIC);
     // Mirrors out on arms, and grab rails by the doors.
     k.bar(at(0.74, 1.3, s * 0.7), at(0.98, 1.24, s * 1.12), 0.018, DARK, PLASTIC).round(0.06, 0.36, 0.2, 0.025, DARK, { at: at(1.0, 1.06, s * 1.15) }, PLASTIC).box(0.01, 0.3, 0.16, "#9fb0b8", { at: at(0.968, 1.06, s * 1.15) }, STEEL);
     k.bar(at(0.62, 0.02, s * 0.62), at(0.56, 0.62, s * 0.8), 0.014, SILVER, STEEL);
-    for (const z of [0.2, 0.42, 0.64]) { k.box(0.06, 0.085, 0.17, LED, { at: at(0.99, 1.53, s * z) }, { rough: 0.12 }); k.box(0.06, 0.085, 0.17, LED, { at: at(-0.94, 1.53, s * z) }, { rough: 0.12 }); }
   }
   k.round(1.98, 0.09, 1.66, 0.035, DARK, { at: at(0.02, 1.45, 0) }, PLASTIC).round(1.9, 0.17, 1.6, 0.075, "#ffffff", { at: at(0.02, 1.57, 0) }, PAINT).round(1.4, 0.1, 1.15, 0.04, "#22262a", { at: at(-0.06, 1.66, 0) }, PLASTIC);
   k.add(slab((s) => { s.moveTo(0.9, 1.5); s.lineTo(1.2, 1.44); s.lineTo(1.16, 1.56); s.lineTo(0.9, 1.64); }, 1.56, 0.02).translate(x, y, 0), DARK, {}, PLASTIC);
-  k.tube(0.14, 0.18, 0.09, "#e9e7df", { at: at(0.62, 1.74, 0) }, { rough: 0.35 }, 22).bar(at(-0.6, 1.66, 0.6), at(-0.78, 2.25, 0.6), 0.007, BLACK).bar(at(-0.6, 1.66, -0.35), at(-0.74, 2.05, -0.35), 0.006, BLACK);
+  // Work lights let into the front of the visor, and into the back of the roof.
+  k.box(0.02, 0.12, 1.5, DARK, { at: at(-0.925, 1.55, 0) }, PLASTIC);
+  const lenses = [...worklights(k, x + 1.175, y + 1.5, [-0.62, -0.42, -0.22, 0.22, 0.42, 0.62], 1, 0.07), ...worklights(k, x - 0.93, y + 1.55, [-0.62, -0.42, -0.22, 0.22, 0.42, 0.62], -1, 0.08)];
+  roofTop(k, x - 0.1, y + 1.715, 1.24, 1.15); for (const z of beacons) beaconFoot(k, x - 0.55, y + 1.685, z);
+  k.tube(0.14, 0.18, 0.09, "#e9e7df", { at: at(0.62, 1.74, 0) }, { rough: 0.35 }, 22).bar(at(-0.6, 1.66, 0.6), at(-0.78, 2.25, 0.6), 0.007, BLACK).bar(at(-0.84, 1.64, 0.32), at(-0.95, 2.05, 0.32), 0.006, BLACK);
   k.round(0.46, 0.13, 0.5, 0.05, "#26292c", { at: at(-0.12, 0.36, 0) }, PLASTIC).round(0.11, 0.62, 0.48, 0.05, "#26292c", { at: at(-0.4, 0.68, 0), rot: [0, 0, 0.13] }, PLASTIC).round(0.42, 0.07, 0.12, 0.03, "#26292c", { at: at(0.06, 0.6, 0.33) }, PLASTIC);
   k.box(0.02, 0.2, 0.28, "#5fa6c9", { at: at(0.46, 0.8, 0.38), rot: [0, 0.5, 0] }, { rough: 0.1 }).bar(at(0.62, 0.1, 0), at(0.4, 0.6, 0), 0.034, DARK, PLASTIC);
   const steering = new Kit().add(new THREE.TorusGeometry(0.18, 0.019, 8, 26), BLACK, {}, { rough: 0.5 }).box(0.34, 0.02, 0.014, BLACK).tube(0.045, 0.045, 0.03, BLACK, { rot: [Math.PI / 2, 0, 0] }).build(mat);
   const col = new THREE.Group(), tilt = new THREE.Group();
   col.position.set(...at(0.38, 0.64, 0)); col.rotation.y = -Math.PI / 2; tilt.rotation.x = -0.85; tilt.add(steering); col.add(tilt);
-  const lenses = [1, -1].flatMap((s) => [0.2, 0.42, 0.64].flatMap((z) => [new THREE.BoxGeometry(0.02, 0.065, 0.145).translate(x + 1.025, y + 1.53, s * z), new THREE.BoxGeometry(0.02, 0.065, 0.145).translate(x - 0.975, y + 1.53, s * z)]));
   return { rows, col, steering, lenses };
 }
 
@@ -95,13 +99,6 @@ function guard(k: Kit, x: number, a0: number, a1: number): void {
   for (const s of [1, -1]) k.add(arch(R + 0.1, 0.62, a0, a1, 0.045), "#ffffff", { at: [x, R, s * 0.84] }, PAINT).add(arch(R + 0.09, 0.52, a0 + 0.08, a1 - 0.08, 0.03), DARK, { at: [x, R, s * 1.4] }, PLASTIC).add(arch(R + 0.135, 0.05, a0, a1, 0.02), DARK, { at: [x, R, s * 1.15] }, PLASTIC);
 }
 
-/** Linkage, drawbar, hoses and the slow-vehicle sign on the back. */
-function backEnd(k: Kit, sign: number): void {
-  k.box(0.18, 0.5, 0.44, CAST, { at: [-0.44, 1.0, 0] }, IRON).box(0.8, 0.09, 0.13, CAST, { at: [-0.52, 0.42, 0] }, IRON).tube(0.04, 0.04, 0.22, "#aaaaa6", { at: [-0.5, 0.72, 0], rot: [0, 0, Math.PI / 2] }, STEEL);
-  for (let i = 0; i < 6; i++) k.tube(0.026, 0.026, 0.07, ["#b3261a", "#2f6f9f", "#3e7a45", "#d9a032", "#b3261a", "#2f6f9f"][i]!, { at: [-0.56, 1.14, -0.18 + i * 0.072], rot: [0, 0, Math.PI / 2] }, { rough: 0.4 }, 8);
-  k.add(new THREE.CylinderGeometry(0.2, 0.2, 0.015, 3).rotateY(Math.PI / 2), "#ee5a1c", { at: [-0.62, sign, 0.34], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
-}
-
 function ladder(k: Kit, x: number, y: number, z: number): void {
   for (const a of [-0.2, 0.2]) k.bar([x + a, 0.34, -z - 0.1], [x + a, y, -z + 0.12], 0.02, DARK, IRON);
   for (let i = 0; i < 5; i++) k.box(0.4, 0.035, 0.2, "#4a4f52", { at: [x, 0.4 + (i * (y - 0.4)) / 4.4, -z - 0.08 + i * 0.045] }, IRON);
@@ -117,16 +114,15 @@ export function dualsShape(mat: THREE.Material): TractorShape {
   const k = new Kit(61), BASE = 3.5 / 1.3, F = 0.8, TRIM = "#e2580f", RIM = "#d9540f", CX = 0.42, CY = 1.5;
   // Frame and axles.
   k.round(1.7, 0.62, 0.62, 0.07, "#262a2d", { at: [0.3, 0.95, 0] }, IRON).round(2.3, 0.4, 0.54, 0.05, DARK, { at: [2.1, 0.92, 0] }, IRON).tube(0.2, 0.2, 2.5, "#262a2d", { at: [0, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
-  const eyes = hood(k, 1.32, 3.72, 2.14, 0.9, TRIM, "#ffffff"), c = cab(k, mat, CX, CY);
+  const eyes = hood(k, 1.32, 3.72, 2.14, 0.9, TRIM, "#ffffff"), c = cab(k, mat, CX, CY, [-0.62]);
   weights(k, 3.88, 0.92, 9, TRIM);
   guard(k, 0, 0.5, 2.75);
   for (const s of [1, -1]) {
     k.round(0.8, 0.52, 0.3, 0.1, DARK, { at: [1.36, 0.84, s * 0.46] }, PLASTIC).box(0.62, 0.03, 0.31, SILVER, { at: [1.36, 0.95, s * 0.465] }, STEEL);
-    k.box(0.05, 0.1, 0.24, "#a11d16", { at: [-0.99, 1.62, s * 0.86], rot: [0, 0, 0.6] }, { rough: 0.2 });
   }
   ladder(k, 0.98, 1.46, 0.72);
-  stack(k, 1.42, 0.56, 1.7, 3.3); stack(k, 1.42, -0.56, 1.7, 3.3);
-  backEnd(k, 1.95);
+  stack(k, 1.76, 0.56, 1.7, 3.3); stack(k, 1.76, -0.56, 1.7, 3.3);
+  tailLights(k, -1.03, 1.63, 0.8); backEnd(k, R, 0.54, 1.3, [-0.62, 1.95, 0.34]);
 
   const wheels: TractorShape["wheels"] = [];
   for (const s of [1, -1] as const) {
@@ -137,32 +133,30 @@ export function dualsShape(mat: THREE.Material): TractorShape {
   }
   const axle = new Kit().round(0.3, 0.28, 1.2, 0.06, CAST, { at: [BASE, F, 0] }, IRON).tube(0.11, 0.11, 1.5, CAST, { at: [BASE, F, 0], rot: [Math.PI / 2, 0, 0] }, IRON).build(mat);
   return { body: [k.build(mat), c.col, loft(c.rows)], still: [axle], wheels, rearR: R, frontR: F, steering: c.steering, lenses: [...eyes, ...c.lenses],
-    lamps: { ahead: [[3.8, 1.7, 0.22], [3.8, 1.7, -0.22], [CX + 1.08, CY + 1.53, 0.42], [CX + 1.08, CY + 1.53, -0.42]], far: [[3.75, 1.85, 0], [18, 0, 0]], near: [[CX + 1.05, CY + 1.55, 0], [7.5, 0, 0]],
-      back: [[CX - 1.02, CY + 1.53, 0.5], [-5, 0, 2.3]], tail: [-1.03, 1.63, 0.86], beacons: [[CX - 0.55, CY + 1.76, -0.62]] },
-    exhaust: [1.37, 3.4, 0.56], seat: { x: CX - 0.1, y: CY + 0.45 }, name: { x: 2.3, y: 1.955, out: 0.44, taper: 0.06, size: 1.05 } };
+    lamps: { ahead: [[3.8, 1.7, 0.22], [3.8, 1.7, -0.22], [CX + 1.21, CY + 1.5, 0.42], [CX + 1.21, CY + 1.5, -0.42]], far: [[3.75, 1.85, 0], [18, 0, 0]], near: [[CX + 1.24, CY + 1.5, 0], [7.5, 0, 0]],
+      back: [[CX - 1.02, CY + 1.53, 0.5], [-5, 0, 2.3]], tail: [-1.045, 1.63, 0.8], beacons: [[CX - 0.55, CY + 1.76, -0.62]] },
+    exhaust: [1.71, 3.4, 0.56], seat: { x: CX - 0.1, y: CY + 0.45 }, name: { x: 2.3, y: 1.955, out: 0.44, taper: 0.06, size: 1.05 } };
 }
 
 export function quadShape(mat: THREE.Material): TractorShape {
   const k = new Kit(62), back = new Kit(63), BASE = 4.2 / 1.3, TRIM = "#16181a", RIM = SILVER, CX = 2.2, CY = 1.62;
   // Front half: engine and cab.
-  k.round(3.3, 0.55, 0.72, 0.07, "#262a2d", { at: [3.3, 1.0, 0] }, IRON).tube(0.22, 0.22, 2.5, "#262a2d", { at: [BASE, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON).round(0.5, 0.8, 0.5, 0.06, CAST, { at: [1.82, 0.98, 0] }, IRON);
-  const eyes = hood(k, 3.1, 4.95, 2.4, 1.06, TRIM, TRIM), c = cab(k, mat, CX, CY);
-  weights(k, 5.1, 1.12, 10, "#c2410c");
+  k.round(3.2, 0.55, 0.72, 0.07, "#262a2d", { at: [3.25, 1.0, 0] }, IRON).tube(0.22, 0.22, 2.5, "#262a2d", { at: [BASE, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON).round(0.5, 0.8, 0.5, 0.06, CAST, { at: [1.82, 0.98, 0] }, IRON);
+  const eyes = quadHood(k), c = cab(k, mat, CX, CY, [-0.62, 0.62]);
   guard(k, BASE, 0.62, 2.62);
   ladder(k, 1.98, 1.58, 1.02); k.box(0.62, 0.05, 0.6, "#4a4f52", { at: [1.98, 1.58, -0.78] }, IRON);
-  stack(k, 3.2, 0.64, 2.0, 3.55); stack(k, 3.2, -0.64, 2.0, 3.55);
+  stack(k, 3.54, 0.66, 2.0, 3.55); stack(k, 3.54, -0.66, 2.0, 3.55);
   // Back half: fuel tank over the axle, and a deck on top.
-  back.round(2.3, 0.5, 0.72, 0.07, "#262a2d", { at: [0.25, 0.98, 0] }, IRON).tube(0.22, 0.22, 2.5, "#262a2d", { at: [0, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
+  back.round(1.72, 0.5, 0.72, 0.07, "#262a2d", { at: [0.54, 0.98, 0] }, IRON).tube(0.22, 0.22, 2.5, "#262a2d", { at: [0, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
   back.round(1.72, 0.68, 1.04, 0.14, "#ffffff", { at: [0.1, 1.62, 0] }, PAINT).round(1.5, 0.07, 0.84, 0.03, "#22262a", { at: [0.1, 1.98, 0] }, GRIT).round(1.76, 0.12, 1.08, 0.04, TRIM, { at: [0.1, 1.5, 0] }, GLOSS).tube(0.09, 0.09, 0.09, BLACK, { at: [0.62, 2.03, 0.26] }, PLASTIC);
   guard(back, 0, 0.52, 2.62);
   for (const s of [1, -1]) {
-    back.box(0.05, 0.1, 0.24, "#a11d16", { at: [-0.93, 1.72, s * 0.9], rot: [0, 0, 0.6] }, { rough: 0.2 });
     // Steering rams across the joint, and hoses drooping over it.
     back.bar([0.7, 0.92, s * 0.44], [1.3, 0.92, s * 0.48], 0.06, "#ffffff", PAINT).bar([1.3, 0.92, s * 0.48], [1.72, 0.92, s * 0.4], 0.034, SILVER, STEEL);
     for (const y of [1.25, 1.33]) back.bar([0.85, y, s * 0.2], [1.28, y - 0.16, s * 0.24], 0.022, BLACK).bar([1.28, y - 0.16, s * 0.24], [1.74, y, s * 0.18], 0.022, BLACK);
   }
   back.tube(0.13, 0.13, 0.95, SILVER, { at: [BASE / 2, 0.98, 0] }, STEEL).round(0.44, 0.16, 0.5, 0.04, CAST, { at: [BASE / 2 - 0.1, 0.62, 0] }, IRON).round(0.44, 0.16, 0.5, 0.04, CAST, { at: [BASE / 2 - 0.1, 1.34, 0] }, IRON);
-  backEnd(back, 2.0);
+  tailLights(back, -0.97, 1.73, 0.8); backEnd(back, R, 0.54, 1.18, [-0.82, 1.66, 0]);
 
   const wheels: TractorShape["wheels"] = [];
   for (const s of [1, -1] as const) {
@@ -171,9 +165,9 @@ export function quadShape(mat: THREE.Material): TractorShape {
     wheels.push({ rear, pivot, front });
   }
   return { body: [k.build(mat), c.col, loft(c.rows)], still: [back.build(mat)], hinge: BASE / 2, wheels, rearR: R, frontR: R, steering: c.steering, lenses: [...eyes, ...c.lenses],
-    lamps: { ahead: [[5.05, 1.96, 0.26], [5.05, 1.96, -0.26], [CX + 1.08, CY + 1.53, 0.42], [CX + 1.08, CY + 1.53, -0.42]], far: [[4.98, 2.1, 0], [19, 0, 0]], near: [[CX + 1.05, CY + 1.55, 0], [9, 0, 0]],
-      back: [[CX - 1.02, CY + 1.53, 0.5], [-4.6, 0, 2.6]], tail: [-0.97, 1.73, 0.9], beacons: [[CX - 0.55, CY + 1.76, -0.62], [CX - 0.55, CY + 1.76, 0.62]] },
-    exhaust: [3.15, 3.65, 0.64], seat: { x: CX - 0.1, y: CY + 0.45 }, name: { x: 3.95, y: 2.21, out: 0.525, taper: 0.06, size: 1.05 } };
+    lamps: { ahead: [[5.02, 1.89, 0.26], [5.02, 1.89, -0.26], [CX + 1.21, CY + 1.5, 0.42], [CX + 1.21, CY + 1.5, -0.42]], far: [[4.98, 2.1, 0], [19, 0, 0]], near: [[CX + 1.24, CY + 1.5, 0], [9, 0, 0]],
+      back: [[CX - 1.02, CY + 1.53, 0.5], [-4.6, 0, 2.6]], tail: [-0.985, 1.73, 0.8], beacons: [[CX - 0.55, CY + 1.76, -0.62], [CX - 0.55, CY + 1.76, 0.62]] },
+    exhaust: [3.49, 3.65, 0.66], seat: { x: CX - 0.1, y: CY + 0.45 }, name: { x: 4.19, y: 2.15, out: 0.522, taper: 0.04, size: 0.95 } };
 }
 
 /** The big plow: eight bottoms each way up, on a beam that swings out wide to work and folds in line for the road. */

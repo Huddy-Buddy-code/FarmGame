@@ -4,6 +4,7 @@
  * read well from above.
  */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { stand } from "../land/relief";
 import { DUSK, Lamps } from "./lights";
 import type { LampPlan } from "./lights";
@@ -139,7 +140,7 @@ export class TractorModel implements Machine {
     this.skin = new MachineSkin(this.root, unit.dirt);
     const mat = this.skin.material, q = this.shape = build(mat);
     this.body.add(...q.body, this.decal.mesh);
-    for (const g of q.lenses) this.body.add(new THREE.Mesh(g, this.lens));
+    this.body.add(new THREE.Mesh(mergeGeometries(q.lenses), this.lens)); // one piece, so a tractor with more lights costs no more to draw
     this.lamps = new Lamps(this.body, this.lens, q.lamps, false, q.hinge ? this.root : this.body);
     const { x, y, out, taper, size } = q.name;
     this.decal.mesh.children.forEach((m, i) => { const s = i ? -1 : 1; m.position.set(x, y, s * out); m.rotation.y = (i ? Math.PI : 0) + s * taper; m.scale.setScalar(size); });
@@ -151,7 +152,7 @@ export class TractorModel implements Machine {
 
     // Rear lift arms, which rise with whatever is on them.
     const a = new Kit();
-    for (const s of [1, -1]) a.bar([0, 0, s * 0.16], [-0.75, 0, s * 0.36], 0.035, CAST, IRON).bar([-0.4, 0, s * 0.27], [-0.1, 0.5, s * 0.24], 0.02, "#77797a", STEEL);
+    for (const s of [1, -1]) a.bar([0, 0, s * 0.16], [-0.75, 0, s * 0.36], 0.035, CAST, IRON).add(new THREE.SphereGeometry(0.055, 12, 8), "#9a9c9c", { at: [-0.75, 0, s * 0.36], scale: [1, 1, 0.6] }, STEEL);
     this.arms.add(a.build(mat));
     this.arms.position.set(-0.32, 0.56, 0);
     this.root.add(this.arms); this.arms.visible = !unit.truck;
