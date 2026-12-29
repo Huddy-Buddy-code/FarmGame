@@ -8,7 +8,7 @@ import { dateText } from "./game/crops/crop";
 import { Farm } from "./game/farm";
 import { Sound, volumeSliders } from "./sound/sound";
 import { Controls } from "./ui/controls";
-import { Hud } from "./ui/hud";
+import { Hud, TESTING } from "./ui/hud";
 import { erase, read, setAside, write, writeNow } from "./ui/store";
 import { loadShots } from "./view/photos";
 import { Stage } from "./view/stage";
@@ -147,7 +147,7 @@ async function start(): Promise<void> {
     }
     const work = performance.now() - began;
     stage.pace.frame(gap, work);
-    if (import.meta.env.DEV) speed.update(gap, work);
+    if (TESTING) speed.update(gap, work);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

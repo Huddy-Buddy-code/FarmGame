@@ -84,9 +84,9 @@ const skyIcon = (k: Kind | "partly" | "night"): string => {
 const TABS = ["Buildings", "Machines", "Tools", "Cattle", "Crew"] as const;
 /** What the mouse and keys do, for the Menu. */
 const HELP: [string, string][] = [["Click", "Pick a machine, field or building. Drag to pick several"], ["Right-click", "Send what's picked there. On a field, choose the job"], ["Shift", "Add to the list instead of starting now. On a To do job, send the best machines without asking"], ["Drag right", "Slide the view. W A S D works too"], ["Wheel", "Zoom"], ["1 to 9", "Pick a machine. Again to follow it"], ["Space", "Pause"], [", and .", "Slower and faster"], ["N", "Next day"], ["J, V, B, K, M", "Skip ahead, weather, buy, crew, menu"], ["F", "Take the wheel, or hand it back"], ["Esc", "Close or cancel"]];
-if (import.meta.env.DEV) HELP.push(["Y", "Testing"]);
-/** Only when it runs on your own computer: the website is for playing. */
-const TESTING = import.meta.env.DEV;
+/** The Testing button, its menu and its key: on everywhere, the website too, while the game is being made. False takes them all away. */
+export const TESTING: boolean = true;
+if (TESTING) HELP.push(["Y", "Testing"]);
 /** Weather to call up for testing. */
 const CALLS: [Kind, string][] = [["clear", "Clear"], ["cloudy", "Overcast"], ["rain", "Rain"], ["storm", "Storm"], ["fog", "Fog"], ["snow", "Snow"]];
 
