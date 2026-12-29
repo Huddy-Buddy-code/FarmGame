@@ -1,5 +1,4 @@
 /** What moves grain and fuel about: the grain cart, the gooseneck trailer, and the pickup that pulls it. */
-import { trailed } from "./shown";
 import * as THREE from "three";
 import { stand } from "../land/relief";
 import { RIGS } from "../../game/config";
@@ -122,7 +121,7 @@ export class CartModel {
   }
 
   update(dt: number): void {
-    const t = this.unit, p = trailed(t), full = t.grain / t.room, d = this.roll.by(p), pouring = t.by?.pouring === true && t.by.work?.label !== "Loading";
+    const t = this.unit, p = t.pose, full = t.grain / t.room, d = this.roll.by(p), pouring = t.by?.pouring === true && t.by.work?.label !== "Loading";
     for (const w of this.wheels) w.rotation.z -= d / 0.98;
     stand(this.root, p, 1.6, 3, 1.3);
     const out = Math.max(0, Math.min(1, this.out + (pouring ? dt : -dt) / 4)), stowed = Math.max(0, Math.min(1, this.stowed + (t.by ? dt : -dt) / 1.2));
@@ -234,7 +233,7 @@ export class TrailerModel {
   }
 
   update(dt: number): void {
-    const t = this.unit, p = trailed(t), full = t.grain / t.room, d = this.roll.by(p);
+    const t = this.unit, p = t.pose, full = t.grain / t.room, d = this.roll.by(p);
     for (const w of this.wheels) w.rotation.z -= d / 0.44;
     stand(this.root, p, 1.2, 5, 1);
     this.up = Math.max(0, Math.min(1, this.up + (t.by ? dt : -dt) / 2.5));
@@ -320,7 +319,7 @@ export class StockModel {
   }
 
   update(dt: number): void {
-    const t = this.unit, p = trailed(t), d = this.roll.by(p);
+    const t = this.unit, p = t.pose, d = this.roll.by(p);
     for (const w of this.wheels) w.rotation.z -= d / 0.37;
     stand(this.root, p, 1.2, 3.2, 1);
     this.up = Math.max(0, Math.min(1, this.up + (t.by ? dt : -dt) / 1.5));

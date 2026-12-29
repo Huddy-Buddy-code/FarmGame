@@ -34,6 +34,8 @@ type FarmEvent =
   | { type: "delivered"; unit: Unit }
   | { type: "newYear" };
 
+/** The turning circle a tractor that bends in the middle takes on the road, where there is room: wider than it could, so it can stay on its line. */
+const ROOMY = 9;
 const far = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.z - b.z);
 /** What you get back for a building you take down. */
 export const REFUND = 0.5;
@@ -282,7 +284,7 @@ export class Farm {
     this.roads.planted = kept.length ? (x, z) => kept.some(({ s, state }) => s.at(x, z) === state) : null;
     this.roads.working = ({ id }) => this.combineOn(id, true) !== null || (t.order?.kind === "haul" && t.order.field === id);
     const { shape } = t;
-    return this.roads.planning(from ?? t.pose, to, this.others(t, also), t.radius, from && shape.tow ? { ...shape, tow: { ...shape.tow, now: null } } : shape);
+    return this.roads.planning(from ?? t.pose, to, this.others(t, also), t.half ? ROOMY : t.radius, from && shape.tow ? { ...shape, tow: { ...shape.tow, now: null } } : shape);
   }
   /** The nearest spot to a point where a machine could stop, clear of any that are parked. */
   openSpot(t: Tractor, x: number, z: number): Pt | null { return this.roads.room.among(this.others(t), () => this.roads.standable(x, z, t.shape)); }

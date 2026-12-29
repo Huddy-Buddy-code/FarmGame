@@ -169,7 +169,7 @@ const HARVESTER: typeof TRACTOR = { ...COMBINE, wheelbase: 4.7, turnRadius: 5.4,
 /** 380 horsepower, on dual rear tires. */
 const DUALS: typeof TRACTOR = { ...TRACTOR, wheelbase: 3.5, turnRadius: 4.6, maxSteer: 0.72, steerRate: 1.5, accel: 1.8, roadSpeed: 9.5, tankGal: 150, fuelIdle: 1.7, fuelRoad: 9, nose: 5.2, tail: 1.6, half: 2.1 };
 /** 640 horsepower on eight tires. It bends in the middle to steer. */
-const QUAD: typeof TRACTOR = { ...DUALS, wheelbase: 4.2, turnRadius: 5.2, steerRate: 1.1, tankGal: 260, fuelIdle: 2.6, fuelRoad: 14, nose: 6.5, tail: 1.9, half: 2.25, grunt: 1.3 };
+const QUAD: typeof TRACTOR = { ...DUALS, wheelbase: 4.2, turnRadius: 6.6, steerRate: 1.1, tankGal: 260, fuelIdle: 2.6, fuelRoad: 14, nose: 6.5, tail: 1.9, half: 2.25, grunt: 1.3 };
 
 /** Seconds to raise or lower the plow. */
 export const LIFT_SECONDS = 0.7;

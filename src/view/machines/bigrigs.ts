@@ -1,5 +1,4 @@
 /** The big tractors: one on dual rear tires, and one on eight tires that bends in the middle. Built like the others, in shapes.ts. */
-import { poseOf } from "./shown";
 import * as THREE from "three";
 import { stand } from "../land/relief";
 import { BIG_BOTTOMS, PLOW_PIN } from "../../game/config";
@@ -203,7 +202,7 @@ export class BigPlowModel {
   }
 
   update(dt: number): void {
-    const p = this.unit, t = p.by, pose = poseOf(t) ?? p.pose;
+    const p = this.unit, t = p.by, pose = t?.stance ?? p.pose;
     stand(this.root, pose, 0.4, 8, 0.9);
     const up = p.lift * p.lift * (3 - 2 * p.lift), wide = p.open * p.open * (3 - 2 * p.open), y = t ? THREE.MathUtils.lerp(-0.12, 0.66, up) : 0.12, back = LEG + (1 - wide) * 1.7;
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
