@@ -1,4 +1,5 @@
 /** Weed sprayers: a tank on the linkage, and a big one on wheels with booms that fold along its sides. */
+import { poseOf } from "./shown";
 import * as THREE from "three";
 import { stand } from "../land/relief";
 import { RIGS } from "../../game/config";
@@ -63,7 +64,7 @@ export class SprayerModel {
 
   update(): void {
     const p = this.unit;
-    stand(this.root, p.by?.pose ?? p.pose, 0.4, 2.8, 1.2);
+    stand(this.root, poseOf(p.by) ?? p.pose, 0.4, 2.8, 1.2);
     this.lifter.position.y = p.by ? lerp(0.16, 0.38, ease(p.lift)) : -0.1;
     for (const { g, s } of this.wings) g.rotation.x = -s * 1.5 * (1 - smooth(p.open, 0, 1));
     this.skin.update("#c08a1f", p.fade);
@@ -127,7 +128,7 @@ export class BigSprayerModel {
   }
 
   update(dt: number): void {
-    const p = this.unit, t = p.by, pose = t?.pose ?? p.pose, e = p.open;
+    const p = this.unit, t = p.by, pose = poseOf(t) ?? p.pose, e = p.open;
     stand(this.root, pose, 0.4, 6, 1.1);
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
     this.rack.position.y = lerp(2.06, lerp(0.92, 1.3, ease(p.lift)), smooth(e, 0.4, 1));
