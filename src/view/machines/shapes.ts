@@ -4,6 +4,7 @@ import { Kit } from "../kit";
 import type { Finish } from "../kit";
 import { BASE, BLACK, CAST, IRON, PAINT, REAR_R, RUBBER, STEEL } from "./machines";
 import type { TractorShape } from "./machines";
+import { rowHood } from "./hood";
 
 export const PLASTIC: Finish = { rough: 0.55 }, SILVER = "#c9ccca", DARK = "#212426", LED = "#f4f8ff";
 
@@ -112,20 +113,7 @@ export function tractorShape(mat: THREE.Material): TractorShape {
   k.round(1.5, 0.5, 0.52, 0.06, "#2b2e30", { at: [0.35, 0.8, 0] }, IRON).round(2, 0.34, 0.42, 0.05, DARK, { at: [1.75, 0.76, 0] }, IRON);
   k.tube(0.15, 0.15, 1.3, "#2b2e30", { at: [0, REAR_R, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
 
-  // Hood: long and low at the nose, in paint over a dark lower half.
-  const narrow = (p: THREE.Vector3): void => { const f = Math.max(0, (p.x - 1) / 1.9); p.z *= (1 - 0.26 * f * f) * (1 - 0.2 * Math.max(0, p.y - 1.25)); };
-  k.add(slab((s) => {
-    s.moveTo(1.02, 1.3); s.lineTo(1.02, 1.62); s.bezierCurveTo(1.7, 1.62, 2.3, 1.52, 2.66, 1.34); s.quadraticCurveTo(2.84, 1.22, 2.84, 1.06);
-    s.lineTo(2.78, 1.02); s.bezierCurveTo(2.3, 1.02, 1.7, 1.12, 1.02, 1.3);
-  }, 0.66, 0.07, narrow), "#ffffff", {}, PAINT);
-  k.add(slab((s) => { s.moveTo(1.0, 0.86); s.lineTo(1.0, 1.44); s.lineTo(1.9, 1.34); s.lineTo(2.72, 1.16); s.lineTo(2.8, 0.82); s.lineTo(2.55, 0.74); s.lineTo(1.4, 0.74); }, 0.58, 0.05, narrow), DARK, {}, PLASTIC);
-  for (const s of [1, -1]) {
-    for (let i = 0; i < 7; i++) k.box(0.85 - i * 0.04, 0.016, 0.012, "#4b5053", { at: [1.72 + i * 0.03, 0.9 + i * 0.036, s * (0.284 - i * 0.0015)], rot: [0, s * 0.06, 0] }, { metal: 0.4, rough: 0.5 });
-    k.box(0.035, 0.022, 0.2, SILVER, { at: [2.86, 1.04, s * 0.12], rot: [0, s * 0.35, 0] }, STEEL);
-  }
-  for (let i = 0; i < 6; i++) k.box(0.02, 0.02, 0.36, "#4b5053", { at: [2.835, 0.82 + i * 0.045, 0] }, STEEL);
-  // Weights on the nose.
-  for (let i = 0; i < 8; i++) k.round(0.2, 0.3, 0.07, 0.02, "#33373a", { at: [2.96, 0.64, -0.27 + i * 0.077] }, IRON);
+  const eyes = rowHood(k);
 
   // Cab: narrow between the tires, wide above them.
   const rows: Rows = [[1.12, -0.38, 0.98, 0.44], [1.72, -0.5, 1.05, 0.46], [1.88, -0.55, 1.06, 0.63], [2.42, -0.42, 0.9, 0.61]];
@@ -168,12 +156,12 @@ export function tractorShape(mat: THREE.Material): TractorShape {
     wheels.push({ rear, pivot, front });
   }
   const axle = new Kit().round(0.2, 0.2, 1.1, 0.05, CAST, { at: [BASE, FRONT, 0] }, IRON).tube(0.09, 0.09, 1.2, CAST, { at: [BASE, FRONT, 0], rot: [Math.PI / 2, 0, 0] }, IRON).build(mat);
-  // Headlights set into the nose, and a bar of them along the roof.
-  const lenses = [1, -1].flatMap((s) => [new THREE.BoxGeometry(0.03, 0.05, 0.15).rotateY(s * 0.35).translate(2.835, 1.14, s * 0.16), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(1.2, 2.5, s * 0.3), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(1.2, 2.5, s * 0.52), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(-0.68, 2.5, s * 0.3), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(-0.68, 2.5, s * 0.52)]);
+  // Headlights in the nose, and a bar of them along the roof.
+  const lenses = [...eyes, ...[1, -1].flatMap((s) => [new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(1.2, 2.5, s * 0.3), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(1.2, 2.5, s * 0.52), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(-0.68, 2.5, s * 0.3), new THREE.BoxGeometry(0.02, 0.05, 0.14).translate(-0.68, 2.5, s * 0.52)])];
   return { body: [k.build(mat), col, loft(rows)], still: [axle], wheels, rearR: REAR_R, frontR: FRONT, steering, lenses, 
-    lamps: { ahead: [[2.9, 1.14, 0.17], [2.9, 1.14, -0.17], [1.26, 2.5, 0.41], [1.26, 2.5, -0.41]], far: [[2.85, 1.3, 0], [15, 0, 0]], near: [[1.25, 2.5, 0], [6.5, 0, 0]],
+    lamps: { ahead: [[2.9, 1.25, 0.125], [2.9, 1.25, -0.125], [1.26, 2.5, 0.41], [1.26, 2.5, -0.41]], far: [[2.85, 1.3, 0], [15, 0, 0]], near: [[1.25, 2.5, 0], [6.5, 0, 0]],
       back: [[-0.74, 2.5, 0.42], [-4.2, 0, 1.7]], tail: [-0.84, 1.33, 0.78], beacons: [[-0.45, 2.7, -0.5]] },
-    exhaust: [1.19, 2.8, 0.42], seat: { x: 0, y: 1.36 }, name: { x: 1.72, y: 1.36, out: 0.318, taper: 0.07, size: 1 } };
+    exhaust: [1.19, 2.8, 0.42], seat: { x: 0, y: 1.36 }, name: { x: 1.66, y: 1.405, out: 0.336, taper: 0.014, size: 1 } };
 }
 
 /** The combine, from the axle up. World size. Returns its windows. */
