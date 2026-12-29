@@ -70,8 +70,9 @@ Eight cows and their calves to start with, in a fenced pasture west of the house
 
 ## Homes
 
-- Click a parked tool, a tractor or the combine and choose **New home**, then click a bay or open ground. Or click a shed or the barn and pick who lives in each bay. One owner per bay.
-- **Put away** (`H`) takes the tool to its home. **Go home** (`G`) empties the wagon, puts the tool away, then parks the machine. **Leave it here** in the right-click menu drops a tool on the spot and doesn't change its home.
+- The card has one line for each machine, the tractor and then the tool behind it: its name and where it lives, **Show home** (moves the view there) and **Park** (sends it there). **Park** is greyed out as **Parked** once it's home (`Hud.homeRow`).
+- To give it a new home, click its name on that line (marked **Change**), then click a bay or open ground. Or click a shed or the barn and pick who lives in each bay. One owner per bay.
+- **Park** on the tool's line (`H`) takes the tool to its home. **Park** on the tractor's line (`G`) empties the wagon, puts the tool away, then parks the machine. With several machines picked, these are the **Put away** and **Go home** buttons. **Leave it here** in the right-click menu drops a tool on the spot and doesn't change its home.
 - If something is in the way, it parks close by and still remembers its home. Homes inside a shed move with the shed.
 
 ## Big machines
