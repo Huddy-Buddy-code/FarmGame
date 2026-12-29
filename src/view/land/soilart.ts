@@ -212,7 +212,7 @@ export function buildField(maps: SoilMaps, at: { value: THREE.Vector2 }): THREE.
         // Under corn it's shaded; from high up, the corn is painted on.
         float up_ = closes(corn.x), shut = smoothstep(0.3, 1.7, up_); roofed = bed * max(smoothstep(0.3, 1.0, up_), smoothstep(0.05, 0.2, up_) * smoothstep(0.06, 0.2, px)); float line = 0.5 + 0.5 * cos((run_.y - 0.4) * often), thin = 1.0 - smoothstep(0.1 * blur, 0.35 * blur, px);
         line = mix(mix(0.4, 0.7, wheaty), pow(line, 3.0 - 2.0 * wheaty), thin);
-        vec3 leafy = cornFar(corn, cornTone(p, corn.y)) * (1.0 - 0.3 * cornLaid(p, corn.w));
+        vec3 leafy = vec3(0.0); if (bed > 0.0 && up_ > 0.03) { vec2 look = cornLook(p, corn); leafy = cornFar(corn, cornTone(p, corn.y)) * cornTint(look, corn.y) * (1.0 - 0.3 * cornLaid(p, corn.w)); }
         soil = mix(soil, mix(soil * 0.45, leafy * 0.42, 0.65), shut * bed); // light comes down through the leaves in their color
         soil = mix(soil, leafy * mix(1.0, 0.75 + 0.3 * line, shut), bed * smoothstep(0.03, 0.2, up_) * mix(line * smoothstep(0.03, 0.12, px) * min(1.0, 0.35 + up_), smoothstep(mix(0.12, 0.04, wheaty), mix(0.3, 0.1, wheaty), px), shut));
         diffuseColor.rgb = mix(mat_, soil, plowed);
