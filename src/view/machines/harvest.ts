@@ -1,4 +1,5 @@
 /** The planter and the grain wagon, and loose grain itself. The combines are in combine.ts. */
+import { poseOf, trailed } from "./shown";
 import * as THREE from "three";
 import { stand } from "../land/relief";
 import { RIGS } from "../../game/config";
@@ -93,7 +94,7 @@ export class PlanterModel {
   }
 
   update(dt: number): void {
-    const p = this.unit, pose = p.by?.pose ?? p.pose;
+    const p = this.unit, pose = poseOf(p.by) ?? p.pose;
     stand(this.root, pose, 0.4, 3, 1.2);
     this.lifter.position.y = p.by ? lerp(-0.03, 0.36, ease(p.lift)) : 0;
     if (p.by && p.lift < 0.4) for (const d of this.discs) d.rotation.z -= (p.by.speed * dt) / (0.18 * SCALE);
@@ -210,9 +211,9 @@ export class WagonModel {
   }
 
   update(): void {
-    const t = this.unit, p = t.pose, full = t.grain / t.room;
+    const t = this.unit, p = trailed(t), full = t.grain / t.room;
     if (this.last) { const d = (p.x - this.last.x) * Math.cos(p.h) + (p.z - this.last.z) * Math.sin(p.h); if (Math.abs(d) < 20) for (const w of this.wheels) w.rotation.z -= d / 0.5; }
-    const t_ = t.by?.pose, tip = t_ && Math.atan2(t_.z - Math.sin(t_.h) * RIGS.wagon.pin! - p.z - Math.sin(p.h) * AXLE, t_.x - Math.cos(t_.h) * RIGS.wagon.pin! - p.x - Math.cos(p.h) * AXLE);
+    const t_ = poseOf(t.by), tip = t_ && Math.atan2(t_.z - Math.sin(t_.h) * RIGS.wagon.pin! - p.z - Math.sin(p.h) * AXLE, t_.x - Math.cos(t_.h) * RIGS.wagon.pin! - p.x - Math.cos(p.h) * AXLE);
     if (tip !== undefined) this.front.rotation.y = -THREE.MathUtils.clamp(wrapPi(tip - p.h), -1.1, 1.1);
     this.last = { x: p.x, z: p.z };
     stand(this.root, p, 1.8, 1.8, 0.9);

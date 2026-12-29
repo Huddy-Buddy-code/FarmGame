@@ -1,4 +1,5 @@
 /** Tools for working ground and sowing wheat: the disc, the old box drill, and the big air drill. */
+import { poseOf } from "./shown";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { stand } from "../land/relief";
@@ -110,7 +111,7 @@ export class DiscModel {
   }
 
   update(dt: number): void {
-    const p = this.unit, t = p.by, pose = t?.pose ?? p.pose;
+    const p = this.unit, t = p.by, pose = poseOf(t) ?? p.pose;
     stand(this.root, pose, 0.4, 6.5, 1.4);
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
     this.lifter.position.y = t ? lerp(0.2, 0.6, ease(Math.max(p.lift, 1 - p.open))) : 0.34;
@@ -176,7 +177,7 @@ export class DrillModel {
 
   update(dt: number): void {
     const p = this.unit;
-    stand(this.root, p.by?.pose ?? p.pose, 0.4, 3.4, 1.2);
+    stand(this.root, poseOf(p.by) ?? p.pose, 0.4, 3.4, 1.2);
     this.lifter.position.y = p.by ? lerp(-0.03, 0.34, ease(p.lift)) : 0;
     if (p.by && p.lift < 0.4) for (const w of this.wheels) w.rotation.z -= (p.by.speed * dt) / (0.36 * SCALE);
     this.skin.update("#3a6a7c", p.fade);
@@ -261,7 +262,7 @@ export class AirDrillModel {
   }
 
   update(dt: number): void {
-    const p = this.unit, t = p.by, pose = t?.pose ?? p.pose, e = p.open;
+    const p = this.unit, t = p.by, pose = poseOf(t) ?? p.pose, e = p.open;
     stand(this.root, pose, 0.4, 7.5, 1.4);
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
     this.lifter.position.y = t ? lerp(-0.03, 0.34, ease(Math.max(p.lift, 1 - e))) : 0.3;

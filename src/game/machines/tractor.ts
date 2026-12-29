@@ -1602,7 +1602,16 @@ export class Tractor {
       if (snowy ? Math.abs(tr.seed + 1 + this.farm.sky.fell) > 0.15 : tr.seed < 0) { tr.seed = snowy ? -1 - this.farm.sky.fell : 0; tr.open = -1; }
       marks.lay(tr, ax, az, bx, bz, time);
     };
-    this.tires.forEach((w, i) => roll(this.wheels[i]!, x(w.dx, w.dz - w.w / 2), z(w.dx, w.dz - w.w / 2), x(w.dx, w.dz + w.w / 2), z(w.dx, w.dz + w.w / 2)));
+    // One that bends in the middle points its front wheels with the whole front half, so both axles leave one track.
+    const joint = this.make === "quad" ? this.spec.wheelbase / 2 : 0, bent = joint ? clamp(2 * Math.atan((Math.tan(this.steer) * joint) / this.spec.wheelbase), -0.62, 0.62) : 0;
+    const bc = Math.cos(bent), bs = Math.sin(bent);
+    this.tires.forEach((w, i) => {
+      const edge = (dz: number): [number, number] => {
+        const on = joint && w.dx > joint, dx = on ? joint + bc * (w.dx - joint) - bs * dz : w.dx, az = on ? bs * (w.dx - joint) + bc * dz : dz;
+        return [x(dx, az), z(dx, az)];
+      };
+      roll(this.wheels[i]!, ...edge(w.dz - w.w / 2), ...edge(w.dz + w.w / 2));
+    });
     if (p?.trails) {
       const q = p.pose, c = Math.cos(q.h), n = Math.sin(q.h);
       WAGON_TIRES[p.bottoms]!.forEach((w, i) => { const a = w.dz - w.w / 2, b = w.dz + w.w / 2, x = q.x + c * w.dx, z = q.z + n * w.dx; roll(p.wheels[i]!, x - n * a, z + c * a, x - n * b, z + c * b); });

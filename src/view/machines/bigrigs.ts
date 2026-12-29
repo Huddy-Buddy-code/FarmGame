@@ -1,4 +1,5 @@
 /** The big tractors: one on dual rear tires, and one on eight tires that bends in the middle. Built like the others, in shapes.ts. */
+import { poseOf } from "./shown";
 import * as THREE from "three";
 import { stand } from "../land/relief";
 import { BIG_BOTTOMS, PLOW_PIN } from "../../game/config";
@@ -7,7 +8,7 @@ import type { Tool } from "../../game/machines/tractor";
 import { Kit, MachineSkin } from "../kit";
 import type { Finish } from "../kit";
 import { BLACK, CAST, IRON, PAINT, SCALE, STEEL, moldboard, plowShare } from "./machines";
-import { ribbed } from "./parts";
+import { Hose, Ram, ribbed } from "./parts";
 import type { TractorShape } from "./machines";
 import { DARK, LED, PLASTIC, SILVER, slab } from "./shapes";
 import { cab, exhaust } from "./cab";
@@ -125,10 +126,11 @@ export function quadShape(mat: THREE.Material): TractorShape {
   back.round(1.56, 0.68, 1.04, 0.2, "#ffffff", { at: [0.02, 1.62, 0] }, PAINT).round(1.34, 0.07, 0.8, 0.03, "#22262a", { at: [0.02, 1.98, 0] }, GRIT).round(1.6, 0.12, 1.08, 0.05, TRIM, { at: [0.02, 1.46, 0] }, GLOSS).tube(0.09, 0.09, 0.09, BLACK, { at: [0.5, 2.03, 0.26] }, PLASTIC);
   guards(back, GUARD, [0, R], 0.68, 1.14, null);
   joint(back, BASE / 2);
+  const links: NonNullable<TractorShape["links"]> = [];
   for (const s of [1, -1]) {
-    // Steering rams across the joint, and hoses drooping over it.
-    back.bar([0.7, 0.92, s * 0.44], [1.3, 0.92, s * 0.48], 0.06, "#ffffff", PAINT).bar([1.3, 0.92, s * 0.48], [1.72, 0.92, s * 0.4], 0.034, SILVER, STEEL);
-    for (const y of [1.34, 1.42]) back.bar([0.8, y, s * 0.2], [1.28, y - 0.16, s * 0.24], 0.022, BLACK).bar([1.28, y - 0.16, s * 0.24], [1.74, y, s * 0.18], 0.022, BLACK);
+    // Steering rams across the joint, and hoses drooping over it. One end of each is on either half.
+    links.push(new Ram(mat, [0.7, 0.92, s * 0.44], [1.72 - BASE / 2, 0.92, s * 0.4], 0.62));
+    for (const y of [1.34, 1.42]) links.push(new Hose(mat, [0.8, y, s * 0.2], [1.74 - BASE / 2, y, s * 0.18]));
   }
   tailLights(back, -1.155, 1.85, 0.82); backEnd(back, R, 0.54, 1.18, [-0.82, 1.66, 0]);
 
@@ -138,7 +140,7 @@ export function quadShape(mat: THREE.Material): TractorShape {
     rear.position.y = R; pivot.position.set(BASE, R, 0); pivot.add(front);
     wheels.push({ rear, pivot, front });
   }
-  return { body: [k.build(mat), c.col, c.glass], still: [back.build(mat)], hinge: BASE / 2, wheels, rearR: R, frontR: R, steering: c.steering, lenses: [...eyes, ...c.lenses],
+  return { body: [k.build(mat), c.col, c.glass], still: [back.build(mat)], hinge: BASE / 2, links, wheels, rearR: R, frontR: R, steering: c.steering, lenses: [...eyes, ...c.lenses],
     lamps: { ahead: [[5.02, 1.89, 0.26], [5.02, 1.89, -0.26], [CX + 1.13, CY + 1.65, 0.46], [CX + 1.13, CY + 1.65, -0.46]], far: [[4.98, 2.1, 0], [19, 0, 0]], near: [[CX + 1.16, CY + 1.65, 0], [9, 0, 0]],
       back: [[CX - 1.02, CY + 1.65, 0.5], [-4.6, 0, 2.6]], tail: [-1.19, 1.85, 0.82], beacons: [[CX - 0.77, CY + 1.9, -0.62], [CX - 0.77, CY + 1.9, 0.62]] },
     exhaust: smoke, seat: { x: CX - 0.1, y: CY + 0.45 }, name: { x: 4.19, y: 2.15, out: 0.522, taper: 0.04, size: 0.95 } };
@@ -201,7 +203,7 @@ export class BigPlowModel {
   }
 
   update(dt: number): void {
-    const p = this.unit, t = p.by, pose = t?.pose ?? p.pose;
+    const p = this.unit, t = p.by, pose = poseOf(t) ?? p.pose;
     stand(this.root, pose, 0.4, 8, 0.9);
     const up = p.lift * p.lift * (3 - 2 * p.lift), wide = p.open * p.open * (3 - 2 * p.open), y = t ? THREE.MathUtils.lerp(-0.12, 0.66, up) : 0.12, back = LEG + (1 - wide) * 1.7;
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;

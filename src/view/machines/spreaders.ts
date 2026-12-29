@@ -1,4 +1,5 @@
 /** Fertilizer spreaders: a hopper on the linkage, and a 5-ton box on wheels. Both throw it off spinning discs at the back. */
+import { poseOf } from "./shown";
 import * as THREE from "three";
 import { stand } from "../land/relief";
 import { RIGS } from "../../game/config";
@@ -70,7 +71,7 @@ export class SpreaderModel {
 
   update(dt: number): void {
     const p = this.unit;
-    stand(this.root, p.by?.pose ?? p.pose, 0.4, 2.8, 1.2);
+    stand(this.root, poseOf(p.by) ?? p.pose, 0.4, 2.8, 1.2);
     this.lifter.position.y = p.by ? lerp(0.2, 0.36, ease(p.lift)) : -0.12;
     if (p.by?.cutting === "feed") this.discs.forEach((d, i) => { d.rotation.y += (i ? -1 : 1) * dt * 26; });
     this.skin.update("#3d6379", p.fade);
@@ -121,7 +122,7 @@ export class BigSpreaderModel {
   }
 
   update(dt: number): void {
-    const p = this.unit, t = p.by, pose = t?.pose ?? p.pose;
+    const p = this.unit, t = p.by, pose = poseOf(t) ?? p.pose;
     stand(this.root, pose, 0.4, 6, 1.1);
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
     this.jack.update(dt, !!t);

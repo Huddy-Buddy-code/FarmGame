@@ -1,4 +1,5 @@
 /** The 16-row planter, which folds up. Built at world size, axle at the origin. */
+import { poseOf } from "./shown";
 import * as THREE from "three";
 import { stand } from "../land/relief";
 import { PLANTER_PIN } from "../../game/config";
@@ -118,7 +119,7 @@ export class BigPlanterModel {
   }
 
   update(dt: number): void {
-    const p = this.unit, t = p.by, pose = t?.pose ?? p.pose, e = p.open;
+    const p = this.unit, t = p.by, pose = poseOf(t) ?? p.pose, e = p.open;
     stand(this.root, pose, 0.4, 6, 1.4);
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
     this.lifter.position.y = BAR + (t ? lerp(-0.04, 0.34, smooth(Math.max(p.lift, 1 - e), 0, 1)) : 0.3);
