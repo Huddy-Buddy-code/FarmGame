@@ -38,6 +38,14 @@ The rules of the farm, and where each one lives in the code. How it's built is i
 - Driving a machine yourself takes you off whatever you were on.
 - Most tests use farms with `crew.free`, where machines need nobody. `hands.test.ts` tests the crew.
 
+## What a machine is waiting on
+
+- `waitingOn` in `src/ui/waiting.ts` puts it into words, for the label over the machine, its card, Jobs and the Crew list. Anything new that shows a wait should use it too.
+- If it's waiting on another machine (`Tractor.waitsOn`), it says what that one's doing, and follows on if that one's waiting as well: "Waiting for Goldie to fill up. Goldie: Stopped for the night." The card has a button to go and look at it.
+- With no driver, it says who's in which seat (`Crew.whyNobody`).
+- Stopped for someone in its way counts once it's more than 3 seconds (`Tractor.stoppedFor`).
+- In the code, start a wait with `wait(text, on)`, so the machine it's on is never left out.
+
 ## The weather
 
 `src/game/crops/weather.ts` has the rules and `src/view/sky/skies.ts` how it looks. A year's weather comes from the year's number alone, hour by hour, so the forecast is always right and nothing needs saving but weather you call up and whether it's switched off.

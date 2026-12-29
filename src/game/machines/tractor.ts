@@ -203,6 +203,15 @@ export class Tractor {
   /** Something being done to it, with progress from 0 to 1 and the seconds left. */
   work: { kind: Service | "paint" | "stock"; label: string; done: number; left: number } | null = null;
   waiting: string | null = null;
+  /** The machine it's waiting on, if it's one. */
+  private whom: Tractor | null = null;
+  get waitsOn(): Tractor | null { return this.waiting === null ? null : this.whom; }
+  private wait(text: string, on: Tractor | null = null): void { this.waiting = text; this.whom = on; }
+  /** Whoever's right in its way, and seconds it has stood there for them. */
+  private blocker: Tractor | null = null;
+  private stood = 0;
+  /** Whoever it has stopped for out on the road or in a row, once it's more than a moment. */
+  get stoppedFor(): Tractor | null { return this.waiting === null && this.stood > 3 ? this.blocker : null; }
   /** Standing by until a field is dry enough to go on, or until the driver's back in the morning. */
   rained = false;
   resting = false;
@@ -249,6 +258,8 @@ export class Tractor {
   private nextSide = 0;
   private held = 0;
   private barge = 0;
+  /** Seconds it's been stuck behind someone without getting anywhere, and where. Finding another way doesn't start it over. */
+  private jam = { for: 0, at: { x: 0, z: 0 } as Pt };
   private mud = 0;
   private toolMud = 0;
   private warnedFuel = false;
@@ -472,7 +483,7 @@ export class Tractor {
   private staffed(): boolean {
     if (!this.unmanned) return true;
     const got = this.farm.crew.board(this);
-    this.waiting = got ? null : "Waiting for a driver";
+    if (got) this.waiting = null; else this.wait("Waiting for a driver");
     return got;
   }
   /** The driver's gone. Leave the machine where it stands, with its list to be picked up by the next one. */
@@ -492,7 +503,7 @@ export class Tractor {
     if (this.order?.kind === "cattle" || this.tool?.door) { this.farm.herd?.letGo(); if (this.tool) this.tool.door = false; }
     if (this.pass) this.pass.by = null;
     this.job = null; this.order = null; this.path = null; this.thinking = null; this.field = null; this.pass = null; this.work = null; this.waiting = null; this.bound = null; this.fetching = null; this.hitching = null; this.berth = null; this.lane = null;
-    this.held = this.barge = 0;
+    this.held = this.barge = this.stood = 0; this.blocker = this.whom = null;
     this.farm.money += this.owed; this.owed = 0; // not done, so not charged
     this.calling = this.pouring = this.ready = this.full = this.rained = this.resting = this.shifting = false; this.idled = 0; this.server = this.meet = null;
     this.holding = false;
@@ -624,7 +635,7 @@ export class Tractor {
       const idle = farm.tractors.filter((o) => o !== this && o.parked && !o.stalled && !farm.shedAt(o.pose) && Math.min(apart(o.pose, this.pose), apart(o.pose, to)) < 25);
       if ((this.order?.kind === "move" || this.order?.kind === "home") && (!idle.length || tries > 1)) { this.waiting = null; farm.notice(`${this.name} can't find a way there.`, "warn"); return null; }
       if (tries === 1) farm.notice(`${this.name} can't get through. Something's in the way.`, "warn");
-      this.waiting = "Looking for a way through";
+      this.wait("Looking for a way through");
       for (const o of idle) o.clearOff();
       for (let t = 0; t < 10 * (tries + 1); ) t += yield;
     }
@@ -640,7 +651,8 @@ export class Tractor {
       let path: PathPoint[] | null = by && (yield* this.think(to, this.farm.routing(this, to, by)));
       const round: boolean = !by || !this.farm.roads.forced;
       // Each stuck behind the other, one of them has to back off and let the other by. If that one's boxed in, it's up to the other.
-      if (by && !round && tries > 1 && (this.id > by.id || tries > 4) && !this.pass && [false, true].some((back) => this.farm.inTheWay(by!, back) === this)) {
+      // Whoever has no row to work goes first: the other can't leave its own.
+      if (by && !round && tries > 1 && (tries > 4 || (!this.pass && (by.pass !== null || this.id > by.id))) && [false, true].some((back) => this.farm.inTheWay(by!, back) === this)) {
         yield* this.moveAside(by);
         for (let t = 0; t < 12; ) t += yield;
         by = null;
@@ -675,7 +687,7 @@ export class Tractor {
     const p = this.tool;
     if (!p?.rig.folds) return;
     p.wantOpen = out; p.wantDown = false;
-    while (p.open !== Number(out)) { this.waiting = `${out ? "Unfolding" : "Folding up"} the ${p.called}`; yield; }
+    while (p.open !== Number(out)) { this.wait(`${out ? "Unfolding" : "Folding up"} the ${p.called}`); yield; }
     this.waiting = null;
   }
 
@@ -718,7 +730,9 @@ export class Tractor {
       while (!(p = farm.freeTool(this, kind, want))) {
         // Someone just sitting there with one gives it up. Otherwise wait for them to finish.
         farm.tractors.find((o) => o !== this && right(o.tool) && this.pulls(o.tool!) && !o.busy && !o.driving && !o.stalled)?.give({ kind: "drop" });
-        this.waiting = want === undefined ? `Waiting for a ${TOOLS[kind].name}` : `Waiting for the ${farm.tools.find((q) => q.id === want)!.name.toLowerCase()}`;
+        // Whoever has one, or is on the way to get one. Someone at work with it will be done sooner than someone who isn't.
+        const has = farm.tractors.filter((o) => o !== this && ((right(o.tool) && this.pulls(o.tool!)) || (right(o.fetching) && this.pulls(o.fetching!)))).sort((q, o) => Number(o.busy && !o.unmanned) - Number(q.busy && !q.unmanned))[0] ?? null;
+        this.wait(want === undefined ? `Waiting for a ${TOOLS[kind].name}` : `Waiting for the ${farm.tools.find((q) => q.id === want)!.name.toLowerCase()}`, has);
         yield;
       }
       this.waiting = null;
@@ -732,7 +746,7 @@ export class Tractor {
     yield* this.putAway();
     if (p.by) { this.fetching = null; this.farm.notice(`${p.by.name} already has that ${p.rig.name}.`, "warn"); return; }
     // One at a time where tools stand side by side.
-    for (let o; (o = this.farm.tractors.find((q) => q !== this && q.hitching && apart(q.hitching.pose, p.pose) < 14)); ) { this.waiting = `Waiting for ${o.name} to hitch up`; yield; }
+    for (let o; (o = this.farm.tractors.find((q) => q !== this && q.hitching && apart(q.hitching.pose, p.pose) < 14)); ) { this.wait(`Waiting for ${o.name} to hitch up`, o); yield; }
     this.waiting = null;
     this.hitching = p;
     const shed = this.farm.shedAt(p.pose);
@@ -798,7 +812,7 @@ export class Tractor {
         const line = [30, 44].map((d) => ahead(spot, -d)).map((p) => farm.roads.standable(p.x, p.z)).find((p) => p && !taken.some((q) => apart(q, p) < 10));
         if (line) { yield* this.travel(line); t = 0.01; continue; }
       }
-      this.waiting = `Waiting for ${o.name} at the ${KINDS[b.kind].name.toLowerCase()}`;
+      this.wait(`Waiting for ${o.name} at the ${KINDS[b.kind].name.toLowerCase()}`, o);
       // Nobody's in that seat: move it along.
       if (o.at === b && o.parked && t > 2) o.clearOff();
       t += yield;
@@ -874,7 +888,7 @@ export class Tractor {
     if (this.bed < 1) { farm.notice(`${this.name} has no fuel to bring.`, "warn"); return; }
     if (!still() && to.field) { const p = farm.waitingSpot(this, to.field); if (p) yield* this.travel(p); }
     to.fueler = this;
-    while (!still()) { this.waiting = `Waiting for ${to.name} to stop`; yield; }
+    while (!still()) { this.wait(`Waiting for ${to.name} to stop`, to); yield; }
     this.waiting = null;
     // Come alongside from the front, clear of whatever's folded out behind a tractor. A combine's wide end is the front.
     const wide = to.spec.half + this.spec.half + 1, spots = [1, -1].map((s): Pose => to.combine ? beside(to.pose, -3, s * wide) : { ...beside(to.pose, 5, s * wide), h: to.pose.h + Math.PI });
@@ -901,7 +915,7 @@ export class Tractor {
   private *holdFor(truck: Tractor): Job {
     let met = this.fueler !== null;
     this.holding = true;
-    while (truck.order?.kind === "refill" && truck.order.who === this.id && !truck.stalled && !(met && !this.fueler)) { met ||= this.fueler !== null; this.waiting = this.work ? null : `Waiting for ${truck.name} to bring fuel`; yield; }
+    while (truck.order?.kind === "refill" && truck.order.who === this.id && !truck.stalled && !(met && !this.fueler)) { met ||= this.fueler !== null; if (this.work) this.waiting = null; else this.wait(`Waiting for ${truck.name} to bring fuel`, truck); yield; }
     this.holding = false; this.waiting = null;
   }
 
@@ -984,7 +998,7 @@ export class Tractor {
   private *fieldwork(op: Op, soil: SoilGrid, want: Crop = this.farm.cropFor(soil), tool?: number): Job {
     const farm = this.farm, name = soil.field.name.toLowerCase();
     // Someone may still be finishing the job before this one.
-    for (let o; (o = farm.tractors.find((q) => q !== this && q.field === soil && q.op !== op)); ) { this.waiting = `Waiting for ${o.name} to finish ${OPS[o.op].doing.toLowerCase()}`; yield; }
+    for (let o; (o = farm.tractors.find((q) => q !== this && q.field === soil && q.op !== op)); ) { this.wait(`Waiting for ${o.name} to finish ${OPS[o.op].doing.toLowerCase()}`, o); yield; }
     this.waiting = null;
     // Better to wait here than out in the mud.
     // Whatever's in the ground already, there'll be more of the same.
@@ -1046,7 +1060,7 @@ export class Tractor {
   private *knockOff(): Job {
     if (!this.off) return;
     this.resting = true;
-    for (let h; (h = this.off); ) { const at = Math.round((this.farm.hour + h) * 2) / 2 % 24; this.waiting = h < 1.01 && at === 13 ? "At lunch until 1 PM" : `Stopped for the night. Back around ${Math.floor(at)}${at % 1 ? ":30" : ""} AM`; yield; }
+    for (let h; (h = this.off); ) { const at = Math.round((this.farm.hour + h) * 2) / 2 % 24; this.wait(h < 1.01 && at === 13 ? "At lunch until 1 PM" : `Stopped for the night. Back around ${Math.floor(at)}${at % 1 ? ":30" : ""} AM`); yield; }
     this.resting = false; this.waiting = null;
   }
 
@@ -1057,7 +1071,7 @@ export class Tractor {
     if (!why) return;
     farm.notice(`${soil.field.name}: ${why[0]!.toLowerCase()}${why.slice(1)}. ${this.name} will ${this.field ? "carry on" : "start"} ${farm.dryBy(op, true)}.`);
     this.rained = true;
-    while ((why = farm.tooWet(op, true)) && !farm.outOfSeason(op, crop, soil) && (op !== "harvest" || soil.stand(farm.day))) { this.waiting = `${why}. ${this.field ? "Carries on" : "Starts"} ${farm.dryBy(op, true)}`; yield; }
+    while ((why = farm.tooWet(op, true)) && !farm.outOfSeason(op, crop, soil) && (op !== "harvest" || soil.stand(farm.day))) { this.wait(`${why}. ${this.field ? "Carries on" : "Starts"} ${farm.dryBy(op, true)}`); yield; }
     this.rained = false; this.waiting = null;
   }
 
@@ -1111,7 +1125,7 @@ export class Tractor {
     this.field = null;
     if (this.queue.length || depthIn(soil.field, this.pose) < -12) return;
     // A wagon with the last load goes first. They'd only get tangled up leaving together.
-    for (let t = 0, o; t < 60 && (o = this.farm.tractors.find((q) => q !== this && q.path !== null && q.tool?.kind === "wagon" && apart(q.pose, this.pose) < 45)); t += yield) this.waiting = `Letting ${o.name} go first`;
+    for (let t = 0, o; t < 60 && (o = this.farm.tractors.find((q) => q !== this && q.path !== null && q.tool?.kind === "wagon" && apart(q.pose, this.pose) < 45)); t += yield) this.wait(`Letting ${o.name} go first`, o);
     this.waiting = null;
     const p = this.farm.waitingSpot(this, soil);
     if (p) yield* this.travel(p);
@@ -1223,9 +1237,12 @@ export class Tractor {
     const tank = this.tool!, riding = this.server?.ready ?? false;
     if (tank.grain >= tank.room - 0.4) this.full = true; else if (tank.grain < tank.room * (riding ? 0.95 : 0.04)) this.full = false;
     this.calling = this.full && !riding;
-    this.waiting = this.calling ? "Full, and waiting for a wagon" : null;
+    if (this.calling) this.wait("Full, and waiting for a wagon", this.server ?? this.carter); else this.waiting = null;
     return this.full && !this.farm.haulers(this.field!.field.id).length;
   }
+
+  /** The closest of those hauling off its field: the one most likely to come. */
+  private get carter(): Tractor | null { return this.field && (this.farm.haulers(this.field.field.id).sort((p, q) => apart(p.pose, this.pose) - apart(q.pose, this.pose))[0] ?? null); }
 
   /** Get the tank emptied: into a wagon if anyone's hauling, or drive it to a bin. */
   private *unloadCorn(soil: SoilGrid): Job {
@@ -1236,10 +1253,10 @@ export class Tractor {
       if (soil.at(this.pose.x, this.pose.z) !== PLANTED) yield* this.follow(straight(this.pose, -11), this.spec.reverseSpeed, { reverse: true });
       this.calling = true;
       let by: Tractor | null = null;
-      while (tank.grain > 0.5 && hauling()) { by = this.server ?? by; if (this.server?.stalled || this.server?.unmanned) this.server = null; this.waiting = this.work ? null : this.server ? `Waiting for ${this.server.name}` : "Waiting for a wagon"; yield; }
+      while (tank.grain > 0.5 && hauling()) { by = this.server ?? by; if (this.server?.stalled || this.server?.unmanned) this.server = null; if (this.work) this.waiting = null; else this.wait(this.server ? `Waiting for ${this.server.name}` : "Waiting for a wagon", this.server ?? this.carter); yield; }
       this.calling = false; this.server = null;
       // Turning while the wagon's still alongside would clip it.
-      for (let t = 0; by && t < 40 && ((t < 25 && apart(by.pose, this.pose) < 18) || by.comingBy(this.pose)); t += yield) this.waiting = `Letting ${by.name} pull clear`;
+      for (let t = 0; by && t < 40 && ((t < 25 && apart(by.pose, this.pose) < 18) || by.comingBy(this.pose)); t += yield) this.wait(`Letting ${by.name} pull clear`, by);
       this.waiting = null;
     }
     while (tank.grain > 0.5) yield* this.deliver(farm.store(this));
@@ -1304,7 +1321,7 @@ export class Tractor {
         if (p && !wanted()) yield* this.travel(p, false, undefined, wanted);
         continue;
       }
-      this.waiting = `Waiting for ${c.name} to fill up`;
+      this.wait(`Waiting for ${c.name} to fill up`, c);
       yield;
       this.waiting = null;
     }
@@ -1340,7 +1357,7 @@ export class Tractor {
     yield* this.travel(spot(m.hold - 8, m.side), false, 6, () => !on());
     if (on()) yield* this.follow(straight(this.pose, 8), this.spec.turnSpeed);
     this.ready = on();
-    while (on() && !(c.pass === m.strip && c.cutting && along(c.pose) > along(this.pose) - reach - 8)) { this.waiting = `Waiting for ${c.name} to come past`; yield; }
+    while (on() && !(c.pass === m.strip && c.cutting && along(c.pose) > along(this.pose) - reach - 8)) { this.wait(`Waiting for ${c.name} to come past`, c); yield; }
     this.waiting = null;
     if (!on()) { this.ready = false; return; }
     const join = along(this.pose) + 24;
@@ -1367,7 +1384,7 @@ export class Tractor {
     c.pouring = this.ready = false; c.work = this.work = null;
     // Let it finish the row, turn, and get past on the next one.
     const gone = (): boolean => c.pass !== null && c.pass !== m.strip && c.cutting !== null && (Math.cos(c.pose.h - m.start.h) > 0 || along(c.pose) < along(this.pose) - 16);
-    for (let t = 0; t < 420 && c.order === job && c.field && !c.calling && !c.bound && !gone(); t += yield) this.waiting = `Giving ${c.name} room to turn`;
+    for (let t = 0; t < 420 && c.order === job && c.field && !c.calling && !c.bound && !gone(); t += yield) this.wait(`Giving ${c.name} room to turn`, c);
     this.waiting = null;
   }
 
@@ -1524,14 +1541,15 @@ export class Tractor {
       if (this.barge > 0) this.barge -= dt;
       else if (want > 0 && (other = this.farm.inTheWay(this, reverse))) {
         // Let them by, or move them along if they're only parked in the row. If nobody gives way for a while, find another way.
-        want = 0;
+        want = 0; this.blocker = other;
         // A combine on the move will be out of the way soon enough.
-        if (!other.combine || Math.abs(other.speed) < 0.3) this.held += dt;
+        if (!other.combine || Math.abs(other.speed) < 0.3) { this.held += dt; if (apart(this.jam.at, this.pose) > 3) this.jam = { for: 0, at: { x: this.pose.x, z: this.pose.z } }; this.jam.for += dt; }
         if (down && this.held > 2 && other.parked && !other.stalled) other.clearOff();
         if (this.held > patience + (other.yielding && this.id < other.id ? 4 : 0) && Math.abs(this.speed) < 0.05) { this.held = 0; this.path = this.lane = null; return other; }
-        // Nobody can move at all: better past than stuck there for good.
-        if (this.held > 90) { this.held = 0; this.barge = 12; }
-      } else this.held = 0;
+        // Nobody can move at all: better past than stuck there for good. Sooner if each is waiting for the other in their rows, where neither can go round.
+        const { jam } = this, faced = down && jam.for > 20 && other.pass !== null && other.held > 10 && this.farm.inTheWay(other, other.backing) === this;
+        if (jam.for > 90 || faced) { this.held = jam.for = 0; this.barge = 12; }
+      } else { this.held = 0; this.blocker = null; }
       const v = Math.abs(this.speed);
       const nv = v < want ? Math.min(want, v + this.spec.accel * dt) : Math.max(want, v - this.spec.accel * 2.4 * dt);
       this.speed = reverse ? -nv : nv;
@@ -1564,6 +1582,7 @@ export class Tractor {
     else if (this.driving) this.driveByHand(dt);
     // Not on the move: being served, waiting its turn, hitching up, or parked.
     if (!this.path && !this.driving) this.speed = 0;
+    this.stood = this.blocker && Math.abs(this.speed) < 0.05 ? this.stood + dt : 0;
     this.idled = this.waiting !== null && !this.path ? this.idled + dt : 0;
     if (this.hand && this.order && !this.rainedOff) this.farm.crew.worked(this.hand, dt / 3600, this.cutting);
 
