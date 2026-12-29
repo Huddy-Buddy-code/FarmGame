@@ -224,46 +224,74 @@ export class StockModel {
   readonly root = new THREE.Group();
   readonly skin: MachineSkin;
   private readonly wheels: THREE.Object3D[] = []; private readonly roll = new Rolling(); private readonly door = new THREE.Group();
+  /** The jack's foot, which winds up once it's on the hitch. */
+  private readonly foot: THREE.Mesh; private up: number;
   private open = 0;
 
   constructor(readonly unit: Tool) {
     this.skin = new MachineSkin(this.root, unit.dirt);
     const mat = this.skin.material, k = new Kit(181), X0 = -2.9, X1 = 2.75, NOSE = 3.2, W = 0.98, FLOOR = STOCK_FLOOR, LIP = 1.32, TOP = 2.36, R = 0.37, HITCH = RIGS.stock.tongue!, WHITE = "#ffffff";
+    // The front is rounded: a quarter turn each side, `BEND` across, and a flat piece between.
+    const BEND = NOSE - X1, corner = (r: number, h: number, s: number, open: boolean): THREE.BufferGeometry => new THREE.CylinderGeometry(r, r, h, 10, 1, open, s > 0 ? 0 : Math.PI / 2, Math.PI / 2);
     const skin = (y0: number, y1: number, hex = WHITE): void => {
-      for (const s of [1, -1]) k.box(X1 - X0, y1 - y0, 0.04, hex, { at: [(X0 + X1) / 2, (y0 + y1) / 2, s * W] }, PAINT, 0.02);
-      // The front comes to a blunt nose.
-      const n = Math.hypot(NOSE - X1, 0.42), a = Math.atan2(NOSE - X1, 0.42);
-      for (const s of [1, -1]) k.box(0.04, y1 - y0, n + 0.03, hex, { at: [(X1 + NOSE) / 2, (y0 + y1) / 2, s * (W - 0.21)], rot: [0, -s * a, 0] }, PAINT);
-      k.box(0.04, y1 - y0, 2 * (W - 0.42) + 0.02, hex, { at: [NOSE, (y0 + y1) / 2, 0] }, PAINT);
+      for (const s of [1, -1]) k.box(X1 - X0, y1 - y0, 0.04, hex, { at: [(X0 + X1) / 2, (y0 + y1) / 2, s * W] }, PAINT, 0.02).add(corner(BEND + 0.02, y1 - y0, s, true), hex, { at: [X1, (y0 + y1) / 2, s * (W - BEND)] }, PAINT);
+      k.box(0.04, y1 - y0, 2 * (W - BEND) + 0.02, hex, { at: [NOSE, (y0 + y1) / 2, 0] }, PAINT);
     };
     skin(FLOOR, LIP); for (const y of [1.52, 1.78, 2.04]) skin(y, y + 0.13); skin(TOP - 0.1, TOP);
-    k.box(X1 - X0, 0.07, W * 2, "#5e4c38", { at: [(X0 + X1) / 2, FLOOR, 0] }, { rough: 0.95 }).box(NOSE - X1, 0.07, 1.3, "#5e4c38", { at: [(X1 + NOSE) / 2, FLOOR, 0] }, { rough: 0.95 });
-    // A roof, crowned a little.
-    for (const s of [1, -1]) k.box(X1 - X0 + 0.06, 0.035, W + 0.05, "#dfe2e2", { at: [(X0 + X1) / 2, TOP + 0.045, s * W * 0.5], rot: [s * 0.07, 0, 0] }, { metal: 0.3, rough: 0.35 });
-    k.box(NOSE - X1, 0.035, 1.5, "#dfe2e2", { at: [(X1 + NOSE) / 2, TOP + 0.03, 0], rot: [0, 0, -0.08] }, { metal: 0.3, rough: 0.35 });
+    k.box(X1 - X0, 0.07, W * 2, "#5e4c38", { at: [(X0 + X1) / 2, FLOOR, 0] }, { rough: 0.95 }).box(BEND, 0.07, 2 * (W - BEND), "#5e4c38", { at: [(X1 + NOSE) / 2, FLOOR, 0] }, { rough: 0.95 });
+    for (const s of [1, -1]) k.add(corner(BEND, 0.07, s, false), "#5e4c38", { at: [X1, FLOOR, s * (W - BEND)] }, { rough: 0.95 });
+    // A roof, crowned a little, that follows the nose round.
+    const ROOF = { metal: 0.3, rough: 0.35 }, high = (z: number): number => TOP + 0.045 + (W / 2 - z) * 0.07;
+    for (const s of [1, -1]) k.box(X1 - X0 + 0.06, 0.035, W + 0.05, "#dfe2e2", { at: [(X0 + X1) / 2, high(W / 2), s * W * 0.5], rot: [s * 0.07, 0, 0] }, ROOF)
+      .box(BEND + 0.02, 0.035, W - BEND, "#dfe2e2", { at: [X1 + BEND / 2 + 0.02, high((W - BEND) / 2), (s * (W - BEND)) / 2], rot: [s * 0.07, 0, 0] }, ROOF)
+      .add(corner(BEND + 0.04, 0.035, s, false), "#dfe2e2", { at: [X1 + 0.01, high(W - BEND), s * (W - BEND)], rot: [s * 0.07, 0, 0] }, ROOF);
     for (const s of [1, -1]) {
       for (let x = X0; x <= X1 + 0.01; x += (X1 - X0) / 6) k.box(0.07, TOP - FLOOR, 0.06, "#ececec", { at: [x, (TOP + FLOOR) / 2, s * (W + 0.025)] }, PAINT);
-      k.box(X1 - X0, 0.12, 0.07, DARK, { at: [(X0 + X1) / 2, FLOOR - 0.06, s * W] }, IRON).box(X1 - X0, 0.09, 0.03, ORANGE, { at: [(X0 + X1) / 2, LIP - 0.09, s * (W + 0.035)] }, GLOSS);
-      for (const x of [-0.46, 0.46]) { const w = new Kit(182).add(tireGeo(R, 0.22, 0.2), "#1f2021", {}, RUBBER).add(dishGeo(0.2, 0.1), SILVER, {}, STEEL).add(dishGeo(0.2, 0.1), SILVER, { rot: [0, Math.PI, 0] }, STEEL).build(mat); w.position.set(x, R, s * 1.1); this.wheels.push(w); this.root.add(w); }
-      // One long fender over both, stepped at each end.
-      k.box(1.35, 0.03, 0.3, DARK, { at: [0, 0.83, s * 1.13] }, IRON).box(0.36, 0.03, 0.3, DARK, { at: [0.8, 0.7, s * 1.13], rot: [0, 0, -0.85] }, IRON).box(0.36, 0.03, 0.3, DARK, { at: [-0.8, 0.7, s * 1.13], rot: [0, 0, 0.85] }, IRON).box(1.5, 0.05, 0.025, DARK, { at: [0, 0.81, s * 1.275] }, IRON);
+      k.box(X1 - X0, 0.12, 0.07, DARK, { at: [(X0 + X1) / 2, FLOOR - 0.06, s * W] }, IRON).box(X1 - X0, 0.09, 0.03, ORANGE, { at: [(X0 + X1) / 2, LIP - 0.09, s * (W + 0.035)] }, GLOSS).add(corner(BEND + 0.05, 0.09, s, true), ORANGE, { at: [X1, LIP - 0.09, s * (W - BEND)] }, GLOSS);
+      // One long fender over both wheels, rounded off at each end, with a mud flap behind.
+      k.box(1.36, 0.035, 0.32, DARK, { at: [0, 0.83, s * 1.14] }, IRON).box(1.36, 0.05, 0.025, DARK, { at: [0, 0.81, s * 1.29] }, IRON);
+      for (const e of [1, -1]) k.add(new THREE.CylinderGeometry(0.17, 0.17, 0.32, 10, 1, true, e > 0 ? Math.PI / 2 : Math.PI, Math.PI / 2).rotateX(Math.PI / 2), DARK, { at: [e * 0.68, 0.66, s * 1.14] }, IRON);
+      k.box(0.02, 0.3, 0.26, "#1d1e1f", { at: [-0.87, 0.52, s * 1.13] }, RUBBER);
       k.bar([X1 - 0.1, FLOOR - 0.08, s * 0.72], [HITCH - 0.25, 0.5, s * 0.06], 0.055, DARK, IRON).box(0.06, 0.09, 0.05, "#e58a1c", { at: [X1 - 0.2, FLOOR + 0.12, s * (W + 0.05)] }, { rough: 0.2 }).round(0.05, 0.16, 0.12, 0.015, "#a11d16", { at: [X0 - 0.04, 0.62, s * 0.9] }, { rough: 0.2 });
+      // Safety chains, and clearance lamps up on the corners.
+      k.bar([HITCH - 0.3, 0.45, s * 0.07], [HITCH - 0.08, 0.3, s * 0.15], 0.012, DARK, IRON).bar([HITCH - 0.08, 0.3, s * 0.15], [HITCH + 0.12, 0.43, s * 0.08], 0.012, DARK, IRON);
+      k.round(0.08, 0.045, 0.05, 0.015, "#e58a1c", { at: [X1 - 0.05, TOP - 0.05, s * (W + 0.06)] }, { rough: 0.15 }).round(0.05, 0.045, 0.09, 0.015, "#a11d16", { at: [X0 - 0.04, TOP - 0.03, s * (W - 0.06)] }, { rough: 0.15 });
     }
-    for (const x of [-0.46, 0.46]) k.tube(0.05, 0.05, 2.1, CAST, { at: [x, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
-    k.box(0.5, 0.12, 0.16, DARK, { at: [HITCH - 0.2, 0.5, 0] }, IRON).tube(0.07, 0.07, 0.12, CAST, { at: [HITCH, 0.5, 0] }, IRON).tube(0.035, 0.035, 0.75, SILVER, { at: [HITCH - 0.42, 0.52, 0] }, STEEL).tube(0.07, 0.07, 0.04, CAST, { at: [HITCH - 0.42, 0.14, 0] }, IRON).bar([HITCH - 0.42, 0.9, 0], [HITCH - 0.42, 0.9, 0.2], 0.012, CAST, IRON);
+    // The spare on the left up front, and the side door on the right.
+    ribbed(k, -1, 0.33, 0.2, SILVER, [2.28, 0.94, -(W + 0.14)], 24);
+    k.box(0.16, 0.1, 0.1, DARK, { at: [2.28, 0.94, -(W + 0.04)] }, IRON);
+    for (const x of [1.9, 2.66]) k.box(0.035, 1.72, 0.02, DARK, { at: [x, FLOOR + 0.9, W + 0.062] }, IRON);
+    for (const y of [0.55, 1.4, 2.26]) k.box(0.8, 0.035, 0.02, DARK, { at: [2.28, y, W + 0.062] }, IRON);
+    k.box(0.14, 0.04, 0.035, SILVER, { at: [2.02, 1.32, W + 0.075] }, STEEL);
+    for (const x of [-0.46, 0.46]) {
+      k.tube(0.05, 0.05, 2.1, CAST, { at: [x, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
+      const tires = new Kit(182);
+      for (const s of [1, -1] as const) ribbed(tires, s, R, 0.22, SILVER, [0, 0, s * 1.1], 24);
+      const w = tires.build(mat); w.position.set(x, R, 0); this.wheels.push(w); this.root.add(w);
+    }
+    // The coupler and its latch, and the jack's post with the crank on top.
+    k.box(0.5, 0.12, 0.16, DARK, { at: [HITCH - 0.2, 0.5, 0] }, IRON).tube(0.07, 0.07, 0.12, CAST, { at: [HITCH, 0.5, 0] }, IRON).bar([HITCH - 0.1, 0.57, 0], [HITCH + 0.05, 0.63, 0], 0.012, SILVER, STEEL).tube(0.048, 0.048, 0.46, SILVER, { at: [HITCH - 0.42, 0.66, 0] }, STEEL).bar([HITCH - 0.42, 0.9, 0], [HITCH - 0.42, 0.9, 0.2], 0.012, CAST, IRON);
+    this.foot = new Kit(184).tube(0.032, 0.032, 0.42, SILVER, { at: [0, 0.23, 0] }, STEEL).tube(0.09, 0.09, 0.035, CAST, { at: [0, 0.02, 0] }, IRON).build(mat);
+    this.up = unit.by ? 1 : 0; this.foot.position.set(HITCH - 0.42, this.up * 0.24, 0);
     k.box(0.05, 0.1, 2 * W + 0.1, "#ececec", { at: [X0, TOP - 0.03, 0] }, PAINT).box(0.1, 0.12, 2 * W, DARK, { at: [X0 - 0.03, FLOOR - 0.06, 0] }, IRON).box(0.02, 0.1, 0.22, "#e9e6da", { at: [X0 - 0.07, FLOOR + 0.02, -0.7] }, { rough: 0.4 });
+    for (const s of [1, -1]) k.box(0.09, 0.14, 0.12, "#17181a", { at: [X0 - 0.11, FLOOR - 0.06, s * 0.66] }, RUBBER);
     // The door swings on the right.
     const d = new Kit(183), w = 2 * W - 0.1, bar = (y: number, h: number): void => { d.box(0.045, h, w, WHITE, { at: [0, y, -w / 2] }, PAINT, 0.02); };
     bar(0.93, 0.7); for (const y of [1.45, 1.7, 1.95, 2.18]) bar(y, 0.11);
     for (const z of [-0.03, -w + 0.03, -w / 2]) d.box(0.06, TOP - FLOOR - 0.16, 0.06, "#ececec", { at: [0, (TOP + FLOOR) / 2, z] }, PAINT); d.box(0.08, 0.06, 0.3, DARK, { at: [-0.04, 1.4, -w + 0.12] }, IRON);
+    // Its latch rod and handle, hinges, and a slider in the middle.
+    d.tube(0.014, 0.014, TOP - FLOOR - 0.2, SILVER, { at: [-0.055, (TOP + FLOOR) / 2, -w + 0.11] }, STEEL).bar([-0.07, 1.22, -w + 0.11], [-0.09, 1.22, -w + 0.38], 0.014, DARK, IRON).box(0.035, 1.1, 0.035, DARK, { at: [-0.04, 1.02, -w * 0.62] }, IRON).box(0.035, 1.1, 0.035, DARK, { at: [-0.04, 1.02, -w * 0.34] }, IRON).box(0.035, 0.035, w * 0.28, DARK, { at: [-0.04, 1.57, -w * 0.48] }, IRON);
+    for (const y of [0.72, 1.55, 2.12]) d.tube(0.028, 0.028, 0.12, CAST, { at: [-0.03, y, 0] }, IRON);
     this.door.position.set(X0 - 0.03, 0, W - 0.05); this.door.add(d.build(mat));
-    this.root.add(k.build(mat), this.door);
+    this.root.add(k.build(mat), this.foot, this.door);
   }
 
   update(dt: number): void {
     const t = this.unit, p = t.pose, d = this.roll.by(p);
     for (const w of this.wheels) w.rotation.z -= d / 0.37;
     stand(this.root, p, 1.2, 3.2, 1);
+    this.up = Math.max(0, Math.min(1, this.up + (t.by ? dt : -dt) / 1.5));
+    this.foot.position.y = ease(this.up) * 0.24;
     this.open = Math.max(0, Math.min(1, this.open + (t.door ? dt : -dt) / 1.6));
     this.door.rotation.y = -ease(this.open) * 1.75;
     this.skin.update("#7d8487", t.fade);
