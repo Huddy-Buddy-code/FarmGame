@@ -14,6 +14,10 @@ import type { Finish } from "../kit";
 import { ribbed } from "./parts";
 
 export const SCALE = 1.3;
+/** How far the front wheels are drawn turned. The driving turns them further, which would put the tires through the hood. */
+const SHOWN_LOCK = 0.5;
+/** And how far one that bends in the middle is drawn bent, short of where its front and back tires would meet. */
+const SHOWN_BEND = 0.62;
 export const REAR_R = 0.84, BASE = 2.3;
 
 export const PAINT: Finish = { paint: true, metal: 0.15, rough: 0.32 };
@@ -128,7 +132,7 @@ export class TractorModel implements Machine {
   private readonly driver = farmer();
   private readonly decal = new NameDecal();
   private readonly lamps: Lamps;
-  private readonly lens = new THREE.MeshStandardMaterial({ color: "#fff3d0", emissive: "#ffdf9a", emissiveIntensity: 0, roughness: 0.2 });
+  private readonly lens = new THREE.MeshStandardMaterial({ color: "#c3c8c6", metalness: 0.45, emissive: "#ffdf9a", emissiveIntensity: 0, roughness: 0.18 });
   private shake = 0;
   private lean = 0;
   private lastSpeed = 0;
@@ -163,9 +167,9 @@ export class TractorModel implements Machine {
     stand(this.root, t.pose, 2.2, 0.6, 0.9);
     const roll = (t.speed * dt) / SCALE;
     const q = this.shape;
-    for (const w of q.wheels) { w.rear.rotation.z -= roll / q.rearR; w.front.rotation.z -= roll / q.frontR; if (!q.hinge) w.pivot.rotation.y = -t.steer; }
+    for (const w of q.wheels) { w.rear.rotation.z -= roll / q.rearR; w.front.rotation.z -= roll / q.frontR; if (!q.hinge) w.pivot.rotation.y = -THREE.MathUtils.clamp(t.steer, -SHOWN_LOCK, SHOWN_LOCK); }
     // Each half turns by the same amount, so both axles run in one track.
-    if (q.hinge) this.front.rotation.y = -2 * Math.atan((Math.tan(t.steer) * q.hinge * SCALE) / t.spec.wheelbase);
+    if (q.hinge) this.front.rotation.y = THREE.MathUtils.clamp(-2 * Math.atan((Math.tan(t.steer) * q.hinge * SCALE) / t.spec.wheelbase), -SHOWN_BEND, SHOWN_BEND);
     q.steering.rotation.z = t.steer * 4;
 
     // The body leans under power and braking, rocks over ground, and idles rough.
