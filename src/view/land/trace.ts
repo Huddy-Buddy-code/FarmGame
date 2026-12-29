@@ -78,10 +78,25 @@ const CUT_FRAG = /* glsl */ `varying vec2 vUv, vP; varying float vT, vSeed, vKin
   void main(){
     // On the map of the whole land a dot is as wide as a furrow. Picking single spots would turn rows into wide bands, so draw what they come to on average.
     if (uDot > 0.5 && vKind < ${SOWN}.5) { gl_FragColor = vKind > ${CUT}.5 ? vec4(0.0, 3.0, 0.0, vT) : vec4(0.047, 1.1, 0.0, vT); return; }
-    if (vKind > ${REAPED}.5) { // Disced: stirred shallow and left half covered in chopped stalks, with a low ridge where each blade threw it.
+      if (vKind > ${REAPED}.5) { // Disced: stirred shallow into a row for every pair of blades, heaped where two gangs meet, and strewn with clods.
       if (uDot > 0.5) { gl_FragColor = vec4(0.0, 1.55, 0.0, vT); return; }
-      float blade = 0.5 + 0.5 * cos((vUv.x * 3.2 + (vnoise(vP * 1.6) - 0.5) * 0.12) * 6.283 / 0.27), n1 = vnoise(vP * 2.1 + 5.0), n2 = vnoise(vP * 8.0), n3 = vnoise(vP * 19.0 + 2.0);
-      gl_FragColor = vec4(-0.02 + 0.045 * (blade - 0.5) * (0.6 + 0.8 * n1) + (n1 - 0.5) * 0.05 + (n2 - 0.5) * 0.06 + (n3 - 0.5) * 0.045, 1.25 + 0.75 * smoothstep(0.3, 0.75, n1 * 0.6 + n2 * 0.4), 0.0, vT); return;
+      float n1 = vnoise(vP * 2.1 + 5.0), n2 = vnoise(vP * 8.0), n3 = vnoise(vP * 19.0 + 2.0);
+      float x = vUv.x * ${PLOW_WIDTH.toFixed(2)}, wob = x + (vnoise(vP * 0.9) - 0.5) * 0.2 + (n1 - 0.5) * 0.07;
+      float rows = 0.05 * cos(wob * 6.283 / 0.53) * (0.5 + n1) + 0.018 * cos(wob * 6.283 / 0.27);
+      // Each side of a strip is a gang's end: a ridge thrown there, and a furrow beside it. Measured from the edge itself, so both strips draw it alike.
+      float e = abs(x - ${PLOW_WIDTH.toFixed(2)} * floor(x / ${PLOW_WIDTH.toFixed(2)} + 0.5)) + (n1 - 0.5) * 0.14;
+      float seam = 0.1 * exp(-pow(e / 0.24, 2.0)) * (0.6 + 0.8 * vnoise(vP * 1.3 + 11.0)) - 0.075 * exp(-pow((e - 0.55) / 0.2, 2.0));
+      // Clods: a lump here and there in a grid of small cells, few of them big.
+      vec2 at = vP / 0.19, cell = floor(at), part = at - cell; float clod = 0.0;
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 o = vec2(float(i), float(j)), id = mod(cell + o, 241.0); float big = hash21(id + 7.0); big *= big;
+        float d = length(o + vec2(hash21(id + 17.3), hash21(id + 41.7)) - part + (n2 - 0.5) * 0.5);
+        clod = max(clod, big * (1.0 - smoothstep(0.1 + 0.3 * big, 0.3 + 0.6 * big, d)));
+      }
+      float h = -0.04 + rows + seam + clod * 0.085 + (n1 - 0.5) * 0.04 + (n2 - 0.5) * 0.045 + (n3 - 0.5) * 0.04;
+      // Chopped stalks settle in the low spots and leave the clods and crests bare.
+      float trash = smoothstep(0.27, 0.64, n1 * 0.55 + n2 * 0.45 - (rows + seam) * 1.8) * (1.0 - smoothstep(0.15, 0.4, clod));
+      gl_FragColor = vec4(h, 1.15 + 0.8 * trash, 0.0, vT); return;
     }
     if (vKind > ${SOWN}.5) { // Cut over by the combine: back to bare ground and stubble.
       gl_FragColor = vec4((vnoise(vP * 3.0) - 0.5) * 0.02, 0.0, 0.0, vT); return;
