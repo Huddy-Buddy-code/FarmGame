@@ -4,6 +4,7 @@
  * read well from above.
  */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { stand } from "../land/relief";
 import { DUSK, Lamps } from "./lights";
 import type { LampPlan } from "./lights";
@@ -138,7 +139,7 @@ export class TractorModel implements Machine {
     this.skin = new MachineSkin(this.root, unit.dirt);
     const mat = this.skin.material, q = this.shape = build(mat);
     this.body.add(...q.body, this.decal.mesh);
-    for (const g of q.lenses) this.body.add(new THREE.Mesh(g, this.lens));
+    this.body.add(new THREE.Mesh(mergeGeometries(q.lenses), this.lens)); // one piece, so a tractor with more lights costs no more to draw
     this.lamps = new Lamps(this.body, this.lens, q.lamps, false, q.hinge ? this.root : this.body);
     const { x, y, out, taper, size } = q.name;
     this.decal.mesh.children.forEach((m, i) => { const s = i ? -1 : 1; m.position.set(x, y, s * out); m.rotation.y = (i ? Math.PI : 0) + s * taper; m.scale.setScalar(size); });
