@@ -14,6 +14,7 @@ import { CORN, WHEAT } from "../../game/crops/crop";
 import { FIELDS, depthIn } from "../../game/land/land";
 import { lapInside, onLap } from "../../game/land/soil";
 import { NOISE } from "../kit";
+import { YAW } from "../seen";
 import { shade } from "../sky/looks";
 import { REAP_GL, reapIs, reaping } from "./reaping";
 import { scatter } from "./scatter";
@@ -21,7 +22,7 @@ import type { Bit } from "./scatter";
 import { BEND, IN_ROW } from "../land/trace";
 
 /** Which way the camera looks across the land, as in the stage. */
-export const YAW = (38 * Math.PI) / 180;
+export { YAW };
 const N = FIELDS.length, FULL = CORN.tall, SHORT = WHEAT.tall;
 /** For each field: its box (x0, x1, z0, z1), and its corn: height, how tan, how far tasseled, and how fresh the litter is once it's cut. */
 export const cornIs = {

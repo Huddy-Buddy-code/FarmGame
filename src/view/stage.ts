@@ -22,6 +22,7 @@ import { CornField, YAW, cornIs } from "./plants/corn";
 import { Country } from "./land/country";
 import { Effects } from "./effects";
 import { Finish } from "./sky/finish";
+import { Pace } from "./pace";
 import { CombineModel } from "./machines/combine";
 import { FOUR_ROW, HARVESTER } from "./machines/harvesters";
 import { PlanterModel, WagonModel } from "./machines/harvest";
@@ -31,7 +32,7 @@ import { BigSpreaderModel, SpreaderModel } from "./machines/spreaders";
 import { AirDrillModel, DiscModel, DrillModel } from "./machines/tillage";
 import { BigPlanterModel } from "./machines/wide";
 import { sift } from "./plants/scatter";
-import { look } from "./seen";
+import { look, stay } from "./seen";
 import { Spots } from "./machines/lights";
 import { seeded } from "./kit";
 import type { MachineSkin } from "./kit";
@@ -110,6 +111,7 @@ export class Stage {
   private readonly farm: Farm;
   readonly country = new Country();
   private readonly finish = new Finish();
+  readonly pace: Pace;
   private readonly spots = new Spots(this.scene);
   readonly skies = new Skies();
   private readonly was = new THREE.Vector3();
@@ -120,7 +122,7 @@ export class Stage {
 
   constructor(canvas: HTMLCanvasElement, farm: Farm) {
     this.farm = farm;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, alpha: false, powerPreference: "high-performance" });
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -128,6 +130,7 @@ export class Stage {
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     pm.dispose();
 
+    this.pace = new Pace(this.renderer.getContext() as WebGL2RenderingContext);
     this.ground = new Ground(this.renderer);
     this.scenery = new Scenery(this.ground);
     this.treeShade = new TreeShade([...this.scenery.trees, ...this.country.woods]);
@@ -362,9 +365,10 @@ export class Stage {
     this.camera.lookAt(this.eye);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
-    look(this.camera, this.eye.y); sift(this.zoom); this.ground.show(); this.spots.update();
-    this.effects.uniforms.uPx.value = (window.innerHeight * this.renderer.getPixelRatio()) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
-    this.finish.render(this.renderer, this.scene, this.camera, this.eye, this.zoom, this.time, 1 - this.night * 0.88);
+    look(this.camera, this.eye.y); sift(this.zoom); this.ground.show(); stay(this.camera); this.spots.update();
+    this.effects.uniforms.uPx.value = (window.innerHeight * this.renderer.getPixelRatio() * this.finish.sharp) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    this.finish.sharp = this.pace.sharp;
+    this.pace.time(() => this.finish.render(this.renderer, this.scene, this.camera, this.eye, this.zoom, this.time, 1 - this.night * 0.88));
   }
 
   private light(): void {

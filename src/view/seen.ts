@@ -8,6 +8,9 @@ import * as THREE from "three";
 import { FIELDS, LAND, depthIn } from "../game/land/land";
 import { high } from "./land/relief";
 
+/** Which way the camera faces. It never turns. */
+export const YAW = (38 * Math.PI) / 180;
+
 /** Grass grows off the fields; the rest only on the fields marked true, in the order of FIELDS. */
 export type Where = "off" | boolean[];
 
@@ -111,9 +114,9 @@ export class Patch {
 export class Pieces {
   private readonly all: { x: number; z: number; r: number; start: number; count: number }[] = [];
 
-  /** `key` sorts a triangle into its piece, by the middle of it and which corner it starts from. `where`: grass land, or the fields. */
-  constructor(private readonly mesh: THREE.Mesh, unit: number, key: (x: number, z: number, corner: number) => number, private readonly where: Where) {
-    const g = mesh.geometry, p = g.attributes.position!.array, idx = g.index!.array, by = new Map<number, number[]>();
+  /** `key` sorts a triangle into its piece, by the middle of it and which corner it starts from. `where`: grass land, or the fields, or null for anywhere. `reach`: how far it sticks out past its foot. */
+  constructor(private readonly mesh: THREE.Mesh, unit: number, key: (x: number, z: number, corner: number) => number, private readonly where: Where | null, private readonly reach = 0) {
+    const g = mesh.geometry, p = g.attributes.position!.array, idx = g.index?.array ?? Uint32Array.from({ length: g.attributes.position!.count }, (_, i) => i), by = new Map<number, number[]>();
     for (let i = 0; i < idx.length; i += 3) {
       const a = idx[i]! * 3, b = idx[i + 1]! * 3, c = idx[i + 2]! * 3, k = key((p[a]! + p[b]! + p[c]!) / 3, (p[a + 2]! + p[b + 2]! + p[c + 2]!) / 3, idx[i]!);
       const mine = by.get(k); if (mine) mine.push(i); else by.set(k, [i]);
@@ -142,8 +145,8 @@ export class Pieces {
       // Big pieces reach the horizon, where the edges of the view mean little: always draw those.
       if (c.r < 400) {
         const px = c.x + x, pz = c.z + z;
-        if (inView(px, pz) < -c.r * 1.1 - 4) continue;
-        if (c.r < 90 && !belongs(this.where, px, pz, c.r + 6)) continue;
+        if (inView(px, pz) < -c.r * 1.1 - 4 - this.reach) continue;
+        if (this.where && c.r < 90 && !belongs(this.where, px, pz, c.r + 6)) continue;
       }
       if (start + count !== c.start) { if (count) g.addGroup(start, count, 0); start = c.start; count = 0; }
       count += c.count;
@@ -151,3 +154,63 @@ export class Pieces {
     if (count) g.addGroup(start, count, 0);
   }
 }
+
+/**
+ * A crowd of the same thing standing all over the land, such as the trees of a
+ * wood: sorted into squares, and only those in view handed over. The camera
+ * always faces the same way, so they're kept nearest first, and the card skips
+ * most of what's hidden behind.
+ */
+export class Crowd {
+  /** What to draw them from, filled up to the count last given to `drawn`. */
+  readonly to: THREE.InstancedBufferAttribute;
+  private readonly cells: { ball: THREE.Sphere; start: number; count: number; got: boolean }[] = [];
+  private readonly from: Float32Array;
+  private readonly frustum = new THREE.Frustum(); private readonly sees = new THREE.Matrix4(); private readonly was = new THREE.Matrix4();
+  private readonly wide = new THREE.Sphere();
+
+  /** `all` holds `each` numbers for every one of them, with where it stands at `x` and `z`. `tall`: how far one reaches from its foot. `drawn` is told how many are in view. */
+  constructor(all: ArrayLike<number>, private readonly each: number, x: number, z: number, tall: number, private readonly drawn: (count: number) => void, size = 40) {
+    const count = all.length / each, by = new Map<string, number[]>(), near = (px: number, pz: number): number => px * Math.sin(YAW) + pz * Math.cos(YAW), nearOne = (i: number): number => near(all[i * each + x]!, all[i * each + z]!);
+    for (let i = 0; i < count; i++) { const k = `${Math.floor(all[i * each + x]! / size)},${Math.floor(all[i * each + z]! / size)}`, c = by.get(k); if (c) c.push(i); else by.set(k, [i]); }
+    const cells = [...by].map(([k, mine]) => { const [i, j] = k.split(",").map(Number) as [number, number]; return { x: (i + 0.5) * size, z: (j + 0.5) * size, mine: mine.sort((a, b) => nearOne(b) - nearOne(a)) }; });
+    this.from = new Float32Array(all.length);
+    let n = 0;
+    for (const c of cells.sort((a, b) => near(b.x, b.z) - near(a.x, a.z))) {
+      this.cells.push({ ball: new THREE.Sphere(new THREE.Vector3(c.x, tall / 2, c.z), size * 0.71 + tall / 2), start: n, count: c.mine.length, got: false });
+      for (const m of c.mine) { for (let q = 0; q < each; q++) this.from[n * each + q] = all[m * each + q]!; n++; }
+    }
+    this.to = new THREE.InstancedBufferAttribute(new Float32Array(all.length), each);
+    this.to.setUsage(THREE.DynamicDrawUsage);
+  }
+
+  /** Pick the squares to draw. A square stays in until it's well out of view, so moving back and forth changes nothing. */
+  update(camera: THREE.PerspectiveCamera): void {
+    this.sees.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    if (this.sees.equals(this.was)) return;
+    this.was.copy(this.sees); this.frustum.setFromProjectionMatrix(this.sees);
+    let changed = false;
+    for (const c of this.cells) {
+      this.wide.copy(c.ball); if (c.got) this.wide.radius += 6;
+      const got = this.frustum.intersectsSphere(this.wide);
+      if (got !== c.got) { c.got = got; changed = true; }
+    }
+    if (!changed) return;
+    const { each, to } = this, out = to.array as Float32Array;
+    let n = 0;
+    for (const c of this.cells) if (c.got) { out.set(this.from.subarray(c.start * each, (c.start + c.count) * each), n * each); n += c.count; }
+    to.clearUpdateRanges(); to.addUpdateRange(0, n * each); to.needsUpdate = true;
+    this.drawn(n);
+  }
+}
+
+/** Things that never move, welded into one big shape: a fence, a yard full of trees. */
+const standing: Pieces[] = [];
+/** Draw only the parts of one that are in view. `reach`: how far any of it shows from its foot, or throws a shadow. */
+export function parts(mesh: THREE.Mesh, reach: number): THREE.Mesh {
+  standing.push(new Pieces(mesh, 1, (x, z) => Math.floor((z + 5e4) / 20) * 8192 + Math.floor((x + 5e4) / 20), null, reach));
+  return mesh;
+}
+/** Everything that stands still, once the view is set. */
+export const crowds: Crowd[] = [];
+export function stay(camera: THREE.PerspectiveCamera): void { for (const c of crowds) c.update(camera); for (const p of standing) p.update(0, 0); }

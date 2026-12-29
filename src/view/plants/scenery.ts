@@ -16,8 +16,9 @@ import { scatter, scatterAt, thin, wind } from "./scatter";
 import type { Bit } from "./scatter";
 import { looseClods } from "../land/soilart";
 import { bank, bankMesh, banks } from "../land/banks";
-import { YARD_GL, roughGrass, weedLine, weedMesh, weedRing, yarded } from "../land/yard";
+import { YARD_GL, hideWeeds, roughGrass, weedLine, weedMesh, weedRing, yarded } from "../land/yard";
 import type { Weed } from "../land/yard";
+import { parts } from "../seen";
 
 export const TIN: Finish = { metal: 0.6, rough: 0.42 };
 /** Painted sheet metal. The 0.42 is what marks a surface as corrugated (kit.ts). */
@@ -208,8 +209,9 @@ export class Scenery {
     for (let i = 0; i < 12; i++) grove.shrub(-66.5 + (i < 6 ? -4.6 + i * 0.62 : 1.5 + (i - 6) * 0.62), 27.75, 0.7 + rnd() * 0.25, i % 3 === 2 ? leaves.maple : leaves.oak); // along the porch
     const crowns = grove.build(), wood = trunks.build(mat);
     wood.castShadow = false;
+    parts(crowns, 24); parts(wood, 24);
     this.trees = [crowns, wood];
-    this.group.add(p.build(mat), crowns, wood);
+    this.group.add(parts(p.build(mat), 14), crowns, wood);
 
     const r = new Kit(13);
     for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; r.add(new THREE.BoxGeometry(0.03, 1.15, 0.4).rotateY(0.5).translate(0, 1.15, 0).rotateX(a), "#c4c8c4", {}, TIN, 0.08); }
@@ -240,7 +242,7 @@ export class Scenery {
     weedLine(w, -60.4, 17.2, -57.4, 17.2, 0, 1, r, 0.6); weedLine(w, -60.4, 16, -57.4, 16, 0, -1, r);
     weedLine(w, 9.6, -48.6, 18.8, -48.6, 0, 1, r, 0.7); weedLine(w, 9.6, -50.6, 18.8, -50.6, 0, -1, r);
     for (const [x, z, h] of YARD_TREES) weedRing(w, x, z, h * 0.045, r, 1.4);
-    return weedMesh(w, r);
+    return weedMesh(w, r, true);
   }
 
   /** Snowdrifts round the same walls and fences. */
@@ -251,6 +253,15 @@ export class Scenery {
     for (const [x0, z0, x1, z1] of [[-82, -52, -54, -52], [-44, -52, -6, -52], [-79, 34, -54, 34]] as const) { bank(b, x0, z0, x1, z1, 0, 1, r, 0.7); bank(b, x0, z0, x1, z1, 0, -1, r, 0.7); }
     bank(b, 9.6, -48.6, 18.8, -48.6, 0, 1, r, 0.8);
     return bankMesh(b);
+  }
+
+  private readonly tufts: { mesh: THREE.Mesh; many: number; wide: number; uBlades: { value: THREE.Vector2 } }[] = [];
+  /** How many blades to draw in a tuft, by how much ground is under each pixel. */
+  private thinGrass(meters: number): void {
+    for (const { mesh, many, wide, uBlades } of this.tufts) {
+      const kept = many * THREE.MathUtils.clamp((wide * 2) / (meters * 0.8), 0.35, 1);
+      uBlades.value.set(kept, many / kept); mesh.geometry.setDrawRange(0, Math.ceil(kept) * 9);
+    }
   }
 
   /** Loose clods on turned ground. Hidden when there's none in sight. */
@@ -286,17 +297,20 @@ export class Scenery {
     const uniforms = { tPlan: { value: ground.plan }, uGreen: shade.uGreen, ...yarded }, head = `uniform sampler2D tPlan; uniform float uGreen; ${GRASS} ${YARD_GL}`;
     // Tufts of bent blades. Colored just like the ground they stand on, so they melt into it.
     const tuft = (blades: number, spread: number, wide: number): THREE.BufferGeometry => {
-      const thin: number[] = [], idx: number[] = [];
+      const thin: number[] = [], idx: number[] = [], part: number[] = [];
       for (let i = 0; i < blades; i++) {
         const a = rnd() * 6.283, ox = (rnd() - 0.5) * spread, oz = (rnd() - 0.5) * spread, h = 0.1 + rnd() * 0.2, out = h * (0.25 + 1.1 * rnd() ** 2), c = Math.cos(a), s = Math.sin(a), base = thin.length / 3;
         for (const [t, side] of [[0, -1], [0, 1], [0.55, -1], [0.55, 1], [1, 0]] as const) thin.push(ox + c * out * t * t - s * wide * side * (1 - t * t), h * (1.6 * t - 0.6 * t * t), oz + s * out * t * t + c * wide * side * (1 - t * t));
+        for (const [t, side] of [[0, -1], [0, 1], [0.55, -1], [0.55, 1], [1, 0]] as const) part.push(-s * wide * side * (1 - t * t), c * wide * side * (1 - t * t), i);
         idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3, base + 2, base + 3, base + 4);
       }
       const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.Float32BufferAttribute(thin, 3)); g.setIndex(idx); g.computeVertexNormals();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(thin, 3)); g.setAttribute("aPart", new THREE.Float32BufferAttribute(part, 3)); g.setIndex(idx); g.computeVertexNormals();
       return g;
     };
-    const vertex = `vec2 lea = meadow(root); float high = p.y;
+    // From higher up a blade is finer than a pixel: draw fewer in each tuft, wider to match. The last one narrows to nothing before it's left out.
+    const vertex = `vec2 lea = meadow(root); float high = p.y, share = clamp(uBlades.x - aPart.z, 0.0, 1.0) * uBlades.y;
+      vec2 wider = aPart.xy * aSpot.w * (share - 1.0); p.xz += vec2(cos(aSpot.z) * wider.x + sin(aSpot.z) * wider.y, cos(aSpot.z) * wider.y - sin(aSpot.z) * wider.x);
       ${grass}
       p.y *= 0.75 + 0.5 * lea.y;
       tint = grassColor(high / 0.34, fract(tone + position.x * 3.0), lea);
@@ -304,17 +318,21 @@ export class Scenery {
       p.y *= 1.0 - 0.45 * uSnow; lift -= uDeep; tint = mix(tint, ${SNOW}, uSnow * 0.45 * tone); if (p.y < uDeep && uDeep > 0.12) keep = 0.0;`;
     // A thin scattering out to where blades get too small to see, and a thick one close in.
     const home = `(texture2D(tPlan, (root - ${vec(YARD.x0, YARD.z0)}) / ${vec(YARD.x1 - YARD.x0, YARD.z1 - YARD.z0)}) * step(0.0, min(min(root.x - ${YARD.x0.toFixed(1)}, ${YARD.x1.toFixed(1)} - root.x), min(root.y - ${YARD.z0.toFixed(1)}, ${YARD.z1.toFixed(1)} - root.y))))`;
+    const blades = (many: number, wide: number, o: Omit<Parameters<typeof scatter>[0], "shape" | "vertex" | "where">, spread: number): THREE.Mesh => {
+      const uBlades = { value: new THREE.Vector2(many, 1) }, mesh = scatter({ ...o, where: "off", shape: tuft(many, spread, wide), upright: true, fine: true, uniforms: { ...uniforms, uBlades }, head: `attribute vec3 aPart; uniform vec2 uBlades; ${head}`, vertex });
+      this.tufts.push({ mesh, many, wide, uBlades }); return mesh;
+    };
     this.group.add(
       roughGrass({ value: ground.plan }, home),
-      scatter({ across: 96, count: 62000, where: "off", shape: tuft(8, 0.34, 0.008), upright: true, fine: true, uniforms, head, place: () => bit(96, 0.85 + rnd() * 0.45, 1, 0.1), vertex }),
-      scatter({ across: 40, count: 46000, where: "off", shape: tuft(9, 0.22, 0.0055), upright: true, fine: true, uniforms, head, place: () => bit(40, 0.75 + rnd() * 0.4, 1, 0.1), vertex }),
+      blades(8, 0.008, { across: 96, count: 62000, place: () => bit(96, 0.85 + rnd() * 0.45, 1, 0.1) }, 0.34),
+      blades(9, 0.0055, { across: 40, count: 46000, place: () => bit(40, 0.75 + rnd() * 0.4, 1, 0.1) }, 0.22),
     );
   }
 
   /** (x, z) is where the camera is looking. */
   update(dt: number, time: number, night: number, x: number, z: number, zoom: number, windy: number): void {
     wind.value += dt * (0.7 + 0.9 * windy);
-    scatterAt.value.set(x, z, zoom); thin(zoom);
+    scatterAt.value.set(x, z, zoom); thin(zoom); hideWeeds(zoom); this.thinGrass(zoom / (window.innerHeight * Math.min(window.devicePixelRatio, 2)));
     this.rotor.rotation.x += dt * (0.7 + 2.6 * windy) * (1.2 + Math.sin(time * 0.3) * 0.8);
     this.shopLight.intensity = 14 + night * 90;
     this.yardLight.intensity = night * 420;

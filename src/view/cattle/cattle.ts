@@ -15,6 +15,7 @@ import { Kit, propMaterial, seeded } from "../kit";
 import { GALV, HAY, STEEL, WOOD, roundBale } from "../plants/scenery";
 import { weedLine, weedMesh, weedRing } from "../land/yard";
 import type { Weed } from "../land/yard";
+import { parts } from "../seen";
 
 /** Farther out than this, a cow is too small to need every curl. */
 const CLOSE = FUR_GONE;
@@ -88,13 +89,13 @@ export class Cattle {
       }
     }
 
-    this.wires = w.build(mat); this.wires.castShadow = false;
+    this.wires = parts(w.build(mat), 4); this.wires.castShadow = false;
     water.receiveShadow = true;
     this.mat = mat;
     const sale = farm.buildings.find((q) => q.kind === "salebarn");
     if (sale) for (const [i, [q, s, h]] of [[-4, 7, 0.3], [-2.5, 9, 2.8], [-5, 12.5, 4], [-1.5, 13, 1], [3.4, 6.4, 5]].entries()) this.penned.push(new Cow(200 + i, (["charolais", "red", "baldy", "shorthorn", "simmental"] as const)[i]!, { ...outOf(sale, q!, s!), h: h! }, 700 + i * 130));
     for (const c of [...herd.cows, ...this.penned]) this.bring(c);
-    this.group.add(k.build(mat), this.wires, water, weedMesh(weeds, rnd), bankMesh(drifts), this.gate, this.bale);
+    this.group.add(parts(k.build(mat), 8), this.wires, water, weedMesh(weeds, rnd, true), bankMesh(drifts), this.gate, this.bale);
   }
   private readonly mat: THREE.Material;
   /** Inches of snow that have come down so far, or -1 with too little lying to leave a track in. */

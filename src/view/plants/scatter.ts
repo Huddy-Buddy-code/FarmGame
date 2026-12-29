@@ -69,7 +69,9 @@ export function scatter(o: Options): THREE.Mesh {
         vec3 p = position * vec3(aSpot.w, aSpot.w * aMore.x, aSpot.w); vec3 tint = vec3(1.0); vMore = vec4(0.0);
         p = vec3(cos(aSpot.z) * p.x + sin(aSpot.z) * p.z, p.y, cos(aSpot.z) * p.z - sin(aSpot.z) * p.x); p.xz += aMore.yz * p.y;
         aim(root);
+        if (keep >= 0.02) { // no work for the ones too far out to show
         ${o.vertex}
+        }
         vTint = tint;
         vec3 transformed = vec3(root.x, lift, root.y) + p * keep;
         if (keep < 0.02) transformed = vec3(root.x, -50.0, root.y);

@@ -11,6 +11,7 @@ import { woodTrees } from "../../game/driving/solid";
 import { Kit, seeded } from "../kit";
 import { shade } from "../sky/looks";
 import { Grove } from "../plants/trees";
+import { Crowd, crowds } from "../seen";
 
 const TILES = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile";
 const ZOOM = 16, ACROSS = 10;
@@ -56,9 +57,18 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+/** The same shape with its triangles in order of size. */
+function biggestFirst(from: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = from.index ? from.toNonIndexed() : from, p = g.attributes.position!, n = p.count / 3, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const size = Array.from({ length: n }, (_, i) => { a.fromBufferAttribute(p, i * 3); b.fromBufferAttribute(p, i * 3 + 1).sub(a); c.fromBufferAttribute(p, i * 3 + 2).sub(a); return b.cross(c).length(); });
+  const order = size.map((_, i) => i).sort((i, j) => size[j]! - size[i]!);
+  for (const at of Object.values(g.attributes)) { const old = at.array.slice(), w = at.itemSize * 3; order.forEach((from_, to) => { for (let q = 0; q < w; q++) at.array[to * w + q] = old[from_ * w + q]!; }); }
+  return g;
+}
+
 export class Country {
   readonly group = new THREE.Group();
-  /** Woods on our own land, for the shade they cast. */
+  /** Every tree on our own land, for the shade they cast. Not what's drawn: that's only the ones in view. */
   readonly woods: THREE.InstancedMesh[];
   /** Trees past the edge of our land. */
   readonly beyond = new THREE.Group();
@@ -67,6 +77,8 @@ export class Country {
   photo: HTMLCanvasElement | null = null;
 
   private readonly crowns: THREE.BufferGeometry[] = [];
+  /** Trunks and limbs, the thickest first. */
+  private readonly limbs: THREE.BufferGeometry[] = [];
   private readonly bulk = { value: 1 };
 
   constructor() {
@@ -79,6 +91,9 @@ export class Country {
     const kept = THREE.MathUtils.clamp(200 / zoom, 0.2, 1);
     this.bulk.value = 1 / Math.sqrt(kept);
     for (const g of this.crowns) g.setDrawRange(0, Math.floor((g.index!.count / 6) * kept) * 6);
+    // Twigs go from sight sooner than trunks.
+    const stout = THREE.MathUtils.clamp(260 / zoom, 0.35, 1);
+    for (const g of this.limbs) g.setDrawRange(0, Math.floor((g.attributes.position!.count / 3) * stout) * 3);
   }
 
   /** Fetch the photos and plant the woods. Rejects if there's no connection. */
@@ -119,28 +134,31 @@ export class Country {
     return spots;
   }
 
-  /** Plant trees in blocks, so whole blocks out of view can be skipped. */
+  /** Plant trees of a few kinds. Each kind is one thing to draw, holding only the trees in view. Gives back every tree there is, for the shade. */
   private plant(spots: [number, number][], into: THREE.Group): THREE.InstancedMesh[] {
-    const made: THREE.InstancedMesh[] = [], KINDS = 4, BLOCK = 340, TALL = 16;
-    const parts = Array.from({ length: KINDS }, (_, v) => {
+    const KINDS = 4, TALL = 16, BLOCK = 340, rr = seeded(90), up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
+    // How tall each one is and how it's turned, dealt out block by block.
+    const blocks = new Map<string, [number, number][]>(), kinds: THREE.Matrix4[][] = Array.from({ length: KINDS }, () => []);
+    spots.forEach((s, i) => { const key = `${i % KINDS},${Math.floor(s[0] / BLOCK)},${Math.floor(s[1] / BLOCK)}`, b = blocks.get(key); if (b) b.push(s); else blocks.set(key, [s]); });
+    for (const [key, mine] of blocks) for (const [x, z] of mine) { const h = 12 + rr() * 8; kinds[Number(key[0])]!.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, rr() * 6.28), new THREE.Vector3(h, h, h).divideScalar(TALL))); }
+    return Array.from({ length: KINDS }, (_, v) => {
       const k = new Kit(30 + v), r = seeded(60 + v), grove = new Grove(k, r);
       grove.tree(0, 0, TALL, ["#927c52", "#a07f4c", "#7f6c48"], v % 2 ? "maple" : "oak", true);
-      const crown = grove.build(this.bulk);
+      const crown = grove.build(this.bulk), at = kinds[v]!;
       this.crowns.push(crown.geometry);
-      return [crown, k.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }))];
-    });
-    const blocks = new Map<string, [number, number][]>();
-    spots.forEach((s, i) => { const key = `${i % KINDS},${Math.floor(s[0] / BLOCK)},${Math.floor(s[1] / BLOCK)}`; const b = blocks.get(key); if (b) b.push(s); else blocks.set(key, [s]); });
-    const rr = seeded(90), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    for (const [key, mine] of blocks) {
-      const at = mine.map(([x, z]) => { const h = 12 + rr() * 8; return m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, rr() * 6.28), new THREE.Vector3(h, h, h).divideScalar(TALL)).clone(); });
-      for (const part of parts[Number(key[0])]!) {
-        const inst = new THREE.InstancedMesh(part.geometry, part.material, mine.length);
+      const wood = k.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+      wood.geometry = biggestFirst(wood.geometry); this.limbs.push(wood.geometry);
+      const all = [crown, wood].map((part) => {
+        const inst = new THREE.InstancedMesh(part.geometry, part.material, at.length);
         at.forEach((a, i) => inst.setMatrixAt(i, a));
-        inst.computeBoundingSphere();
-        into.add(inst); made.push(inst);
-      }
-    }
-    return made;
+        return inst;
+      });
+      if (!at.length) return all;
+      const seen = all.map((a) => { const m = new THREE.InstancedMesh(a.geometry, a.material, 0); m.frustumCulled = false; into.add(m); return m; });
+      const crowd = new Crowd(all[0]!.instanceMatrix.array, 16, 12, 14, 20, (n) => { for (const m of seen) m.count = n; });
+      for (const m of seen) m.instanceMatrix = crowd.to;
+      crowds.push(crowd);
+      return all;
+    }).flat();
   }
 }
