@@ -74,7 +74,7 @@ Eight cows and their calves to start with, in a fenced pasture west of the house
 
 ## Big machines
 
-Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `most` of each: the 380 Dually, the 640 Quad (it bends in the middle to steer), the 8-bottom plow, the 16-row planter, the 880 Harvester, and the tools below. `MAKES` holds what each machine can do. The models are in `bigrigs.ts`, `wide.ts` and `harvesters.ts`.
+Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `most` of each: the 380 Dually, the 640 Quad (it bends in the middle to steer, both halves swinging about the joint, and both axles leave one set of tracks), the 8-bottom plow, the 16-row planter, the 880 Harvester, and the tools below. `MAKES` holds what each machine can do. The models are in `bigrigs.ts`, `wide.ts` and `harvesters.ts`.
 
 - Only the big tractors can pull the big plow and planter (`Tractor.pulls`). They can pull everything else too.
 - Big tools fold for the road (`Tool.open`, `Tractor.fold`), standing still at the field to do it. They're too tall for a roof (`fits`), so they live outdoors, and so does the harvester.

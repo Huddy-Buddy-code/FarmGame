@@ -132,3 +132,20 @@ export class Ram {
     this.group.quaternion.setFromUnitVectors(ALONG, reach.divideScalar(length)); this.rod.scale.x = Math.max(0.05, length - this.barrel + 0.05);
   }
 }
+
+/** A drooping hose from `from` to a fitting at `lug` on a part that turns. It stretches as that does. */
+export class Hose {
+  readonly group = new THREE.Group();
+  private readonly lug: THREE.Vector3;
+
+  constructor(mat: THREE.Material, from: At, lug: At, droop = 0.16, r = 0.022) {
+    this.group.position.set(...from); this.lug = new THREE.Vector3(...lug);
+    this.group.add(new Kit(113).bar([0, 0, 0], [0.5, -droop, 0], r, "#141618").bar([0.5, -droop, 0], [1, 0, 0], r, "#141618").build(mat));
+  }
+
+  /** `wing` has to share the hose's parent. */
+  aim(wing: THREE.Object3D): void {
+    const reach = REACH.copy(this.lug).applyQuaternion(wing.quaternion).add(wing.position).sub(this.group.position), flat = Math.hypot(reach.x, reach.z);
+    this.group.rotation.y = Math.atan2(-reach.z, reach.x); this.group.scale.x = flat;
+  }
+}
