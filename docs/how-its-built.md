@@ -17,7 +17,7 @@ Everything in `src/game/` is rules: no graphics, fully tested. Everything in `sr
 | `src/view/` | `stage.ts` is the camera and light, and draws the rest. `kit.ts` has the shared materials and shapes, `structures.ts` the buildings, `overlay.ts` rings and routes, `effects.ts` dust and smoke, `seen.ts` what's in view. |
 | `src/view/land/` | Ground, soil, grass, snow, the yard, and the countryside around it. |
 | `src/view/plants/` | Crops, weeds, trees, and what's scattered on the ground. |
-| `src/view/machines/` | `machines.ts` is the small tractors and plow, `bigrigs.ts` the big tractors, `harvest.ts` the planter, wagon and combine, `wide.ts` the big planter and harvester, `sign.ts` the slow-vehicle sign. Then tillage, sprayers, spreaders, haulers and lights. |
+| `src/view/machines/` | `machines.ts` is the small tractors and plow, `bigrigs.ts` the big tractors, `harvest.ts` the planter, wagon and combine, `wide.ts` the big planter and harvester, `sign.ts` the slow-vehicle sign, `parts.ts` the shaped grain boxes and ribbed tires. Then tillage, sprayers, spreaders, haulers and lights. |
 | `src/view/cattle/`, `sky/`, `photos/` | The cows; weather, light and the finishing pass; and the photo textures. |
 | `src/ui/` | `controls.ts` turns clicks and keys into orders, `hud.ts` is the panels, `minimap.ts` the corner map, `store.ts` saving. |
 | `src/sound/` | `hear.ts` decides what's heard and how loud (rules only, tested), `sound.ts` plays it, `files/` has the recordings. |
@@ -78,6 +78,7 @@ Nothing drives through anything: walls, trees, brush, poles, fences, bales, clut
 - `shade.uWet` and `shade.uSnow` (0 to 1) reach every surface: puddles, dark soil, snow in the furrows and on roofs and parked machines. Falling rain and snow, fog and lightning are drawn over the finished picture in `finish.ts`, so they cost the same at every zoom.
 - All are set in a real place. `country.ts` loads public USDA/USGS aerial photos of Story County, Iowa while playing (needs internet; falls back to plain ground), shifts them from summer to late fall, and stands 3D trees where the photo shows woods. `finish.ts` adds contact shading, haze and film grain.
 - Machines and buildings are the modern set only. `shapes.ts` has the tractor and combine bodies, and the tires (`radial`) and fenders (`arch`) that the bigger tools share. The V of the tread points the way the wheel rolls.
+- The wagon, grain cart and grain trailer boxes are stacks of rounded outlines (`hull` in `parts.ts`), bottom first. The same outlines say how wide a box is at any height (`within`), so a load of grain fits inside it: change a box's shape there and the grain follows. Their wheel positions match the tire tracks in `WAGON_TIRES` (`config.ts`).
 
 Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`). `trees.ts` grows them: limbs that fork and taper, with leaf clusters at the ends, and drooping tiers for spruces. The woods use a lighter version (`far`) of the same trees. The breeze is measured in real meters and is meant to be barely there.
 

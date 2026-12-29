@@ -3,7 +3,9 @@ import * as THREE from "three";
 import { stand } from "../land/relief";
 import { RIGS } from "../../game/config";
 import type { Tool } from "../../game/machines/tractor";
-import { LOOSE, funnel, heap } from "./harvest";
+import { LOOSE, heap } from "./harvest";
+import { band, casing, hull, inset, ribbed, within } from "./parts";
+import type { Ring } from "./parts";
 import { Kit, MachineSkin } from "../kit";
 import { BLACK, CAST, IRON, PAINT, RUBBER, STEEL, dishGeo, tireGeo } from "./machines";
 import type { TractorShape } from "./machines";
@@ -24,54 +26,97 @@ class Rolling {
   }
 }
 
+/** The cart's hopper, bottom first: a sump between the wheels, narrow sides between the tires that flare out above them, and upright boards on top. */
+const HOPPER: Ring[] = [
+  { y: 0.82, x0: 0.3, x1: 1.7, z0: -0.35, z1: 0.35, r: 0.12 },
+  { y: 1.5, x0: -1.6, x1: 2.45, z0: -0.82, z1: 0.82, r: 0.22 },
+  { y: 1.98, x0: -2.3, x1: 2.6, z0: -0.93, z1: 0.93, r: 0.26 },
+  { y: 2.35, x0: -2.85, x1: 2.75, z0: -1.72, z1: 1.72, r: 0.36 },
+  { y: 3.0, x0: -2.85, x1: 2.75, z0: -1.72, z1: 1.72, r: 0.36 },
+];
+/** Where the auger's ram is fixed to the front of the hopper. */
+const RAM: V3 = [HOPPER[4]!.x1 + 0.1, 2.78, -0.98], UP = new THREE.Vector3(0, 1, 0);
+
 /** The thousand-bushel cart: one big hopper on two huge tires, and an auger that folds across its nose. */
 export class CartModel {
   readonly root = new THREE.Group();
   readonly skin: MachineSkin;
   private readonly wheels: THREE.Object3D[] = []; private readonly auger = new THREE.Group(); private readonly roll = new Rolling();
-  private readonly load = heap(5.5, 3.1, 0, 0);
-  private out = 0;
+  /** The jack under the tongue, and the ram that swings the auger out. */
+  private readonly jack = new THREE.Group(); private readonly ram: THREE.Mesh;
+  private readonly load = heap(5.5, 3.1, 0, 0, 0.45);
+  private out = 0; private stowed: number;
 
   constructor(readonly unit: Tool) {
     this.skin = new MachineSkin(this.root, unit.dirt);
-    const mat = this.skin.material, k = new Kit(151), L0 = -2.85, L1 = 2.75, W = 1.72, DECK = 1.78, LIP = 3.0, R = 0.98;
-    // Upright walls over a floor that slopes in from all round.
-    k.add(funnel([L0, -W, L1, W], DECK, [0.3, -0.35, 1.7, 0.35], 0.82), "#f0f0f0", {}, PAINT);
+    this.stowed = unit.by ? 1 : 0;
+    const mat = this.skin.material, k = new Kit(151), L0 = -2.85, L1 = 2.75, W = 1.72, FOLD = HOPPER[3]!.y, LIP = HOPPER[4]!.y, R = 0.98;
+    // The hopper, lined in graphite, with a heavy rim and a fold where the sides flare out.
+    k.add(hull(HOPPER), "#ffffff", {}, PAINT).add(hull(HOPPER.map((g, i) => inset(g, 0.04, i ? g.y - 0.02 : g.y + 0.04))), "#5b5f62", {}, { metal: 0.25, rough: 0.55 })
+      .add(band(HOPPER[4]!, 0.075, 0.09, 0.035), DARK, {}, PAINT).add(band(HOPPER[3]!, 0.035, 0.04, 0.035), "#d0d0d0", {}, PAINT);
     for (const s of [1, -1]) {
-      k.box(L1 - L0, LIP - DECK, 0.05, "#ffffff", { at: [(L0 + L1) / 2, (LIP + DECK) / 2, s * W] }, PAINT, 0.02).box(0.05, LIP - DECK, W * 2, "#ffffff", { at: [s > 0 ? L1 : L0, (LIP + DECK) / 2, 0] }, PAINT, 0.02);
-      k.round(L1 - L0 + 0.18, 0.12, 0.15, 0.03, DARK, { at: [(L0 + L1) / 2, LIP, s * W] }, PAINT).round(0.15, 0.12, W * 2 + 0.16, 0.03, DARK, { at: [s > 0 ? L1 : L0, LIP, 0] }, PAINT);
-      for (let i = 0; i <= 6; i++) k.add(slab((q) => { q.moveTo(-0.05, DECK - 0.05); q.lineTo(0.05, DECK - 0.05); q.lineTo(0.05, LIP); q.lineTo(-0.05, LIP); }, 0.06, 0.01), "#ececec", { at: [L0 + 0.06 + (i * (L1 - L0 - 0.12)) / 6, 0, s * (W + 0.045)] }, PAINT);
-      k.box(0.06, LIP - DECK, 0.09, "#ececec", { at: [L0 - 0.045, (LIP + DECK) / 2, s * 0.85] }, PAINT).box(0.06, LIP - DECK, 0.09, "#ececec", { at: [L1 + 0.045, (LIP + DECK) / 2, s * 0.85] }, PAINT);
-      // A slash of orange, a window to see the grain by, and marker lights.
-      k.add(slab((q) => { q.moveTo(-2.5, 1.92); q.lineTo(-0.9, 2.06); q.lineTo(2.3, 2.64); q.lineTo(2.3, 2.82); q.lineTo(-1.0, 2.22); q.lineTo(-2.5, 2.08); }, 0.03, 0.005), ORANGE, { at: [0, 0, s * (W + 0.078)] }, GLOSS).box(0.03, 0.14, 0.3, "#b3261a", { at: [L0 - 0.08, 1.9, s * 1.45] }, { rough: 0.2 });
-      // Frame, down past the hopper to the axle.
-      k.box(4.6, 0.26, 0.16, CAST, { at: [0.35, 1.08, s * 0.55] }, IRON).bar([L0 + 0.3, DECK, s * 1.3], [-1.6, 1.12, s * 0.55], 0.06, DARK, IRON).bar([L1 - 0.25, DECK, s * 1.3], [2.3, 1.12, s * 0.55], 0.06, DARK, IRON).bar([2.4, 1.05, s * 0.55], [TONGUE - 0.35, 0.7, s * 0.06], 0.1, CAST, IRON);
-      k.bar([L1 + 0.1, 0.95, 0.72 + s * 0.17], [L1 + 0.1, LIP, 0.72 + s * 0.17], 0.02, DARK, IRON);
-      const w = radial(mat, s as 1 | -1, R, 0.92, ORANGE, 22, 1.2); w.position.set(0, R, s * 1.3); this.wheels.push(w); this.root.add(w);
+      // Stiffeners in the boards, a slash of orange, and marker lights.
+      for (const x of [-2.25, -1.13, -0.01, 1.11, 2.2]) k.box(0.09, LIP - FOLD - 0.14, 0.04, "#ececec", { at: [x, (LIP + FOLD) / 2 - 0.02, s * (W + 0.016)] }, PAINT);
+      k.add(slab((q) => { q.moveTo(-2.45, 2.44); q.lineTo(-1.0, 2.52); q.lineTo(2.3, 2.8); q.lineTo(2.3, 2.9); q.lineTo(-1.1, 2.62); q.lineTo(-2.45, 2.53); }, 0.02, 0.005), ORANGE, { at: [0, 0, s * (W + 0.046)] }, GLOSS);
+      for (const [x, y] of [[-2.35, 2.74], [2.3, 2.46]] as const) k.box(0.1, 0.06, 0.02, "#e58a1c", { at: [x, y, s * (W + 0.045)] }, { rough: 0.2 });
+      // Frame rails past the sump, struts up under the flare, and the A of the tongue.
+      k.box(4.6, 0.24, 0.16, CAST, { at: [0.35, 1.08, s * 0.72] }, IRON).bar([-2.2, 2.1, s * 1.02], [-1.55, 1.15, s * 0.72], 0.065, DARK, IRON).bar([2.52, 2.1, s * 1.02], [2.3, 1.15, s * 0.72], 0.065, DARK, IRON).bar([2.4, 1.05, s * 0.72], [TONGUE - 0.35, 0.72, s * 0.07], 0.1, CAST, IRON);
+      k.bar([TONGUE - 0.6, 0.66, s * 0.09], [TONGUE - 0.28, 0.46, s * 0.17], 0.012, DARK, IRON).bar([TONGUE - 0.28, 0.46, s * 0.17], [TONGUE + 0.02, 0.66, s * 0.1], 0.012, DARK, IRON);
+      const w = radial(mat, s as 1 | -1, R, 0.86, ORANGE, 22, 1.2); w.position.set(0, R, s * 1.36); this.wheels.push(w); this.root.add(w);
     }
-    k.tube(0.14, 0.14, 2.2, CAST, { at: [0, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON).box(0.6, 0.14, 0.2, CAST, { at: [TONGUE - 0.25, 0.68, 0] }, IRON).tube(0.08, 0.08, 0.1, CAST, { at: [TONGUE, 0.68, 0] }, IRON).bar([TONGUE - 0.2, 0.8, 0.05], [2.6, 1.2, 0.3], 0.022, BLACK, RUBBER).bar([3.9, 0.8, 0.42], [3.9, 0.28, 0.42], 0.05, CAST, IRON).box(0.25, 0.04, 0.2, CAST, { at: [3.9, 0.28, 0.42] }, IRON);
-    for (let i = 0; i < 6; i++) k.bar([L1 + 0.1, 1.15 + i * 0.32, 0.55], [L1 + 0.1, 1.15 + i * 0.32, 0.89], 0.018, DARK, IRON);
-    k.box(0.02, 0.62, 0.34, "#23343a", { at: [L1 + 0.04, 2.45, 0.1] }, { rough: 0.1 });
-    // The lower auger, from the sump up to the front left corner.
-    k.bar([1.0, 0.72, 0], ELBOW, 0.24, "#ffffff", PAINT, 18).tube(0.3, 0.3, 0.16, DARK, { at: ELBOW, rot: [0, 0, Math.PI / 2] }, IRON, 22);
-    rear(k, L0 - 0.1, 2.4, 0.95);
-    // The upper one hinges at that corner, and has a rubber spout at its tip.
+    // Axle, cross-member and hitch.
+    k.tube(0.14, 0.14, 2.2, CAST, { at: [0, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON).box(0.16, 0.14, 1.5, CAST, { at: [2.45, 1.05, 0] }, IRON)
+      .box(0.55, 0.14, 0.2, CAST, { at: [TONGUE - 0.33, 0.68, 0] }, IRON).add(new THREE.TorusGeometry(0.1, 0.035, 8, 18).rotateX(Math.PI / 2), CAST, { at: [TONGUE, 0.68, 0] }, IRON);
+    // The driveshaft from the tractor under its yellow guard, and the hydraulic hoses.
+    k.bar([TONGUE - 0.1, 0.86, 0], [2.0, 0.9, 0], 0.035, "#9a9d9f", STEEL).bar([TONGUE - 0.5, 0.866, 0], [TONGUE - 1.9, 0.88, 0], 0.078, "#e0ab2a", PLASTIC, 12).bar([TONGUE - 2.1, 0.882, 0], [2.3, 0.896, 0], 0.078, "#e0ab2a", PLASTIC, 12);
+    for (const d of [0, 0.07]) k.bar([TONGUE - 0.2, 0.8, 0.12 + d], [4.2, 1.02, 0.38 + d], 0.022, BLACK, RUBBER).bar([4.2, 1.02, 0.38 + d], [2.6, 1.2, 0.68 + d], 0.022, BLACK, RUBBER);
+    // A ladder up the front, windows to see the grain by at both ends, and the scale's readout where the driver can see it.
+    for (const z of [0.55, 0.89]) k.bar([L1 + 0.1, 1.45, z], [L1 + 0.1, LIP + 0.1, z], 0.022, DARK, IRON).bar([L1 + 0.1, LIP + 0.1, z], [L1 - 0.04, LIP + 0.11, z], 0.022, DARK, IRON).bar([L1 + 0.1, 1.6, z], [2.46, 1.7, z], 0.016, DARK, IRON);
+    for (let y = 1.58; y < LIP; y += 0.29) k.bar([L1 + 0.1, y, 0.55], [L1 + 0.1, y, 0.89], 0.018, DARK, IRON);
+    for (const [x, z] of [[L1, -0.35], [L0, 0.62]] as const) { const f = x > 0 ? 1 : -1; k.box(0.03, 0.46, 0.44, "#a4a9ac", { at: [x + f * 0.006, 2.66, z] }, STEEL).box(0.03, 0.38, 0.36, "#31505c", { at: [x + f * 0.016, 2.66, z] }, { metal: 0.4, rough: 0.08 }); }
+    k.box(0.1, 0.26, 0.38, DARK, { at: [2.75, 2.1, -0.55] }, PLASTIC).box(0.012, 0.13, 0.28, "#3ce071", { at: [2.806, 2.11, -0.55] }, { rough: 0.15 });
+    // The lower auger, from the sump up to the front left corner, and the lug its ram pushes on.
+    k.bar([1.0, 0.72, 0], ELBOW, 0.24, "#ffffff", PAINT, 18).tube(0.3, 0.3, 0.16, DARK, { at: ELBOW, rot: [0, 0, Math.PI / 2] }, IRON, 22).box(0.16, 0.12, 0.08, CAST, { at: [L1 + 0.05, RAM[1], RAM[2]] }, IRON);
+    // The cover, rolled along the right with its crank at the front, and the bows it rides on.
+    k.tube(0.12, 0.12, L1 - L0 - 0.1, "#23282c", { at: [(L0 + L1) / 2, LIP + 0.11, W - 0.05], rot: [0, 0, Math.PI / 2] }, PLASTIC);
+    for (const x of [L0 + 0.02, L1 - 0.02]) k.tube(0.14, 0.14, 0.06, CAST, { at: [x, LIP + 0.11, W - 0.05], rot: [0, 0, Math.PI / 2] }, IRON);
+    k.bar([L1 + 0.04, LIP + 0.11, W - 0.05], [L1 + 0.2, 2.35, W - 0.08], 0.022, "#b4b7b9", STEEL).bar([L1 + 0.2, 2.35, W - 0.08], [L1 + 0.2, 2.35, W - 0.3], 0.028, BLACK, RUBBER);
+    for (const x of [-1.8, -0.6, 0.6, 1.8]) k.bar([x, LIP + 0.03, 0.03 - W], [x, LIP + 0.21, 0], 0.022, SILVER, STEEL).bar([x, LIP + 0.21, 0], [x, LIP + 0.05, W - 0.14], 0.022, SILVER, STEEL);
+    rear(k, L0 - 0.03, 2.56, 0.95);
+    // The upper auger hinges at that corner, and has a rubber spout and a lamp at its tip.
     const u = new Kit(152), len = Math.hypot(SPOUT.side - 0.15 + ELBOW[2], 4.25 - ELBOW[1]);
     u.tube(0.23, 0.23, len, "#ffffff", { at: [0.2, len / 2, 0] }, PAINT, 18).tube(0.27, 0.27, 0.1, ORANGE, { at: [0.2, len * 0.62, 0] }, GLOSS, 18).tube(0.28, 0.28, 0.18, DARK, { at: [0.16, 0.05, 0], rot: [0, 0, Math.PI / 2] }, IRON, 22).add(new THREE.CylinderGeometry(0.24, 0.17, 0.7, 18).rotateX(-OUT).translate(0, 0, 0), BLACK, { at: [0.2, len - 0.22, -0.2] }, RUBBER).box(0.12, 0.1, 0.16, LED, { at: [0.2, len - 0.7, -0.26] }, { rough: 0.15 });
+    for (const at of [0.32, 0.86]) u.tube(0.255, 0.255, 0.05, DARK, { at: [0.2, len * at, 0] }, IRON, 18);
     this.auger.position.set(...ELBOW); this.auger.add(u.build(mat));
-    this.root.add(k.build(mat), this.auger, this.load);
+    this.ram = new Kit(153).tube(0.045, 0.045, 1, "#c3c7c9", {}, STEEL, 10).build(mat);
+    // The jack swings up out of the way once it's hitched.
+    const j = new Kit(154).bar([0, 0, 0], [0, -0.62, 0], 0.055, CAST, IRON).box(0.24, 0.04, 0.2, CAST, { at: [0, -0.64, 0] }, IRON).box(0.16, 0.14, 0.16, DARK, { at: [0, 0.02, 0] }, IRON).bar([0, 0.09, 0], [0, 0.09, 0.2], 0.014, CAST, IRON);
+    this.jack.position.set(3.9, 0.92, 0.5); this.jack.add(j.build(mat));
+    this.root.add(k.build(mat), this.auger, this.ram, this.jack, this.load);
+    this.pose();
+  }
+
+  /** Puts the auger, its ram and the jack where they've got to. */
+  private pose(): void {
+    this.auger.rotation.x = lerp(1.36, OUT, ease(this.out));
+    this.jack.rotation.z = ease(this.stowed) * (Math.PI / 2);
+    const a = new THREE.Vector3(...RAM), b = new THREE.Vector3(0.2, 0.9, 0).applyEuler(this.auger.rotation).add(this.auger.position), d = b.clone().sub(a);
+    this.ram.position.copy(a).add(b).multiplyScalar(0.5);
+    this.ram.scale.y = d.length();
+    this.ram.quaternion.setFromUnitVectors(UP, d.normalize());
   }
 
   update(dt: number): void {
     const t = this.unit, p = t.pose, full = t.grain / t.room, d = this.roll.by(p), pouring = t.by?.pouring === true && t.by.work?.label !== "Loading";
     for (const w of this.wheels) w.rotation.z -= d / 0.98;
     stand(this.root, p, 1.6, 3, 1.3);
-    this.out = Math.max(0, Math.min(1, this.out + (pouring ? dt : -dt) / 4));
-    this.auger.rotation.x = lerp(1.36, OUT, ease(this.out));
+    const out = Math.max(0, Math.min(1, this.out + (pouring ? dt : -dt) / 4)), stowed = Math.max(0, Math.min(1, this.stowed + (t.by ? dt : -dt) / 1.2));
+    if (out !== this.out || stowed !== this.stowed) { this.out = out; this.stowed = stowed; this.pose(); }
     this.load.visible = full > 0.004; this.load.material = LOOSE[t.crop];
-    const low = Math.min(1, full / 0.34) ** 0.45;
-    this.load.position.set(lerp(1.0, -0.05, low), full < 0.34 ? lerp(0.95, 1.85, low) : lerp(1.85, 2.72, (full - 0.34) / 0.66), 0);
-    this.load.scale.set(lerp(0.25, 1, low), lerp(0.35, 1.1, low), lerp(0.25, 1.05, low));
+    const low = Math.min(1, full / 0.5) ** 0.5, y = full < 0.5 ? lerp(0.98, HOPPER[3]!.y, low) : lerp(HOPPER[3]!.y, 2.75, (full - 0.5) / 0.5);
+    const [x0, x1, z0, z1] = within(HOPPER, y);
+    this.load.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+    this.load.scale.set((x1 - x0 - 0.12) / 5.5, lerp(0.35, 1, low), (z1 - z0 - 0.12) / 3.1);
     this.skin.update("#3a3f43", t.fade);
   }
 }
@@ -80,52 +125,99 @@ const ELBOW: V3 = [SPOUT.x - 0.2 + 0.05, 2.0, -1.5];
 /** The auger's lean when it's swung out over the left. */
 const OUT = -Math.atan2(SPOUT.side - 0.15 + ELBOW[2], 4.25 - ELBOW[1]);
 
-/** A gooseneck hopper trailer, in bare ribbed aluminum. */
+/** The grain trailer's two hoppers, bottom first, and the walls above them. */
+const DECK = 1.72, TOP = 2.75, HOPPERS: Ring[][] = [
+  [{ y: 0.8, x0: 1.05, x1: 1.95, z0: -0.35, z1: 0.35, r: 0.04 }, { y: DECK, x0: 1.0, x1: 4.9, z0: -1.12, z1: 1.12, r: 0.05 }],
+  [{ y: 1.0, x0: -2.4, x1: -1.5, z0: -0.35, z1: 0.35, r: 0.04 }, { y: DECK, x0: -3.1, x1: 1.0, z0: -1.12, z1: 1.12, r: 0.05 }],
+];
+const WALLS: Ring[] = [{ y: DECK, x0: -3.1, x1: 4.9, z0: -1.12, z1: 1.12, r: 0.1 }, { y: TOP, x0: -3.1, x1: 4.9, z0: -1.12, z1: 1.12, r: 0.1 }];
+
+/** A gooseneck hopper trailer, in bare aluminum. */
 export class TrailerModel {
   readonly root = new THREE.Group();
   readonly skin: MachineSkin;
   private readonly wheels: THREE.Object3D[] = []; private readonly roll = new Rolling();
-  private readonly load = heap(7.6, 2.0, 0, 0);
+  /** A pile over each hopper. */
+  private readonly loads = [0, 1].map(() => heap(4, 2.18, 0, 0, 0.1));
+  /** The landing legs, which crank up once it's on the truck. */
+  private readonly legs = new THREE.Group(); private up: number;
 
   constructor(readonly unit: Tool) {
     this.skin = new MachineSkin(this.root, unit.dirt);
-    const mat = this.skin.material, k = new Kit(161), X0 = -3.1, X1 = 4.9, W = 1.12, DECK = 1.72, LIP = 2.75, NECK = RIGS.trailer.tongue!, R = 0.44, SKIN = { metal: 0.6, rough: 0.2 }, CHUTE = RIGS.trailer.spout!.ahead + RIGS.trailer.pin! + NECK;
-    // Two hoppers, one either side of the wheels.
-    k.add(funnel([1.0, -W, X1, W], DECK, [CHUTE + 0.6, -0.4, CHUTE + 1.5, 0.3], 0.72), "#b9bdbf", {}, SKIN).add(funnel([X0, -W, 1.0, W], DECK, [-2.3, -0.35, -1.5, 0.35], 1.0), "#c9cccd", {}, SKIN);
+    this.up = unit.by ? 1 : 0;
+    const mat = this.skin.material, k = new Kit(161), X0 = -3.1, X1 = 4.9, W = 1.12, NECK = RIGS.trailer.tongue!, R = 0.44, SKIN = { metal: 0.6, rough: 0.2 }, CHUTE = RIGS.trailer.spout!.ahead + RIGS.trailer.pin! + NECK;
+    // Walls over two hoppers, one either side of the wheels, each with a sliding gate under it and a crank out to the left.
+    k.add(hull(WALLS, false), "#d6d9da", {}, SKIN).add(band(WALLS[1]!, 0.05, 0.07, 0.04), "#e4e6e6", {}, SKIN);
+    HOPPERS.forEach((h, i) => {
+      const g = h[0]!, x = (g.x0 + g.x1) / 2;
+      k.add(hull(h), i ? "#c9cccd" : "#bfc3c5", {}, SKIN).add(band(g, 0.04, 0.02, 0.05), "#8f9496", {}, SKIN).box(g.x1 - g.x0 - 0.06, 0.035, 0.74, "#5d6265", { at: [x, g.y - 0.025, 0] }, IRON);
+      k.bar([x, g.y - 0.04, 0], [x, g.y - 0.04, -1.2], 0.022, "#8b9092", STEEL).add(new THREE.TorusGeometry(0.13, 0.016, 6, 18), BLACK, { at: [x, g.y - 0.04, -1.22] }, IRON).bar([x - 0.13, g.y - 0.04, -1.22], [x + 0.13, g.y - 0.04, -1.22], 0.01, BLACK, IRON).bar([x, g.y - 0.17, -1.22], [x, g.y + 0.09, -1.22], 0.01, BLACK, IRON);
+    });
     for (const s of [1, -1]) {
-      k.box(X1 - X0, LIP - DECK, 0.045, "#d6d9da", { at: [(X0 + X1) / 2, (LIP + DECK) / 2, s * W] }, SKIN).box(0.045, LIP - DECK, W * 2, "#d6d9da", { at: [s > 0 ? X1 : X0, (LIP + DECK) / 2, 0] }, SKIN);
-      for (let x = X0 + 0.2; x < X1; x += 0.4) k.box(0.07, LIP - DECK, 0.04, "#c3c7c8", { at: [x, (LIP + DECK) / 2, s * (W + 0.035)] }, SKIN);
-      k.round(X1 - X0 + 0.1, 0.1, 0.1, 0.02, "#e1e3e3", { at: [(X0 + X1) / 2, LIP, s * W] }, SKIN).box(X1 - X0, 0.12, 0.08, "#ffffff", { at: [(X0 + X1) / 2, DECK - 0.02, s * (W + 0.02)] }, PAINT);
-      // Frame rails, the neck up over the truck's bed, and landing legs.
-      k.box(7.6, 0.2, 0.12, DARK, { at: [0.9, 1.2, s * 0.62] }, IRON).box(0.16, 0.9, 0.12, DARK, { at: [X1 + 0.1, 1.5, s * 0.62] }, IRON).box(0.13, 1.46, 0.13, CAST, { at: [X1 - 0.15, 1.0, s * 0.86] }, IRON).box(0.3, 0.04, 0.26, CAST, { at: [X1 - 0.15, 0.26, s * 0.86] }, IRON);
-      k.bar([X1 + 0.1, 1.86, s * 0.62], [NECK - 0.1, 1.86, s * 0.12], 0.1, DARK, IRON);
-      for (const x of [X0 + 0.5, 0.9, X1 - 0.5]) k.box(0.1, 0.05, 0.02, "#e58a1c", { at: [x, DECK - 0.02, s * (W + 0.07)] }, { rough: 0.2 });
-      for (const x of [-0.72, 0.34]) for (const z of [0.72, 1.04]) { const w = new Kit(162).add(tireGeo(R, 0.27, 0.23), "#1f2021", {}, RUBBER).add(dishGeo(0.24, 0.12), SILVER, {}, STEEL).add(dishGeo(0.24, 0.12), SILVER, { rot: [0, Math.PI, 0] }, STEEL).build(mat); w.position.set(x, R, s * z); this.wheels.push(w); this.root.add(w); }
-      k.add(arch(0.5, 0.62, 0.35, 2.8, 0.025), DARK, { at: [-0.72, R, s * 0.9] }, PLASTIC).add(arch(0.5, 0.62, 0.35, 2.8, 0.025), DARK, { at: [0.34, R, s * 0.9] }, PLASTIC).box(0.02, 0.5, 0.55, BLACK, { at: [-1.4, 0.55, s * 0.9] }, RUBBER);
+      // Posts up the sides, the painted bottom rail with its red and white tape, and marker lamps along the top.
+      for (let x = X0 + 0.25; x < X1; x += 0.6) k.box(0.075, TOP - DECK - 0.08, 0.05, "#c6cacb", { at: [x, (TOP + DECK) / 2, s * (W + 0.02)] }, SKIN);
+      k.box(X1 - X0, 0.13, 0.08, "#ffffff", { at: [(X0 + X1) / 2, DECK - 0.02, s * (W + 0.02)] }, PAINT);
+      for (let i = 0, x = X0 + 0.2; x < X1 - 0.35; i++, x += 0.3) k.box(0.3, 0.06, 0.006, i % 2 ? "#eef0f0" : "#c0241c", { at: [x + 0.15, DECK - 0.02, s * (W + 0.062)] }, { rough: 0.18 });
+      for (const [x, hex] of [[X0 + 0.15, "#b3261a"], [0.9, "#e58a1c"], [X1 - 0.15, "#e58a1c"]] as const) k.box(0.12, 0.045, 0.02, hex, { at: [x, TOP + 0.005, s * (W + 0.055)] }, { rough: 0.15 });
+      // Frame rails, the neck up over the truck's bed, and the sleeves the legs slide in.
+      k.box(7.6, 0.2, 0.12, DARK, { at: [0.9, 1.12, s * 0.8] }, IRON).box(0.16, 0.92, 0.12, DARK, { at: [X1 + 0.1, 1.48, s * 0.8] }, IRON).box(0.17, 0.66, 0.17, DARK, { at: [X1 - 0.15, 1.3, s * 0.91] }, IRON);
+      k.bar([X1 + 0.1, 1.86, s * 0.8], [NECK - 0.1, 1.86, s * 0.12], 0.1, DARK, IRON);
+      for (const x of [-0.72, 0.34]) k.add(arch(0.5, 0.62, 0.35, 2.8, 0.025), DARK, { at: [x, R, s * 0.9] }, PLASTIC);
+      k.box(0.02, 0.56, 0.56, BLACK, { at: [-1.38, 0.56, s * 0.9] }, RUBBER).box(0.05, 0.05, 0.58, DARK, { at: [-1.38, 0.86, s * 0.9] }, IRON);
+      // Duals: two tires to a side on each axle, turning together.
+      for (const x of [-0.72, 0.34]) {
+        const wheel = new Kit(162);
+        ribbed(wheel, s as 1 | -1, R, 0.27, SILVER, s * 1.04, 24);
+        casing(wheel, R, 0.27, s * 0.72, 24);
+        const w = wheel.build(mat); w.position.set(x, R, 0); this.wheels.push(w); this.root.add(w);
+      }
     }
     for (const x of [-0.72, 0.34]) k.tube(0.07, 0.07, 2.0, CAST, { at: [x, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
-    k.box(0.5, 0.2, 0.3, DARK, { at: [NECK - 0.1, 1.84, 0] }, IRON).tube(0.075, 0.075, 0.55, CAST, { at: [NECK, 1.55, 0] }, IRON).tube(0.1, 0.1, 0.14, CAST, { at: [NECK, 1.3, 0] }, IRON);
-    // The chute on the left, with its crank, and a ladder on the front.
-    k.box(0.7, 0.05, 1.1, "#c9cccd", { at: [CHUTE + 0.35, 0.82, -1.1], rot: [-0.32, 0, 0] }, SKIN); for (const s of [1, -1]) k.box(0.04, 0.2, 1.1, "#c9cccd", { at: [CHUTE + 0.35 + s * 0.35, 0.9, -1.1], rot: [-0.32, 0, 0] }, SKIN).bar([X1 + 0.08, 1.2, 0.3 + s * 0.17], [X1 + 0.08, LIP, 0.3 + s * 0.17], 0.018, DARK, IRON);
-    for (let i = 0; i < 5; i++) k.bar([X1 + 0.08, 1.35 + i * 0.3, 0.13], [X1 + 0.08, 1.35 + i * 0.3, 0.47], 0.016, DARK, IRON); k.add(new THREE.TorusGeometry(0.16, 0.014, 6, 20), BLACK, { at: [CHUTE + 1.05, 1.32, -W - 0.12] }, IRON);
-    // The tarp, rolled up along the right, over its bows.
-    k.tube(0.1, 0.1, X1 - X0, "#23506b", { at: [(X0 + X1) / 2, LIP + 0.1, W], rot: [0, 0, Math.PI / 2] }, PLASTIC); for (let x = X0 + 1; x < X1; x += 1.5) k.bar([x, LIP + 0.03, -W], [x, LIP + 0.12, 0], 0.018, SILVER, STEEL).bar([x, LIP + 0.12, 0], [x, LIP + 0.03, W], 0.018, SILVER, STEEL);
+    // The coupler that drops onto the ball in the truck's bed, and a toolbox under the neck.
+    k.box(0.5, 0.2, 0.3, DARK, { at: [NECK - 0.1, 1.84, 0] }, IRON).tube(0.075, 0.075, 0.55, CAST, { at: [NECK, 1.55, 0] }, IRON).tube(0.1, 0.1, 0.14, CAST, { at: [NECK, 1.3, 0] }, IRON)
+      .round(0.5, 0.3, 0.9, 0.03, "#2b2e30", { at: [X1 + 0.55, 1.56, 0] }, PLASTIC).box(0.02, 0.05, 0.16, SILVER, { at: [X1 + 0.81, 1.6, 0] }, STEEL);
+    // The chute on the left, from the front gate out past the wheels.
+    const tip: [number, number, number] = [-0.18, 0, 0];
+    k.box(0.6, 0.035, 1.3, "#c9cccd", { at: [CHUTE + 0.22, 0.79, -1.03], rot: tip }, SKIN);
+    for (const s of [1, -1]) k.box(0.035, 0.16, 1.3, "#c9cccd", { at: [CHUTE + 0.22 + s * 0.3, 0.86, -1.03], rot: tip }, SKIN);
+    // A ladder up the front, the bumper and lamps behind.
+    for (const z of [0.13, 0.47]) k.bar([X1 + 0.09, 1.25, z], [X1 + 0.09, TOP + 0.1, z], 0.018, DARK, IRON).bar([X1 + 0.09, TOP + 0.1, z], [X1 - 0.04, TOP + 0.11, z], 0.018, DARK, IRON);
+    for (let y = 1.38; y < TOP; y += 0.29) k.bar([X1 + 0.09, y, 0.13], [X1 + 0.09, y, 0.47], 0.016, DARK, IRON);
     k.box(0.08, 0.14, 2.1, DARK, { at: [X0 - 0.06, 0.62, 0] }, IRON).bar([X0, DECK, 0.62], [X0 - 0.06, 0.62, 0.62], 0.04, DARK, IRON).bar([X0, DECK, -0.62], [X0 - 0.06, 0.62, -0.62], 0.04, DARK, IRON);
-    rear(k, X0 - 0.06, 1.95, 0.72);
-    this.root.add(k.build(mat), this.load); this.load.position.x = (X0 + X1) / 2;
+    rear(k, X0 - 0.01, 1.96, 0.78);
+    // The tarp, rolled up along the right with its crank at the front, over its bows.
+    k.tube(0.11, 0.11, X1 - X0 - 0.04, "#23506b", { at: [(X0 + X1) / 2, TOP + 0.14, W - 0.02], rot: [0, 0, Math.PI / 2] }, PLASTIC);
+    for (const x of [X0 + 0.02, X1 - 0.02]) k.tube(0.14, 0.14, 0.05, CAST, { at: [x, TOP + 0.14, W - 0.02], rot: [0, 0, Math.PI / 2] }, IRON);
+    k.bar([X1 + 0.03, TOP + 0.14, W - 0.02], [X1 + 0.2, 1.95, W], 0.02, SILVER, STEEL).bar([X1 + 0.2, 1.95, W], [X1 + 0.2, 1.95, W - 0.22], 0.025, BLACK, RUBBER);
+    for (let x = X0 + 0.8; x < X1; x += 1.28) k.bar([x, TOP + 0.02, 0.02 - W], [x, TOP + 0.2, 0], 0.02, SILVER, STEEL).bar([x, TOP + 0.2, 0], [x, TOP + 0.06, W - 0.12], 0.02, SILVER, STEEL);
+    // The legs themselves, with their feet and the crank that winds them.
+    const l = new Kit(163);
+    for (const s of [1, -1]) l.box(0.11, 0.82, 0.11, "#b9bdbf", { at: [X1 - 0.15, 0.7, s * 0.91] }, STEEL).box(0.34, 0.05, 0.3, CAST, { at: [X1 - 0.15, 0.27, s * 0.91] }, IRON);
+    l.bar([X1 - 0.15, 0.5, -0.91], [X1 - 0.15, 0.5, 0.91], 0.03, CAST, IRON);
+    this.legs.add(l.build(mat));
+    k.bar([X1 - 0.15, 1.5, -0.99], [X1 - 0.15, 1.5, -1.16], 0.018, CAST, IRON).bar([X1 - 0.15, 1.5, -1.16], [X1 - 0.15, 1.32, -1.16], 0.018, CAST, IRON).bar([X1 - 0.15, 1.32, -1.16], [X1 - 0.15, 1.32, -1.27], 0.022, BLACK, RUBBER);
+    this.legs.position.y = this.up * LIFT;
+    this.root.add(k.build(mat), this.legs, ...this.loads);
   }
 
-  update(): void {
+  update(dt: number): void {
     const t = this.unit, p = t.pose, full = t.grain / t.room, d = this.roll.by(p);
     for (const w of this.wheels) w.rotation.z -= d / 0.44;
     stand(this.root, p, 1.2, 5, 1);
-    this.load.visible = full > 0.004; this.load.material = LOOSE[t.crop];
-    const low = Math.min(1, full / 0.3) ** 0.5;
-    this.load.position.y = lerp(1.1, 2.5, full < 0.3 ? low * 0.45 : 0.45 + (0.55 * (full - 0.3)) / 0.7);
-    this.load.scale.set(lerp(0.3, 1, low), lerp(0.3, 0.7, low), lerp(0.35, 1, low));
+    this.up = Math.max(0, Math.min(1, this.up + (t.by ? dt : -dt) / 2.5));
+    this.legs.position.y = ease(this.up) * LIFT;
+    const low = Math.min(1, full / 0.3) ** 0.5, y = lerp(1.12, 2.5, full < 0.3 ? low * 0.45 : 0.45 + (0.55 * (full - 0.3)) / 0.7);
+    this.loads.forEach((load, i) => {
+      const [x0, x1, z0, z1] = within(HOPPERS[i]!, y);
+      load.visible = full > 0.004; load.material = LOOSE[t.crop];
+      load.position.set((x0 + x1) / 2, y, 0);
+      load.scale.set((x1 - x0) / 4, lerp(0.35, 0.8, low), (z1 - z0 - 0.06) / 2.18);
+    });
     this.skin.update("#2b5f7d", t.fade);
   }
 }
+/** How far the landing legs wind up. */
+const LIFT = 0.5;
 
 /** The stock trailer: solid below, slatted above so there's air, with a gate for a back door. */
 export class StockModel {
