@@ -175,6 +175,16 @@ export class Crew {
     if (on && on !== t) on.startAgain();
     return true;
   }
+  /** Why there's nobody to drive a machine for a job, in a sentence or two. */
+  whyNobody(t: Tractor, o: Order): string {
+    const { farm } = this, asked = this.asked(o), c = o.kind === "haul" ? farm.combinesOn(o.field, true) : [];
+    if (c.length && !c.some((q) => q.manned)) return `${c[0]!.name} needs a driver first, or there'd be nothing to haul.`;
+    const doing = (h: Hand): string => { const on = this.seat(h), who = this.isYou(h) ? "You're" : `${h.name} is`; return !on ? `${who} free` : on.driving ? `${who} driving ${on.name}` : `${who} on ${on.name}`; };
+    if (asked && this.seat(asked) !== t) return `This job is for ${this.isYou(asked) ? "you" : asked.name}. ${doing(asked)}.`;
+    if (farm.money <= 0 && this.hands.length > 1) return `There's no money to pay anyone. ${doing(this.hands.find((h) => this.isYou(h))!)}.`;
+    const all = this.hands.filter((h) => this.seat(h));
+    return `${all.slice(0, 3).map(doing).join(", ")}${all.length > 3 ? `, and ${all.length - 3} more are busy` : ""}.${this.hands.length > MOST_HANDS ? "" : " You can hire more people under Buy, Crew."}`;
+  }
   /** Is there someone with nothing to do? */
   get spare(): boolean { return this.free || this.hands.some((h) => !this.out(h) && !this.seat(h)); }
   /** You've taken a wheel, so whatever you were on has to do without you. */

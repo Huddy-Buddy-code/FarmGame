@@ -28,6 +28,7 @@ import type { Speed } from "./speed";
 import { BONUS, describe, span } from "./controls";
 import type { Choice, Command, Controls } from "./controls";
 import { Minimap } from "./minimap";
+import { doing, waitingOn } from "./waiting";
 
 /** What to do with something you've just bought. */
 const HOW: Record<ToolKind | "truck" | "tractor", string> = {
@@ -359,6 +360,7 @@ export class Hud {
       case "speed": this.speed?.test(); break;
       case "home": if (who) c.startHoming(who); break;
       case "see": if (who) this.stage.goTo(who.home.x, who.home.z, Math.min(this.stage.zoom, 45)); break;
+      case "follow": if (who instanceof Tractor) { c.pick([who]); this.stage.watch(who, 34); } break;
       case "fetch": if (who && !(who instanceof Tractor)) c.fetchHome(who); break;
       case "bays": { const b = f.buildings.find((q) => this.spare(q) > 0); if (b) { c.pick([]); c.building = b; c.show(); this.stage.goTo(b.x, b.z, Math.min(this.stage.zoom, 55)); } break; }
       case "sell": { const job: Order = { kind: "sell", from: Number(d.id) }, t = c.whoFor((q) => q.can(job), job)!; c.pick([t]); if (t.busy) this.toast(`Added to ${t.name}'s list.`); t.give(job, true); c.wake(); break; }
@@ -419,7 +421,7 @@ export class Hud {
     const f = this.farm, st = this.stage, up = st.zoom > 70;
     this.ctl.tidy();
     f.tractors.forEach((t, i) => {
-      const e = this.badges[i]!, p = st.toScreen(st.scratch.set(t.pose.x + Math.cos(t.pose.h), 3.6, t.pose.z + Math.sin(t.pose.h))), text = t.work ? t.work.label : t.unmanned ? "Needs a driver" : t.resting ? "Stopped" : t.rained ? "Waiting to dry out" : t.waiting ? "Waiting" : t.stalled ? "Out of fuel" : up ? t.name : "";
+      const e = this.badges[i]!, p = st.toScreen(st.scratch.set(t.pose.x + Math.cos(t.pose.h), 3.6, t.pose.z + Math.sin(t.pose.h))), text = t.work ? t.work.label : t.unmanned ? "Needs a driver" : t.resting ? t.waiting?.split(". ")[0] ?? "Stopped" : t.rained ? "Waiting to dry out" : waitingOn(f, t)?.text ?? (up ? t.name : "");
       e.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
       e.hidden = !text || t.driving;
       e.classList.toggle("on", this.ctl.picked.includes(t)); e.classList.toggle("working", t.work !== null); e.classList.toggle("bad", t.stalled);
@@ -518,13 +520,7 @@ export class Hud {
   // ---- Cards ------------------------------------------------------------------
 
   private status(t: Tractor): string {
-    if (t.stalled) return "Out of fuel";
-    if (t.driving) return t.cutting ? `You're ${OPS[t.cutting].doing.toLowerCase()}` : "You're driving";
-    if (t.work) return `${t.work.label} · ${Math.round(t.work.done * 100)}%`;
-    if (t.waiting) return t.waiting;
-    if (t.field) return `${t.at || t.bound ? (t.bound?.kind === "fuel" || t.at?.kind === "fuel" ? "Going for fuel" : `Taking ${t.tool?.crop} in`) : `${OPS[t.op].doing} the ${t.field.field.name.toLowerCase()}`} · ${Math.round(t.field.progress(t.op) * 100)}% done`;
-    if (t.order) return describe(this.farm, t.order);
-    return this.farm.shedAt(t.pose) ? "Parked under cover" : t.at ? `At the ${KINDS[t.at.kind].name.toLowerCase()}` : "Parked outside";
+    return waitingOn(this.farm, t)?.text ?? doing(this.farm, t);
   }
 
   private gauge(label: string, v: number, note: string, low = 0.25, extra = ""): string {
@@ -540,7 +536,10 @@ export class Hud {
 
   private unitCard(t: Tractor): string {
     const clean = Math.max(0, 1 - t.dirt.level / 0.75), out: string[] = [];
+    const wait = waitingOn(this.farm, t), { on = null, why = null } = wait ?? {};
     out.push(`<p class="status">${esc(this.status(t))}</p>`);
+    if (why || (wait && t.idled > 120 && !t.rainedOff)) out.push(`<p class="model">${esc(why ?? "")}${wait && t.idled > 120 && !t.rainedOff ? ` Waiting ${span(t.idled)} so far.` : ""}</p>`);
+    if (on) out.push(`<button class="quiet" data-act="follow" data-who="${tag(on)}" title="Pick ${esc(on.name)} and go to it">Show me ${esc(on.name)}</button>`);
     if (t.hand) out.push(`<p class="model">${this.farm.crew.isYou(t.hand) ? "You're in the seat" : `${esc(t.hand.name)} is driving`}${t.hand.habit ? `. ${HABITS[t.hand.habit].name}` : ""}.</p>`);
     if (t.stalled) out.push(`<button class="main" data-cmd="rescue">Carry out a can of fuel · ${money(PRICES.fuelCan)}</button>`);
     out.push(this.gauge("Fuel", t.fuel / t.spec.tankGal, `${t.fuel.toFixed(0)} gal`, 0.15), ...(t.truck ? [this.gauge("Bed tank", t.bed / BED_TANK, `${t.bed.toFixed(0)} gal`, 0)] : []), this.gauge("Clean", clean, clean > 0.95 ? "Spotless" : clean > 0.6 ? "Dusty" : clean > 0.3 ? "Muddy" : "Caked"));
@@ -823,7 +822,10 @@ export class Hud {
         const o = l.order;
         if (i) { out.push(`<li title="${describe(f, o)}, ${span(l.seconds)}${l.wet > 900 ? `, ${span(l.wet)} of it waiting for dry ground` : ""}${l.dark > 900 ? `, ${span(l.dark)} of it stopped for the night` : ""}"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><button data-forget="${i - 1}" data-unit="${t.id}" title="Take it off the list" aria-label="Take it off the list">×</button></li>`); return; }
         const soil = isFieldwork(o) ? f.soil(o.field) : null, tool = soil && isFieldwork(o) ? toolFor(o.kind, soil.share(2) > 0 ? soil.crop : o.crop) : null, notes: string[] = [];
-        if (t.waiting) notes.push(t.waiting);
+        const wait = waitingOn(f, t);
+        // The reason gets a line of its own.
+        let held = "";
+        if (wait) held = `<small>${esc(`${wait.text}. ${wait.why ?? ""}`)}</small>`;
         else if (t.work) notes.push(t.work.label);
         else if (soil && t.bound?.kind === "fuel") notes.push("Going for fuel");
         else if (soil && !t.field && l.acres < 0.05) notes.push("Pulling off the field");
@@ -835,7 +837,7 @@ export class Hud {
         if (l.stops) notes.push(`${l.stops} fuel stop${l.stops > 1 ? "s" : ""}`);
         if (p.legs.length === 1) notes.push(...needs);
         const done = soil ? soil.progress((o as { kind: "plow" }).kind) : t.work ? t.work.done : t.path ? t.along / t.path[t.path.length - 1]!.s : 0;
-        out.push(`<li class="now"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><span>${real(l.seconds)}</span>${notes.length ? `<small>${notes.join(" · ")}</small>` : ""}<i><u style="width:${(done * 100).toFixed(1)}%"></u></i></li>`);
+        out.push(`<li class="now"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><span>${real(l.seconds)}</span>${held}${notes.length ? `<small>${notes.join(" · ")}</small>` : ""}<i><u style="width:${(done * 100).toFixed(1)}%"></u></i></li>`);
       });
       out.push("</ol>");
       if (p.legs.length > 1 && needs.length) out.push(`<p>All ${p.legs.length} jobs: ${needs.join(", ")}</p>`);
