@@ -71,6 +71,9 @@ function glow(): THREE.CanvasTexture {
   return glowArt = new THREE.CanvasTexture(c);
 }
 
+/** A beacon's outline from the foot to the crown: straight sides with a molded ring, then a round top. */
+const DOME = [[0.092, -0.09], [0.092, -0.06], [0.082, -0.052], [0.08, 0.025], [0.074, 0.055], [0.058, 0.08], [0.032, 0.095], [0.0001, 0.1]].map(([a, b]) => new THREE.Vector2(a, b));
+
 export class Lamps {
   private readonly beams: Beam[] = [];
   private readonly white = Lamps.halo(WARM); private readonly red = Lamps.halo("#ff2a14");
@@ -90,7 +93,7 @@ export class Lamps {
     }
     for (const p of plan.beacons) {
       const halo = Lamps.halo("#ffa800"), lens = new THREE.MeshStandardMaterial({ color: "#e58a1c", emissive: "#ff9c00", emissiveIntensity: 0, roughness: 0.2 });
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.18, 12).scale(calls ? 1.5 : 1, calls ? 1.3 : 1, calls ? 1.5 : 1), lens); m.position.set(...p); body.add(m);
+      const m = new THREE.Mesh(new THREE.LatheGeometry(DOME, 18).scale(calls ? 1.5 : 1, calls ? 1.3 : 1, calls ? 1.5 : 1), lens); m.position.set(...p); body.add(m);
       halo.color.multiplyScalar(calls ? 4 : 2); // far brighter than paint, so it shows by day
       this.glowAt(halo, p, calls ? 4.2 : 1.6); this.spins.push({ halo, lens });
     }
