@@ -1,21 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rate } from "../src/ui/speed";
-import { Pace, sharper } from "../src/view/pace";
-
-/** A card that takes `fixed` ms however fine the picture is, and `full` more at full sharpness. */
-const settle = (fixed: number, full: number, budget: number): number[] => { const seen = [1]; for (let i = 0; i < 40; i++) seen.push(sharper(seen.at(-1)!, fixed + full * seen.at(-1)! ** 2, budget)); return seen; };
-
-describe("keeping the picture smooth", () => {
-  it("leaves a quick card at full sharpness", () => { expect(settle(1, 3, 6)).toEqual(Array(41).fill(1)); });
-  it("eases off just enough, then holds still", () => {
-    const seen = settle(1.5, 6, 6), end = seen.at(-1)!;
-    expect(1.5 + 6 * end ** 2).toBeLessThanOrEqual(6);
-    expect(end).toBeGreaterThan(0.75);
-    expect(new Set(seen.slice(-10)).size).toBe(1);
-  });
-  it("never goes blurrier than its limit", () => { expect(settle(20, 20, 6).at(-1)).toBe(0.7); });
-  it("comes back up when there's time again", () => { let s = 0.7; for (let i = 0; i < 20; i++) s = sharper(s, 1 + 3 * s ** 2, 6); expect(s).toBe(1); });
-});
+import { Pace } from "../src/view/pace";
 
 describe("counting frames", () => {
   it("gives the overall rate, and that of the slowest hundredth", () => {
@@ -34,12 +19,24 @@ function card(cost: () => number): WebGL2RenderingContext {
   } as unknown as WebGL2RenderingContext;
 }
 
-describe("timing the card", () => {
-  it("eases off when the view gets heavy, and sharpens again after", () => {
-    let load = 9; const p: Pace = new Pace(card(() => 1 + load * p.sharp ** 2)), run = (n: number): void => { for (let i = 0; i < n; i++) p.time(() => undefined); };
-    run(400); expect(p.sharp).toBeLessThan(1); expect(1 + load * p.sharp ** 2).toBeLessThan(1000 / 144);
-    load = 3; run(4000); expect(p.sharp).toBe(1);
+/** Play `n` frames on a 144 Hz screen, where a view takes `cost` ms at full sharpness. The timer counts the wait for the screen, as the real one does. */
+const ONE = 1000 / 144;
+function play(load: { cost: number; work?: number }): { p: Pace; run: (n: number) => number[] } {
+  const took = (): number => 1 + (load.cost - 1) * p.sharp ** 2, p: Pace = new Pace(card(() => Math.max(ONE - 0.1, took())));
+  return { p, run: (n) => { const seen: number[] = []; for (let i = 0; i < n; i++) { p.time(() => undefined); p.frame(Math.ceil(Math.max(took(), load.work ?? 1) / ONE - 1e-6) * ONE, load.work ?? 1); seen.push(p.sharp); } return seen; } };
+}
+
+describe("keeping the picture smooth", () => {
+  it("stays sharp while frames are on time, though the timer reads nearly a whole refresh", () => { const { p, run } = play({ cost: 4 }); expect(new Set(run(5000))).toEqual(new Set([1])); expect(p.card).toBeGreaterThan(6.8); });
+  it("eases off when the card is behind, and sharpens again after", () => {
+    const load = { cost: 9 }, { p, run } = play(load);
+    run(1500); expect(p.sharp).toBeLessThan(1); expect(1 + 8 * p.sharp ** 2).toBeLessThan(ONE);
+    load.cost = 4; run(9000); expect(p.sharp).toBe(1);
   });
-  it("stays at full sharpness while it's being measured", () => { const p = new Pace(card(() => 30)); p.hold = true; for (let i = 0; i < 200; i++) p.time(() => undefined); expect(p.sharp).toBe(1); expect(p.card).toBeCloseTo(30); });
-  it("does without a timer", () => { const p = new Pace({ getExtension: () => null } as unknown as WebGL2RenderingContext); let drawn = 0; p.time(() => { drawn++; }); expect(drawn).toBe(1); expect(p.sharp).toBe(1); });
+  it("tries sharper less and less often when it doesn't fit", () => { const seen = play({ cost: 9 }).run(40000), last = seen.slice(-20000); expect(last.filter((v, i) => i && v !== last[i - 1]).length).toBeLessThan(12); });
+  it("never goes blurrier than its limit", () => { const { p, run } = play({ cost: 60 }); run(3000); expect(p.sharp).toBeCloseTo(0.7); });
+  it("leaves the picture alone when it's the code that's slow", () => { const { p, run } = play({ cost: 4, work: 12 }); run(3000); expect(p.sharp).toBe(1); });
+  it("pays no mind to loading, a hidden tab, or a single hitch", () => { const p = new Pace(card(() => 20)); for (let i = 0; i < 390; i++) { p.time(() => undefined); p.frame(30, 1); } for (let i = 0; i < 3000; i++) { p.time(() => undefined); p.frame(i % 400 ? ONE : i % 800 ? 30 : 900, 1); } expect(p.sharp).toBe(1); });
+  it("stays at full sharpness while it's being measured", () => { const { p, run } = play({ cost: 60 }); p.hold = true; run(2000); expect(p.sharp).toBe(1); });
+  it("does without a timer", () => { const p = new Pace({ getExtension: () => null } as unknown as WebGL2RenderingContext); let drawn = 0; p.time(() => { drawn++; }); for (let i = 0; i < 2000; i++) p.frame(20, 1); expect(drawn).toBe(1); expect(p.sharp).toBe(1); });
 });

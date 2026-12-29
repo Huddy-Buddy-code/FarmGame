@@ -145,7 +145,9 @@ async function start(): Promise<void> {
       hud.tip(hint, mouse.x, mouse.y);
       canvas.style.cursor = ctl.placing ? "grabbing" : ctl.choosing ? "crosshair" : t && (t.tractor || t.tool || t.building) ? "pointer" : "";
     }
-    if (import.meta.env.DEV) speed.update(gap, performance.now() - began);
+    const work = performance.now() - began;
+    stage.pace.frame(gap, work);
+    if (import.meta.env.DEV) speed.update(gap, work);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
