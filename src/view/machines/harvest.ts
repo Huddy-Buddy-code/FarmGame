@@ -155,8 +155,20 @@ export class WagonModel {
       // Legs from the corners down to the bolsters, with posts and braces up under the slopes.
       for (const t of [1, -1]) k.bar([t * 2.04, FOLD + 0.02, s * 1.07], [t * AXLE, 0.86, s * 0.52], 0.048, "#ffffff", PAINT).bar([t * AXLE, 0.84, s * 0.52], [t * AXLE, s > 0 ? 1.7 : 1.67, s * 0.52], 0.04, "#ffffff", PAINT).bar([t * 0.7, s > 0 ? 1.7 : 1.17, s * 0.52], [t * AXLE, 0.86, s * 0.52], 0.032, "#ffffff", PAINT);
       k.box(AXLE * 2 + 0.3, 0.13, 0.09, CAST, { at: [0, 0.82, s * 0.5] }, IRON);
+      // Ribs pressed into the slopes, above the door and handwheel on that side.
+      const foot = s > 0 ? 1.3 : 1.84, side = (f: number, y: number): [number, number, number] => { const [x0, x1, z0, z1] = within(BOX, y); return [lerp(x0, x1, f), y, s > 0 ? z1 + 0.01 : z0 - 0.01]; };
+      for (const f of [0.22, 0.5, 0.78]) k.bar(side(f, foot), side(f, FOLD - 0.05), 0.032, "#ffffff", PAINT, 8);
+      for (const g of [0.34, 0.66]) { const end = (y: number): [number, number, number] => { const [x0, x1, z0, z1] = within(BOX, y); return [s > 0 ? x1 + 0.01 : x0 - 0.01, y, lerp(z0, z1, g)]; }; k.bar(end(1.3), end(FOLD - 0.05), 0.032, "#ffffff", PAINT, 8); }
+      // Corner posts on the boards, bolts along both seams, and stake pockets on the bolsters.
+      for (const t of [1, -1]) k.bar([t * 2.13, FOLD, s * 1.13], [t * 2.13, LIP - 0.05, s * 1.13], 0.032, "#ffffff", PAINT).box(0.14, 0.12, 0.09, CAST, { at: [t * AXLE, 0.84, s * 0.63] }, IRON);
+      for (let x = -1.85; x < 1.9; x += 0.185) for (const y of [FOLD + 0.06, LIP - 0.13]) k.box(0.024, 0.024, 0.012, "#b9bcbd", { at: [x, y, s * (W + 0.006)] }, STEEL);
+      // Crossed braces between the posts at each end.
+      k.bar([s * AXLE, 0.9, -0.52], [s * AXLE, 1.55, 0.52], 0.018, "#ffffff", PAINT, 6).bar([s * AXLE, 0.9, 0.52], [s * AXLE, 1.55, -0.52], 0.018, "#ffffff", PAINT, 6);
       k.tube(0.05, 0.05, 0.22, CAST, { at: [-AXLE, 0.5, s * 0.9], rot: [Math.PI / 2, 0, 0] }, IRON);
     }
+    // Where the top boards bolt on, and a lamp on a stalk at each corner of the rim: amber ahead, red behind.
+    k.add(band({ ...BOX[2]!, y: 2.63 }, 0.016, 0.014, 0.014), "#d8d8d8", {}, PAINT);
+    for (const s of [1, -1]) for (const t of [1, -1]) k.bar([t * 2.04, LIP, s * 1.12], [t * 2.16, LIP + 0.17, s * 1.2], 0.014, DARK, IRON).tube(0.045, 0.055, 0.08, t > 0 ? "#e58a1c" : "#b3261a", { at: [t * 2.16, LIP + 0.21, s * 1.2] }, { rough: 0.15 }, 10);
     // Running gear: a reach pole, an axle and bolster at each end, and a hitch behind for a second wagon.
     k.tube(0.07, 0.07, AXLE * 2, CAST, { at: [0, 0.56, 0], rot: [0, 0, Math.PI / 2] }, IRON).box(0.15, 0.15, 1.62, CAST, { at: [-AXLE, 0.5, 0] }, IRON)
       .box(0.42, 0.07, 0.12, CAST, { at: [-AXLE - 0.27, 0.5, 0] }, IRON).tube(0.022, 0.022, 0.17, "#8b8b86", { at: [-AXLE - 0.45, 0.52, 0] }, STEEL);
@@ -166,6 +178,7 @@ export class WagonModel {
     k.box(0.86, 0.5, 0.045, "#e2e2e2", { at: [0, 1.27, -1.035], rot: lean }, PAINT).box(0.62, 0.34, 0.03, "#8f9496", { at: [0, 1.22, -1.062], rot: lean }, STEEL);
     k.box(0.74, 0.024, 0.78, "#c8ccca", { at: [0, 0.895, -1.42], rot: tip }, STEEL);
     for (const s of [1, -1]) k.box(0.035, 0.6, 0.04, DARK, { at: [s * 0.33, 1.3, -1.07], rot: lean }, IRON).box(0.03, 0.14, 0.78, "#ffffff", { at: [s * 0.37, 0.955, -1.4], rot: tip }, PAINT).bar([s * 0.36, 0.86, -1.62], [s * 0.42, 0.84, -0.55], 0.016, CAST, IRON);
+    for (const s of [1, -1]) k.bar([s * 0.45, 1.56, -1.12], [s * 0.37, 0.84, -1.7], 0.008, "#9a9d9f", STEEL, 4);
     k.add(new THREE.TorusGeometry(0.23, 0.02, 6, 24), BLACK, { at: [0.68, 1.52, -1.19] }, IRON);
     for (let i = 0; i < 3; i++) { const a = (i * Math.PI) / 3, c = Math.cos(a) * 0.22, q = Math.sin(a) * 0.22; k.bar([0.68 - c, 1.52 - q, -1.19], [0.68 + c, 1.52 + q, -1.19], 0.012, BLACK, IRON); }
     k.tube(0.045, 0.045, 0.09, CAST, { at: [0.68, 1.52, -1.17], rot: [Math.PI / 2, 0, 0] }, IRON).bar([0.68, 1.52, -1.17], [0.4, 1.3, -1.05], 0.022, CAST, IRON);
@@ -176,6 +189,7 @@ export class WagonModel {
     k.box(0.03, 0.32, 0.46, DARK, { at: [L + 0.006, 2.6, -0.45] }, PLASTIC).box(0.03, 0.25, 0.39, "#31505c", { at: [L + 0.014, 2.6, -0.45] }, { metal: 0.4, rough: 0.08 });
     // Behind: the slow-vehicle sign and the lamps.
     slowSign(k, -L - 0.01, 2.56);
+    for (let i = 0; i < 8; i++) k.box(0.006, 0.055, 0.235, i % 2 ? "#eef0f0" : "#c0241c", { at: [-L - 0.008, 2.405, -0.822 + i * 0.235] }, { rough: 0.18 });
     for (const s of [1, -1]) k.box(0.03, 0.1, 0.2, "#b3261a", { at: [-L - 0.012, 2.5, s * 0.66] }, { rough: 0.2 }).box(0.03, 0.06, 0.1, "#e58a1c", { at: [-L - 0.012, 2.5, s * 0.85] }, { rough: 0.2 });
     // The cover, rolled up along the right with its crank at the front, and the bows it rides on.
     k.tube(0.1, 0.1, L * 2 + 0.06, "#2a2f33", { at: [0, LIP + 0.12, W - 0.03], rot: [0, 0, Math.PI / 2] }, PLASTIC);
@@ -187,7 +201,9 @@ export class WagonModel {
     const f = new Kit(24), reach = RIGS.wagon.tongue! - AXLE;
     f.box(0.15, 0.15, 1.62, CAST, { at: [0, 0.5, 0] }, IRON).tube(0.3, 0.3, 0.05, CAST, { at: [0, 0.64, 0] }, IRON)
       .box(reach - 1.5, 0.11, 0.11, CAST, { at: [(reach + 1.3) / 2, 0.57, 0] }, IRON).box(0.22, 0.07, 0.1, CAST, { at: [reach - 0.16, 0.59, 0] }, IRON)
-      .add(new THREE.TorusGeometry(0.085, 0.028, 8, 18).rotateX(Math.PI / 2), CAST, { at: [reach, 0.6, 0] }, IRON);
+      .add(new THREE.TorusGeometry(0.085, 0.028, 8, 18).rotateX(Math.PI / 2), CAST, { at: [reach, 0.6, 0] }, IRON)
+      // The tongue's sleeve and the pin that sets its length.
+      .box(0.8, 0.15, 0.15, CAST, { at: [1.85, 0.57, 0] }, IRON).tube(0.022, 0.022, 0.23, SILVER, { at: [2.14, 0.57, 0] }, STEEL);
     for (const s of [1, -1]) f.bar([0.05, 0.5, s * 0.55], [1.5, 0.57, s * 0.05], 0.045, CAST, IRON).tube(0.05, 0.05, 0.22, CAST, { at: [0, 0.5, s * 0.9], rot: [Math.PI / 2, 0, 0] }, IRON)
       .bar([reach - 0.55, 0.55, s * 0.06], [reach - 0.26, 0.4, s * 0.13], 0.01, DARK, IRON).bar([reach - 0.26, 0.4, s * 0.13], [reach, 0.57, s * 0.08], 0.01, DARK, IRON);
     this.front.position.x = AXLE; this.front.add(f.build(mat)); this.root.add(this.front);
