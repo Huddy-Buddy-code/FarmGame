@@ -258,7 +258,7 @@ export class MachineSkin {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.038, 0.032), chip * 0.85);
         }
         ${REAL_GL}
-        rustAmt = step(0.12, vFinish.z) * uFade * (0.4 + 0.6 * vFinish.x) * smoothstep(0.62, 0.72, nBig * 0.45 + nMid * 0.4 + nFine * 0.25 + 0.06 * uFade);
+        rustAmt = step(0.12, vFinish.z) * step(0.05, vFinish.x + vFinish.y) * uFade * (0.4 + 0.6 * vFinish.x) * smoothstep(0.62, 0.72, nBig * 0.45 + nMid * 0.4 + nFine * 0.25 + 0.06 * uFade); // plastic doesn't rust
         if (vFinish.z > 0.93 && vFinish.y < 0.01) rustAmt = 0.0; // tires don't rust
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.16, 0.055, 0.02), vec3(0.32, 0.12, 0.04), nFine), rustAmt * 0.9);
         float d = texture(uDirt, clamp((vBody - uLo) / uSpan, 0.03, 0.97)).r;
