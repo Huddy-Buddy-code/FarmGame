@@ -153,13 +153,13 @@ export function tractorShape(mat: THREE.Material): TractorShape {
   const wheels: TractorShape["wheels"] = [];
   for (const s of [1, -1] as const) {
     const rear = wheel(mat, s, REAR_R, 0.5, RIM, 20, 1, "axle"), front = wheel(mat, s, FRONT, 0.36, RIM, 18, 1, "gear"), pivot = new THREE.Group(), over = new Kit();
-    rear.position.set(0, REAR_R, s * 0.74); pivot.position.set(BASE, FRONT, s * 0.66);
+    rear.position.set(0, REAR_R, s * 0.74); pivot.position.set(BASE, FRONT, s * 0.72);
     frontGuard(over, 0.66, 0.34, s, false);
     pivot.add(front, over.build(mat));
     wheels.push({ rear, pivot, front });
   }
   const axle = new Kit();
-  frontAxle(axle, BASE, FRONT, 0.66);
+  frontAxle(axle, BASE, FRONT, 0.72);
   return { body: [k.build(mat), c.col, c.glass], still: [axle.build(mat)], wheels, rearR: REAR_R, frontR: FRONT, steering: c.steering, lenses: [...eyes, ...c.lenses],
     lamps: { ahead: [[2.9, 1.25, 0.125], [2.9, 1.25, -0.125], [1.24, 2.67, 0.39], [1.24, 2.67, -0.39]], far: [[2.85, 1.3, 0], [15, 0, 0]], near: [[1.25, 2.67, 0], [6.5, 0, 0]],
       back: [[-0.72, 2.67, 0.39], [-4.2, 0, 1.7]], tail: [-1.01, 1.42, 0.69], beacons: [[-0.47, 2.92, -0.48]] },

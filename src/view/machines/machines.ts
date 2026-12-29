@@ -14,8 +14,6 @@ import type { Finish } from "../kit";
 import { ribbed } from "./parts";
 
 export const SCALE = 1.3;
-/** How far the front wheels are drawn turned. The driving turns them further, which would put the tires through the hood. */
-const SHOWN_LOCK = 0.5;
 export const REAR_R = 0.84, BASE = 2.3;
 
 export const PAINT: Finish = { paint: true, metal: 0.15, rough: 0.32 };
@@ -168,10 +166,10 @@ export class TractorModel implements Machine {
 
   /** Turn each wheel by the ground its own hub has covered. In a bend the outside ones go farther than the inside ones. */
   private spin(): void {
-    const { stance: at, rolled, half, steer } = this.unit, q = this.shape, bend = rolled?.bend ?? 0;
+    const { stance: at, rolled, half } = this.unit, q = this.shape, bend = rolled?.bend ?? 0;
     q.wheels.forEach((w, i) => {
       [w.rear, w.front].forEach((g, n) => {
-        const front = n === 1, lock = THREE.MathUtils.clamp(steer, -SHOWN_LOCK, SHOWN_LOCK), h = at.h + (front ? bend || (half ? 0 : lock) : 0), side = this.across[i]![n]! * SCALE;
+        const front = n === 1, h = at.h + (front ? bend : 0), side = this.across[i]![n]! * SCALE;
         // The front half hangs from the joint.
         const on = front ? (half || w.pivot.position.x * SCALE) : 0, out = front && half ? half : 0, turned = front && half ? h : at.h;
         const x = at.x + Math.cos(at.h) * on + Math.cos(turned) * out - Math.sin(turned) * side, z = at.z + Math.sin(at.h) * on + Math.sin(turned) * out + Math.cos(turned) * side;
@@ -179,7 +177,7 @@ export class TractorModel implements Machine {
         if (was) { const d = (x - was.x) * Math.cos(h) + (z - was.z) * Math.sin(h); if (Math.abs(d) < 20) g.rotation.z -= d / SCALE / (front ? q.frontR : q.rearR); }
         this.hubs[k] = { x, z };
       });
-      if (!half) w.pivot.rotation.y = -THREE.MathUtils.clamp(steer, -SHOWN_LOCK, SHOWN_LOCK);
+      if (!half) w.pivot.rotation.y = -bend;
     });
     if (!half) return;
     this.front.rotation.y = -bend;
@@ -191,7 +189,7 @@ export class TractorModel implements Machine {
     const q = this.shape;
     stand(this.root, t.stance, 2.2, 0.6, 0.9);
     this.spin();
-    q.steering.rotation.z = t.steer * 4;
+    q.steering.rotation.z = (t.half ? t.steer : t.rolled?.bend ?? 0) * 4;
 
     // The body leans under power and braking, rocks over ground, and idles rough.
     const accel = dt > 0 ? (t.speed - this.lastSpeed) / dt : 0;

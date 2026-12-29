@@ -8,7 +8,7 @@ import type { Building, Service } from "../buildings";
 import {
   AUGER, BED_TANK, BIG_AUGER, BIG_BOTTOMS, BIG_HEAD, BIG_ROWS, BOTTOMS, COMBINE, COMBINE_TIRES, CUT_WIDTH, FOLD_SECONDS, FURROW, HEADLAND_STRIPS, JOBS, LIFT_SECONDS, MAKES, OPS, PART_IDS, PART_INFO, PLOW_WIDTH, PRICES, ROLLING, SERVICE, TOOLS, TRACTOR, WAGON_TIRES, WEAR_PER_HOUR, bottomAt, rigOf, toolFor, workOf, goesOver
 } from "../config";
-import { BEND_RATE, bendFor, bendsAlong, chase, rollOn } from "../driving/articulate";
+import { BEND_RATE, bendFor, bendsAlong, chase, chaseSteering, locksAlong, rollOn } from "../driving/articulate";
 import type { Rolled } from "../driving/articulate";
 import type { Auger, Make, Op, PartId, Pose, Rig, Tire, ToolKind, Work } from "../config";
 import { CROPS, FEED, price } from "../crops/crop";
@@ -233,9 +233,9 @@ export class Tractor {
   /** Gallons in a pickup's bed tank. */
   bed = 0;
   readonly input = { throttle: 0, steer: 0 };
-  /** One that bends in the middle: how it really rolls along behind the driving, for drawing it and its tracks. */
+  /** How a tractor really rolls along behind the driving, for drawing it and its tracks. Combines keep to their line. */
   rolled: Rolled | null = null;
-  /** The bend each point of the path it's on calls for, the bend it called for a step ago, and where it was then. */
+  /** The bend or lock each point of the path it's on calls for, the one it called for a step ago, and where it was then. */
   private bends: { path: PathPoint[]; at: Float32Array } | null = null;
   private wanted = 0;
   /** Is the path it's on done backing up? */
@@ -375,7 +375,7 @@ export class Tractor {
       const q = path[i]!, p = { x: q.x - Math.sin(q.h) * over, z: q.z + Math.cos(q.h) * over, h: q.h };
       out.push(solid(p.x, p.z, p.h, [-back - (reverse ? 0.4 * ease : 0), -half - 0.15 * ease, nose + (reverse ? 0 : 0.4 * ease), half + 0.15 * ease], ""));
       if (reach) out.push(solid(p.x, p.z, p.h, [nose - 1.6, -3.3 - 0.1 * ease, nose + 0.4 * ease, 3.3 + 0.1 * ease], ""));
-      next += out.length < 3 ? 0.5 : 1.4;
+      next += out.length < 3 ? 0.5 : 0.9;
       if (tow && at && !reverse) {
         at = towed(tow, at, p, apart(p, from)); from = p;
         out.push(solid(at.x, at.z, at.h, tow.eases ? [2 * tow.pin - this.tool!.rig.tail, -this.tool!.rig.half, 2 * tow.pin - 1.2, this.tool!.rig.half] : [this.tool!.reach - this.tool!.rig.tail + 0.1, -this.tool!.rig.half, this.tool!.rig.box[3], this.tool!.rig.half], ""));
@@ -1515,8 +1515,8 @@ export class Tractor {
       // Ease off for the end of the path, except between passes, which flow. Slow for bends before reaching them, too.
       const bend = path[Math.min(path.length - 1, i + 36)]!.k, brake = Math.sqrt(2 * this.spec.accel * (total - s)) + 0.4;
       let want = this.stalled || this.holding ? 0 : Math.min((Math.abs(bend) > 0.05 ? Math.min(cap, 5) : cap) * this.power, down || coast ? cap : brake);
-      // One that bends in the middle turns its joint before it sets off.
-      if (this.half && Math.abs(this.speed) < 1 && this.rolled && this.along < 0.3 && Math.abs(this.wanted - this.rolled.bend) > 0.1 && this.bends?.path === path) want = 0;
+      // It turns its wheels, or its joint, before it sets off.
+      if (!this.combine && Math.abs(this.speed) < 1 && this.rolled && this.along < 0.3 && Math.abs(this.wanted - this.rolled.bend) > 0.1 && this.bends?.path === path) want = 0;
       if (pace && !over) { const v = pace(dt); if (v === null) over = true; else want = Math.min(want, v); }
       if (until?.()) over = true;
       if (over) { want = 0; if (Math.abs(this.speed) < 0.05) break; }
@@ -1568,7 +1568,7 @@ export class Tractor {
     if (this.hand && this.order && !this.rainedOff) this.farm.crew.worked(this.hand, dt / 3600, this.cutting);
 
     // Tool up and down. A plow rolls over at the top, ready for the next pass.
-    if (this.half) this.rollAlong(dt);
+    if (!this.combine) this.rollAlong(dt);
     const p = this.tool;
     if (p?.trails) this.trail(p, dt);
     else if (p) {
@@ -1589,17 +1589,17 @@ export class Tractor {
     this.wearAndTear(dt);
   }
 
-  /** Where its back axle really is: a little off the line it's driving, on one that bends in the middle. */
+  /** Where its back axle really is: a little off the line it's driving, in a turn. */
   get stance(): Pose { return this.rolled ?? this.pose; }
   /** From the joint to either axle, on one that bends in the middle. 0 on the rest. */
   get half(): number { return this.make === "quad" ? this.spec.wheelbase / 2 : 0; }
 
-  /** Roll a tractor that bends in the middle along after its pose, with no tire sliding sideways. */
+  /** Roll a tractor along after its pose, with no tire sliding sideways. */
   private rollAlong(dt: number): void {
     const { half, pose, before, path } = this;
     this.before = pose;
     if (this.driving && this.rolled && before) return; // by hand it's driven that way to begin with
-    if (path && this.bends?.path !== path) this.bends = { path, at: bendsAlong(path, this.backing, half, this.rolled?.bend ?? 0) };
+    if (path && this.bends?.path !== path) this.bends = { path, at: half ? bendsAlong(path, this.backing, half, this.rolled?.bend ?? 0) : locksAlong(path, this.spec.wheelbase, this.spec.maxSteer) };
     if (!path) this.bends = null;
     let want = this.rolled?.bend ?? 0;
     if (path && this.bends) {
@@ -1612,7 +1612,7 @@ export class Tractor {
     if (!this.rolled || !before || apart(this.rolled, pose) > 6 || Math.cos(this.rolled.h - pose.h) < 0.5) this.rolled = { ...pose, bend: want };
     else {
       const ds = (pose.x - before.x) * Math.cos(pose.h) + (pose.z - before.z) * Math.sin(pose.h);
-      this.rolled = chase(this.rolled, pose, ds, want, Math.abs(want - this.wanted) > 0.15 ? want : this.wanted, half, dt);
+      this.rolled = !half ? chaseSteering(this.rolled, pose, ds, want, this.spec.wheelbase, this.spec.maxSteer, dt) : chase(this.rolled, pose, ds, want, Math.abs(want - this.wanted) > 0.15 ? want : this.wanted, half, dt);
     }
     this.wanted = want;
   }
@@ -1643,11 +1643,13 @@ export class Tractor {
       if (snowy ? Math.abs(tr.seed + 1 + this.farm.sky.fell) > 0.15 : tr.seed < 0) { tr.seed = snowy ? -1 - this.farm.sky.fell : 0; tr.open = -1; }
       marks.lay(tr, ax, az, bx, bz, time);
     };
-    // One that bends in the middle rolls its front tires where its front half points.
+    // Front tires roll where the front half points, or where they're steered.
     const { half, rolled } = this, base = this.stance, at = (w: Tire, dz: number): [number, number] => {
       let q: Pose = base, dx = w.dx;
       if (half && rolled && dx > half) { q = { ...ahead(rolled, half), h: rolled.h + rolled.bend }; dx -= half; }
       const c = Math.cos(q.h), n = Math.sin(q.h);
+      const hub = !half && rolled && dx > 1 ? w.dz : 0;
+      if (hub) { const a = q.h + rolled!.bend, off = dz - hub; return [q.x + c * dx - n * hub - Math.sin(a) * off, q.z + n * dx + c * hub + Math.cos(a) * off]; }
       return [q.x + c * dx - n * dz, q.z + n * dx + c * dz];
     };
     this.tires.forEach((w, i) => roll(this.wheels[i]!, ...at(w, w.dz - w.w / 2), ...at(w, w.dz + w.w / 2)));
@@ -1743,10 +1745,12 @@ export class Tractor {
     this.steer += clamp(this.input.steer * limit - this.steer, -this.spec.steerRate * dt, this.spec.steerRate * dt);
 
     if (this.half) { this.bendByHand(dt); return; }
+    if (!this.combine && this.rolled && apart(this.rolled, this.pose) < 3) this.pose = { x: this.rolled.x, z: this.rolled.z, h: this.rolled.h };
     const h = this.pose.h + ((this.speed * Math.tan(this.steer)) / this.spec.wheelbase) * dt;
     const next = { x: this.pose.x + Math.cos(h) * this.speed * dt, z: this.pose.z + Math.sin(h) * this.speed * dt, h };
     if (this.farm.bumps(this, next)) { this.speed = 0; return; }
     this.pose = next;
+    if (!this.combine) this.rolled = { ...next, bend: this.steer };
   }
 
   /** The wheel turns the joint, and the joint turns both halves. */
