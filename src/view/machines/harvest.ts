@@ -6,6 +6,7 @@ import type { LampPlan } from "./lights";
 import { AUGER, RIGS } from "../../game/config";
 import type { Auger } from "../../game/config";
 import type { Crop } from "../../game/crops/crop";
+import { feeder, headPart } from "./cornhead";
 import { smallGrain } from "./grainhead";
 import type { Tool, Tractor } from "../../game/machines/tractor";
 import { Kit, MachineSkin, NOISE } from "../kit";
@@ -231,33 +232,11 @@ export interface CombinePlan {
   big: { r: number; w: number; z: number[] }; small: { x: number; z: number; r: number; w: number }; rim: string; exhaust: V3;
 }
 
-/** A stretch of corn head from `z0` to `z1`: trough, screw, and rows of chains between long snouts. `ends` says which sides are the head's own. */
-export function headPart(mat: THREE.Material, z0: number, z1: number, rows: number, ends: number[], snout = "#ffffff"): { group: THREE.Group; screw: THREE.Mesh } {
-  const h = new Kit(27), long = z1 - z0, mid = (z0 + z1) / 2, wide = ends.length === 2 ? long + 0.3 : long;
-  h.box(0.1, 0.8, wide, "#ffffff", { at: [1.62, -0.68, mid] }, PAINT).box(0.75, 0.06, wide, "#aeb2b3", { at: [1.95, -1.05, mid] }, STEEL).box(0.14, 0.12, wide, "#ffffff", { at: [1.62, -0.24, mid] }, PAINT);
-  for (const s of ends) h.box(0.95, 0.75, 0.06, "#ffffff", { at: [2.0, -0.72, (s > 0 ? z1 : z0) + (ends.length === 2 ? s * 0.15 : 0)] }, PAINT);
-  for (let i = 0; i <= rows; i++) {
-    const z = z0 + i * 0.8, out = i === 0 ? -1 : i === rows ? 1 : 0, end = ends.includes(out);
-    // A wing brings no snout of its own to the seam.
-    if (out && !end && ends.length === 1) continue;
-    h.add(new THREE.CylinderGeometry(0.03, 0.31, 1.75, 14).rotateZ(-Math.PI / 2), end || snout !== "#ffffff" ? snout : "#f2f2f2", { at: [3.2, -1.02, z], rot: [0, 0, -0.13], scale: [1, 0.85, end ? 0.75 : 0.95] }, snout === "#ffffff" ? PAINT : PLASTIC);
-    h.round(0.75, 0.42, end ? 0.44 : 0.56, 0.12, "#ffffff", { at: [2.2, -0.86, z], rot: [0, 0, -0.16] }, PAINT);
-  }
-  for (let i = 0; i < rows; i++) {
-    const z = z0 + (i + 0.5) * 0.8;
-    for (const s of [1, -1]) { h.box(1.2, 0.05, 0.07, CAST, { at: [2.75, -0.98, z + s * 0.09], rot: [0, 0, -0.16] }, IRON); for (let j = 0; j < 7; j++) h.box(0.03, 0.05, 0.1, "#9b8a5e", { at: [2.25 + j * 0.17, -0.89 - j * 0.028, z + s * 0.06] }, IRON); }
-  }
-  const len = long + (ends.length === 2 ? 0.1 : 0), screw = new Kit(28).tube(0.13, 0.13, len, "#9da1a2", { at: [0, 0, mid], rot: [Math.PI / 2, 0, 0] }, STEEL);
-  for (let z = z0 + 0.03; z < z1; z += 0.097) { const a = Math.abs(z) * 7; screw.box(0.3, 0.02, 0.09, "#b4b7b8", { at: [Math.cos(a) * 0.14, Math.sin(a) * 0.14, z], rot: [z > 0 ? 0.5 : -0.5, 0, a] }, STEEL); }
-  const group = new THREE.Group(), turning = screw.build(mat);
-  turning.position.set(1.98, -0.78, 0);
-  group.add(h.build(mat), turning);
-  return { group, screw: turning };
-}
-
 const fourRow = (mat: THREE.Material): Head => {
   const { group, screw } = headPart(mat, -1.6, 1.6, 4, [-1, 1]);
-  group.add(new Kit(29).box(1.75, 0.62, 1.05, "#ffffff", { at: [0.8, -0.35, 0], rot: [0, 0, -0.42] }, PAINT).build(mat)); // feeder throat
+  const k = new Kit(29);
+  feeder(k, 1.75, 0.62, 1.05, 0.8, -0.35, -0.42);
+  group.add(k.build(mat));
   return { group, spin: [screw] };
 };
 const FOUR_ROW: CombinePlan = {
