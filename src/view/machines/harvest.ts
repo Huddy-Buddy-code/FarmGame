@@ -9,7 +9,7 @@ import type { Crop } from "../../game/crops/crop";
 import { smallGrain } from "./grainhead";
 import type { Tool, Tractor } from "../../game/machines/tractor";
 import { Kit, MachineSkin, NOISE } from "../kit";
-import { band, hull, inset, ribbed, within } from "./parts";
+import { band, blade, hull, inset, ribbed, within } from "./parts";
 import type { Ring } from "./parts";
 import { BLACK, CAST, CREAM, IRON, NameDecal, PAINT, RUBBER, SCALE, STEEL, dishGeo, farmer, tireGeo } from "./machines";
 import type { Machine } from "./machines";
@@ -45,6 +45,7 @@ export class PlanterModel {
   readonly root = new THREE.Group();
   private readonly lifter = new THREE.Group();
   private readonly discs: THREE.Mesh[] = [];
+  private readonly wheels: THREE.Mesh;
   readonly skin: MachineSkin;
 
   constructor(readonly unit: Tool) {
@@ -57,14 +58,13 @@ export class PlanterModel {
       k.box(0.03, 0.16, 0.16, BLACK, { at: [-1.75, 0.62, s * 1.32], rot: [0, Math.PI / 2, 0] });
       k.bar([-1.75, 0.62, s * 0.38], [-1.06, 0.48, s * 0.38], 0.055, "#ffffff", PAINT).bar([-1.72, 0.7, s * 0.34], [-1.12, 1.2, s * 0.05], 0.04, "#ffffff", PAINT).bar([-1.06, 0.48, s * 0.38], [-1.12, 1.2, s * 0.05], 0.034, "#ffffff", PAINT).tube(0.028, 0.028, 0.16, "#b4b7b9", { at: [-1.02, 0.47, s * 0.42], rot: [Math.PI / 2, 0, 0] }, STEEL);
       k.bar([-0.5, 1.0, s * 0.06], [-0.9, 1.05, s * 0.08], 0.014, BLACK, RUBBER).bar([-0.9, 1.05, s * 0.08], [-1.68, 0.76, s * 0.2], 0.014, BLACK, RUBBER);
-      // Gauge wheels, which also turn the seed meters, by chain.
-      k.add(tireGeo(0.36, 0.19, 0.19), "#222223", { at: [-1.66, 0.36, s * 0.615] }, RUBBER).add(dishGeo(0.2, 0.08), CREAM, { at: [-1.66, 0.36, s * 0.615] }, { rough: 0.4 }).add(dishGeo(0.2, 0.08), CREAM, { at: [-1.66, 0.36, s * 0.615], rot: [0, Math.PI, 0] }, { rough: 0.4 });
       k.bar([-1.66, 0.36, s * 0.76], [-1.75, 0.62, s * 0.76], 0.035, CAST, IRON).box(0.24, 0.42, 0.05, "#2b2e30", { at: [-1.76, 0.56, s * 0.8] }, IRON).tube(0.06, 0.06, 0.03, "#b4b7b9", { at: [-1.7, 0.7, s * 0.84], rot: [Math.PI / 2, 0, 0] }, STEEL);
       // Marker arm: up from the end of the bar, then folded back in over the top, with its disc hanging off the tip.
       k.box(0.14, 0.24, 0.12, CAST, { at: [-1.75, 0.76, s * 1.24] }, IRON).bar([-1.75, 0.8, s * 1.25], [-1.72, 1.92, s * 1.18], 0.034, "#ffffff", PAINT).bar([-1.72, 1.92, s * 1.18], [-1.68, 1.46, s * 0.62], 0.026, "#ffffff", PAINT).bar([-1.75, 1.0, s * 1.14], [-1.74, 1.42, s * 1.2], 0.02, "#b4b7b9", STEEL).tube(0.15, 0.15, 0.012, "#a7aaac", { at: [-1.66, 1.42, s * 0.56], rot: [1.2, 0, 0] }, STEEL, 22);
       k.box(0.03, 0.1, 0.12, "#b3261a", { at: [-1.86, 0.8, s * 1.18] }, { rough: 0.2 });
     }
     k.bar([-0.45, 1.08, 0], [-1.12, 1.2, 0], 0.03, "#77797a", STEEL).tube(0.022, 0.022, 2.1, "#b4b7b9", { at: [-1.9, 0.74, 0], rot: [Math.PI / 2, 0, 0] }, STEEL);
+    k.bar([-1.9, 1.34, 0], [-1.94, 1.52, 0], 0.018, DARK, IRON); slowSign(k, -1.95, 1.56, 0, 0.17);
     // Starter fertilizer in one long trough across the front, with a tube down to each row.
     k.add(slab((q) => { q.moveTo(-0.1, 0); q.lineTo(0.1, 0); q.lineTo(0.27, 0.3); q.lineTo(0.27, 0.42); q.lineTo(-0.27, 0.42); q.lineTo(-0.27, 0.3); }, 2.1, 0.02), "#e3e1d6", { at: [-1.66, 0.88, 0] }, { rough: 0.45 }).add(slab((q) => { q.moveTo(-0.29, 0); q.lineTo(0.29, 0); q.lineTo(0.22, 0.07); q.lineTo(-0.22, 0.07); }, 2.14, 0.01), "#ffffff", { at: [-1.66, 1.3, 0] }, PAINT);
     for (const s of [1, -1]) k.box(0.3, 0.03, 0.05, BLACK, { at: [-1.66, 1.385, s * 0.55] }).box(0.06, 0.26, 0.08, CAST, { at: [-1.7, 0.8, s * 0.3] }, IRON);
@@ -76,17 +76,25 @@ export class PlanterModel {
       k.bar([-1.86, 0.68, z], [-2.1, 0.5, z], 0.028, "#2b2e30", STEEL);
       k.box(0.07, 0.42, 0.18, "#ffffff", { at: [-2.18, 0.52, z] }, PAINT).box(0.62, 0.09, 0.08, "#ffffff", { at: [-2.48, 0.46, z] }, PAINT);
       // The seed box, wide at the shoulders and narrow at the meter, with a lid in the machine's color and a latch.
-      k.add(slab((q) => { q.moveTo(-0.1, 0); q.lineTo(0.1, 0); q.lineTo(0.19, 0.2); q.lineTo(0.19, 0.46); q.lineTo(-0.19, 0.46); q.lineTo(-0.19, 0.2); }, 0.36, 0.025), "#e3e1d6", { at: [-2.4, 0.72, z] }, { rough: 0.42 });
+      const box = ([[0.72, 0.09, 0.13, 0.05], [0.93, 0.19, 0.18, 0.08], [1.14, 0.2, 0.19, 0.09], [1.18, 0.18, 0.17, 0.09]] as const).map(([y, hx, hz, r]): Ring => ({ y, x0: -2.4 - hx, x1: -2.4 + hx, z0: z - hz, z1: z + hz, r }));
+      k.add(hull(box), "#e3e1d6", {}, { rough: 0.38 });
+      // Two star wheels kick the trash off the row ahead of the opener.
+      for (const s of [1, -1]) k.add(blade(0.12, 9, 0.02 * s), "#8b8e90", { at: [-2.1, 0.14, z + s * 0.055], rot: [0, s * 0.45, 0] }, STEEL);
+      k.bar([-2.2, 0.42, z], [-2.1, 0.14, z], 0.022, CAST, IRON);
       k.round(0.42, 0.06, 0.4, 0.02, "#ffffff", { at: [-2.4, 1.2, z] }, PAINT).box(0.02, 0.1, 0.05, BLACK, { at: [-2.6, 1.15, z] }).tube(0.13, 0.13, 0.1, "#2b2e30", { at: [-2.42, 0.66, z + 0.06], rot: [Math.PI / 2, 0, 0] }, PLASTIC, 20);
       k.tube(0.05, 0.03, 0.4, BLACK, { at: [-2.44, 0.42, z] }, IRON).bar([-2.76, 0.46, z], [-2.9, 0.2, z], 0.03, CAST, IRON).bar([-2.6, 0.54, z], [-2.8, 0.36, z], 0.018, "#b4b7b9", STEEL);
       for (const s of [1, -1]) {
-        const d = new Kit().tube(0.2, 0.2, 0.012, "#b4b7b9", { rot: [Math.PI / 2, 0, 0] }, STEEL, 24).tube(0.05, 0.05, 0.04, CAST, { at: [0, 0, s * 0.015], rot: [Math.PI / 2, 0, 0] }, IRON, 10).box(0.02, 0.32, 0.016, "#77797a", {}, STEEL).add(tireGeo(0.18, 0.075, 0.12), "#262627", { at: [-0.05, 0.02, s * 0.075] }, RUBBER).add(dishGeo(0.12, 0.03), "#c9c4b4", { at: [-0.05, 0.02, s * 0.075], rot: [0, s > 0 ? 0 : Math.PI, 0] }, STEEL).build(mat);
+        const d = new Kit().tube(0.2, 0.2, 0.012, "#b4b7b9", { rot: [Math.PI / 2, 0, 0] }, STEEL, 20).tube(0.05, 0.05, 0.04, CAST, { at: [0, 0, s * 0.015], rot: [Math.PI / 2, 0, 0] }, IRON, 10).box(0.02, 0.32, 0.016, "#77797a", {}, STEEL).add(tireGeo(0.18, 0.075, 0.12, 20), "#262627", { at: [-0.05, 0.02, s * 0.075] }, RUBBER).add(dishGeo(0.12, 0.03, 18), "#c9c4b4", { at: [-0.05, 0.02, s * 0.075], rot: [0, s > 0 ? 0 : Math.PI, 0] }, STEEL).build(mat);
         d.position.set(-2.42, 0.18, z + s * 0.022); d.rotation.y = s * 0.07; this.discs.push(d);
-        const w = new Kit().add(tireGeo(0.16, 0.045, 0.1), "#262627", {}, RUBBER).add(dishGeo(0.105, 0.03), "#c9c4b4", {}, STEEL).build(mat);
+        const w = new Kit().add(tireGeo(0.16, 0.045, 0.1, 20), "#262627", {}, RUBBER).add(dishGeo(0.105, 0.03, 18), "#c9c4b4", {}, STEEL).build(mat);
         w.position.set(-2.92, 0.16, z + s * 0.06); w.rotation.x = s * 0.28; this.discs.push(w);
       }
     }
-    this.lifter.add(k.build(mat), ...this.discs);
+    // The gauge wheels, which also turn the seed meters by chain.
+    const tires = new Kit(22);
+    for (const s of [1, -1] as const) ribbed(tires, s, 0.36, 0.19, CREAM, [0, 0, s * 0.615], 28);
+    this.wheels = tires.build(mat); this.wheels.position.set(-1.66, 0.36, 0);
+    this.lifter.add(k.build(mat), this.wheels, ...this.discs);
     this.root.add(this.lifter);
   }
 
@@ -95,6 +103,7 @@ export class PlanterModel {
     stand(this.root, pose, 0.4, 3, 1.2);
     this.lifter.position.y = p.by ? lerp(-0.03, 0.36, ease(p.lift)) : 0;
     if (p.by && p.lift < 0.4) for (const d of this.discs) d.rotation.z -= (p.by.speed * dt) / (0.18 * SCALE);
+    if (p.by && p.lift < 0.4) this.wheels.rotation.z -= (p.by.speed * dt) / (0.36 * SCALE);
     this.skin.update("#b8472a", p.fade);
   }
 }
