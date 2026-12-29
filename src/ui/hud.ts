@@ -24,7 +24,7 @@ import type { Order, Tool, Unit } from "../game/machines/tractor";
 import { LOOKS } from "../view/sky/looks";
 import type { LookId } from "../view/sky/looks";
 import type { Stage, Target } from "../view/stage";
-import type { Speed } from "./speed";
+import { rate, type Speed } from "./speed";
 import { BONUS, describe, span } from "./controls";
 import type { Choice, Command, Controls } from "./controls";
 import { Minimap } from "./minimap";
@@ -149,6 +149,7 @@ export class Hud {
       <section class="panel build sky" data-r="sky" hidden></section>
       <div class="passing" data-r="passing" hidden><b></b><span></span></div>
       <div class="side">
+        <div class="fps" data-r="fps" title="Frames a second"></div>
         <section class="panel todo"><h2>To do</h2><ul data-r="todo"></ul></section>
         <section class="panel jobs" data-r="jobs"></section>
       </div>
@@ -413,6 +414,15 @@ export class Hud {
     if (c) return s.share(1) > 0.003 && !s.share(0) ? `${pct("plant")} planted` : s.progress("harvest") > 0.003 ? `${pct("harvest")} picked` : c.progress >= 1 ? `Ripe ${s.crop}, ${c.moisture.toFixed(0)}% water` : c.height < 0.05 ? "Planted" : f.jobFor(s) === "spray" ? "Weeds are up" : c.height < (s.crop === "corn" ? 0.6 : 9) ? `${cap(s.crop)}, ${Math.round(c.height * 39.4)} inches` : `${cap(s.crop)}, ${(c.height * 3.28).toFixed(0)} feet`;
     return !s.share(0) ? "Ready to plant" : s.share(1) > 0.003 ? `${pct("plow")} worked up` : `${s.field.acres.toFixed(0)} acres`;
   }
+
+  /** The counter in the corner, twice a second. Once a frame, with the milliseconds since the last one. */
+  countFrame(gap: number): void {
+    this.gaps.push(gap); this.counted += gap;
+    if (this.counted < 500) return;
+    this.el.fps!.textContent = `${Math.round(rate(this.gaps).fps)} FPS`;
+    this.gaps = []; this.counted = 0;
+  }
+  private gaps: number[] = []; private counted = 0;
 
   update(real: number): void {
     const f = this.farm, st = this.stage, up = st.zoom > 70;

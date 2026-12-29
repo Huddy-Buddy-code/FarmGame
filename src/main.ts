@@ -147,6 +147,7 @@ async function start(): Promise<void> {
     }
     const work = performance.now() - began;
     stage.pace.frame(gap, work);
+    hud.countFrame(gap);
     if (TESTING) speed.update(gap, work);
     requestAnimationFrame(frame);
   };

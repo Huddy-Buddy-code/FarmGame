@@ -21,6 +21,7 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 .cash { font: 700 21px/1 var(--head); font-variant-numeric: tabular-nums; min-width: 62px; text-align: right; }
 
 .side { position: absolute; top: 14px; right: 14px; bottom: 258px; width: 296px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; } .side .panel { position: static; overflow: hidden auto; scrollbar-width: thin; }
+.fps { align-self: flex-end; padding: 5px 9px; background: #1c2226f0; border-radius: 6px; font: 700 16px/1 var(--head); font-variant-numeric: tabular-nums; }
 .todo { padding: 12px 10px 10px; flex: 0 2 auto; min-height: 96px; } .todo h2 { padding: 0 4px 6px; }
 .todo ul { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .todo button { width: 100%; text-align: left; display: flex; align-items: baseline; gap: 10px; padding: 5px 8px; border-left: 4px solid var(--accent); }

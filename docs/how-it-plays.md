@@ -107,6 +107,7 @@ Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `mo
 - **A field's card** says how the crop, nitrogen, weeds and ground are doing, then lists its jobs with the best next one marked. Clicking a job opens the choice of tractor, driver and tool (combine and wagons for a harvest), with the best free pair already picked (`Controls.setUp`, `Plan`). To do rows open the same thing; Shift+click on one skips the choosing. An order that names a tool (`tool` in `Order`) waits for that one.
 - **History**, under it, has what's been done this season (`soil.when`) and up to 12 past seasons (`soil.past`), with yield, profit, and what held it back.
 - Say only what's true today: a crop that isn't ripe is "on course for" its bushels.
+- **Frames a second** are counted in the top right corner, above To do, over the last half second (`Hud.countFrame`).
 - The bar is close to its limit. After adding to it, check it against To Do at every width in the `@media` rules.
 
 ## Saving
