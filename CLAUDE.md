@@ -42,6 +42,8 @@ Both sit at the top of the project and git ignores them. Make them if they're mi
 
 ## Commits
 
-- One local commit per finished round, once typecheck and all tests pass, with a
+- One commit per finished round, once typecheck and all tests pass, with a
   plain-words message about what changed for the player.
-- Push only when Hudson asks. A push to `master` also publishes the website.
+- Hudson's standing rule: once a pull request is ready and its tests pass, merge it without
+  asking, then bring Hudson's PC copy up to date with `master`.
+- Merging to `master` also publishes the website, so never merge with a failing test.
