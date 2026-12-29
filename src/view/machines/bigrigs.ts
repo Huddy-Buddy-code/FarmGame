@@ -204,7 +204,7 @@ export class BigPlowModel {
       const [x, z] = at(i), put = (g: THREE.BufferGeometry, hex: string, f: Finish): void => { g.translate(x, 0, s * z); k.add(s > 0 ? g : g.rotateX(Math.PI), hex, {}, f, 0.05); };
       put(new THREE.BoxGeometry(0.15, 0.56, 0.07).rotateZ(0.2).translate(-0.06, -0.32, 0), "#ffffff", PAINT);
       put(blade.clone().translate(0, -0.93, 0), "#b9bbbd", { metal: 0.95, rough: 0.2 });
-      put(new THREE.BoxGeometry(0.5, 0.06, 0.12).rotateY(-0.4).translate(0.12, -0.93, -0.12), "#8f9294", STEEL);
+      put(new THREE.BoxGeometry(0.5, 0.06, 0.12).rotateY(0.4).translate(0.12, -0.93, -0.12), "#8f9294", STEEL);
       put(new THREE.CylinderGeometry(0.2, 0.2, 0.014, 26).rotateX(Math.PI / 2).translate(0.48, -0.62, -0.14), "#a7aaac", STEEL);
       put(new THREE.BoxGeometry(0.045, 0.46, 0.045).translate(0.48, -0.32, -0.11), "#ffffff", PAINT);
       // A trip spring on each leg, for rocks.

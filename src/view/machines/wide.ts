@@ -11,6 +11,7 @@ import { Kit, MachineSkin } from "../kit";
 import { BLACK, CAST, IRON, PAINT, RUBBER, STEEL, dishGeo, tireGeo } from "./machines";
 import { DARK, LED, PLASTIC, SILVER, arch, loft, posts, slab } from "./shapes";
 import type { Rows } from "./shapes";
+import { slowSign } from "./sign";
 
 const lerp = THREE.MathUtils.lerp, smooth = THREE.MathUtils.smoothstep, ROW = 0.8;
 const GLOSS = { rough: 0.25 }, ORANGE = "#e2580f";
@@ -81,7 +82,7 @@ export class BigPlanterModel {
     }
     k.box(1.5, 0.05, 2.5, "#3f4447", { at: [0.75, 0.4, 0] }, IRON).round(0.72, 0.62, 1.7, 0.26, "#26292b", { at: [1.85, 0.62, 0] }, PLASTIC).tube(0.24, 0.28, 0.28, DARK, { at: [1.35, 0.55, 0.9], rot: [Math.PI / 2, 0, 0] }, PLASTIC, 20);
     for (const s of [1, -1]) k.bar([0.12, 0.4, s * 1.24], [0.12, 1.75, s * 1.24], 0.022, DARK, IRON).bar([0.12, 1.75, s * 1.24], [0.12, 1.75, 0], 0.022, DARK, IRON);
-    k.add(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 3), "#ee5a1c", { at: [0.0, 1.35, 0], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
+    k.bar([0.12, 0.4, 0], [0.12, 1.75, 0], 0.022, DARK, IRON); slowSign(k, 0.1, 1.35);
     this.lifter.add(k.build(mat));
     this.lifter.position.set(-PLANTER_PIN, BAR, 0);
 

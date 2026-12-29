@@ -171,7 +171,7 @@ const KEPT = 0.32;
 /** Works out what a spot is made of from its finish, and lays the right photo there. Tires are mapped round their own axle. */
 const REAL_GL = /* glsl */ `{
   vec3 Lx = dFdx(vSelf), Ly = dFdy(vSelf), face = abs(normalize(cross(Lx, Ly)));
-  vec2 spoke = vSelf.xy - vHub; bool rubber = vFinish.y < 0.01 && abs(vFinish.z - 0.94) < 0.005, iron = vFinish.x < 0.5 && vFinish.y > 0.45 && vFinish.z > 0.2, /* chrome and bare aluminum stay bright */ coat = vFinish.x > 0.5 || (vFinish.y > 0.3 && !iron);
+  vec2 spoke = vSelf.xy - vHub; bool rubber = vFinish.y < 0.01 && abs(vFinish.z - 0.94) < 0.005, iron = vFinish.x < 0.5 && vFinish.y > 0.45 && vFinish.z > 0.205, /* chrome and bare aluminum stay bright */ coat = vFinish.x > 0.5 || (vFinish.y > 0.3 && !iron);
   vec2 at, ox, oy; float aged = clamp(uFade / ${KEPT}, 0.0, 1.0);
   if (rubber && face.z < 0.6) { float r = max(0.05, length(spoke)); vec2 t = vec2(-spoke.y, spoke.x) / r; at = vec2(atan(spoke.y, spoke.x) * r, vSelf.z); ox = vec2(dot(Lx.xy, t), Lx.z); oy = vec2(dot(Ly.xy, t), Ly.z); }
   else if (face.z >= max(face.x, face.y)) { at = vSelf.xy; ox = Lx.xy; oy = Ly.xy; }
