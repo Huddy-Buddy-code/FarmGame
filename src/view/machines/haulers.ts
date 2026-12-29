@@ -58,11 +58,17 @@ export class CartModel {
       // Stiffeners in the boards, a slash of orange, and marker lights.
       for (const x of [-2.25, -1.13, -0.01, 1.11, 2.2]) k.box(0.09, LIP - FOLD - 0.14, 0.04, "#ececec", { at: [x, (LIP + FOLD) / 2 - 0.02, s * (W + 0.016)] }, PAINT);
       k.add(slab((q) => { q.moveTo(-2.45, 2.44); q.lineTo(-1.0, 2.52); q.lineTo(2.3, 2.8); q.lineTo(2.3, 2.9); q.lineTo(-1.1, 2.62); q.lineTo(-2.45, 2.53); }, 0.02, 0.005), ORANGE, { at: [0, 0, s * (W + 0.046)] }, GLOSS);
+      k.add(slab((q) => { q.moveTo(-0.7, 2.39); q.lineTo(2.45, 2.39); q.lineTo(2.45, 2.74); q.lineTo(2.25, 2.745); q.lineTo(-0.7, 2.5); }, 0.02, 0.004), "#c4c8ca", { at: [0, 0, s * (W + 0.03)] }, { metal: 0.35, rough: 0.3 });
+      for (const [x, y] of [[-1.85, 2.76], [-0.85, 2.8]] as const) k.box(0.5, 0.22, 0.02, "#0f1112", { at: [x, y, s * (W + 0.012)] }, PLASTIC).box(0.42, 0.15, 0.02, "#31505c", { at: [x, y, s * (W + 0.018)] }, { metal: 0.4, rough: 0.08 });
       for (const [x, y] of [[-2.35, 2.74], [2.3, 2.46]] as const) k.box(0.1, 0.06, 0.02, "#e58a1c", { at: [x, y, s * (W + 0.045)] }, { rough: 0.2 });
       // Frame rails past the sump, struts up under the flare, and the A of the tongue.
       k.box(4.6, 0.24, 0.16, CAST, { at: [0.35, 1.08, s * 0.72] }, IRON).bar([-2.2, 2.1, s * 1.02], [-1.55, 1.15, s * 0.72], 0.065, DARK, IRON).bar([2.52, 2.1, s * 1.02], [2.3, 1.15, s * 0.72], 0.065, DARK, IRON).bar([2.4, 1.05, s * 0.72], [TONGUE - 0.35, 0.72, s * 0.07], 0.1, CAST, IRON);
       k.bar([TONGUE - 0.6, 0.66, s * 0.09], [TONGUE - 0.28, 0.46, s * 0.17], 0.012, DARK, IRON).bar([TONGUE - 0.28, 0.46, s * 0.17], [TONGUE + 0.02, 0.66, s * 0.1], 0.012, DARK, IRON);
       const w = radial(mat, s as 1 | -1, R, 0.86, ORANGE, 22, 1.2); w.position.set(0, R, s * 1.36); this.wheels.push(w); this.root.add(w);
+      // Ribs under the flare, gussets where the axle meets the frame, and an amber flasher on each back corner.
+      for (const x of [-2.2, -1.35, 1.3, 2.2]) k.bar([x, 1.97, s * 0.95], [x, 2.31, s * 1.68], 0.035, "#ffffff", PAINT, 6);
+      k.box(0.6, 0.3, 0.05, CAST, { at: [0, 1.0, s * 0.82] }, IRON);
+      k.bar([L0 + 0.12, LIP, s * (W - 0.16)], [L0 - 0.02, LIP + 0.2, s * (W - 0.16)], 0.016, DARK, IRON).tube(0.05, 0.06, 0.09, "#e58a1c", { at: [L0 - 0.02, LIP + 0.25, s * (W - 0.16)] }, { rough: 0.15 }, 10);
     }
     // Axle, cross-member and hitch.
     k.tube(0.14, 0.14, 2.2, CAST, { at: [0, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON).box(0.16, 0.14, 1.5, CAST, { at: [2.45, 1.05, 0] }, IRON)
@@ -83,10 +89,18 @@ export class CartModel {
     k.bar([L1 + 0.04, LIP + 0.11, W - 0.05], [L1 + 0.2, 2.35, W - 0.08], 0.022, "#b4b7b9", STEEL).bar([L1 + 0.2, 2.35, W - 0.08], [L1 + 0.2, 2.35, W - 0.3], 0.028, BLACK, RUBBER);
     for (const x of [-1.8, -0.6, 0.6, 1.8]) k.bar([x, LIP + 0.03, 0.03 - W], [x, LIP + 0.21, 0], 0.022, SILVER, STEEL).bar([x, LIP + 0.21, 0], [x, LIP + 0.05, W - 0.14], 0.022, SILVER, STEEL);
     rear(k, L0 - 0.03, 2.56, 0.95);
+    // A ladder up the back too, a bumper under the tail, and a work lamp that looks back along the auger.
+    for (const z of [-1.0, -0.66]) k.bar([L0 - 0.1, 1.55, z], [L0 - 0.1, LIP + 0.1, z], 0.022, DARK, IRON).bar([L0 - 0.1, LIP + 0.1, z], [L0 + 0.04, LIP + 0.11, z], 0.022, DARK, IRON).bar([L0 - 0.1, 1.7, z], [-2.45, 1.75, z], 0.016, DARK, IRON);
+    for (let y = 1.68; y < LIP; y += 0.29) k.bar([L0 - 0.1, y, -1.0], [L0 - 0.1, y, -0.66], 0.018, DARK, IRON);
+    k.box(0.12, 0.16, 1.9, CAST, { at: [-2.0, 1.08, 0] }, IRON);
+    for (const s of [1, -1]) k.box(0.02, 0.09, 0.22, "#b3261a", { at: [-2.07, 1.08, s * 0.8] }, { rough: 0.2 });
+    k.bar([L1 - 0.1, LIP, -W + 0.12], [L1 + 0.02, LIP + 0.22, -W + 0.12], 0.016, DARK, IRON).box(0.1, 0.11, 0.18, DARK, { at: [L1 + 0.02, LIP + 0.25, -W + 0.12] }, PLASTIC).box(0.012, 0.075, 0.14, LED, { at: [L1 - 0.035, LIP + 0.25, -W + 0.12] }, { rough: 0.15 });
     // The upper auger hinges at that corner, and has a rubber spout and a lamp at its tip.
     const u = new Kit(152), len = Math.hypot(SPOUT.side - 0.15 + ELBOW[2], 4.25 - ELBOW[1]);
     u.tube(0.23, 0.23, len, "#ffffff", { at: [0.2, len / 2, 0] }, PAINT, 18).tube(0.27, 0.27, 0.1, ORANGE, { at: [0.2, len * 0.62, 0] }, GLOSS, 18).tube(0.28, 0.28, 0.18, DARK, { at: [0.16, 0.05, 0], rot: [0, 0, Math.PI / 2] }, IRON, 22).add(new THREE.CylinderGeometry(0.24, 0.17, 0.7, 18).rotateX(-OUT).translate(0, 0, 0), BLACK, { at: [0.2, len - 0.22, -0.2] }, RUBBER).box(0.12, 0.1, 0.16, LED, { at: [0.2, len - 0.7, -0.26] }, { rough: 0.15 });
     for (const at of [0.32, 0.86]) u.tube(0.255, 0.255, 0.05, DARK, { at: [0.2, len * at, 0] }, IRON, 18);
+    // The flap that aims the stream, worked by its own little ram.
+    u.box(0.34, 0.035, 0.34, DARK, { at: [0.2, len - 0.52, -0.46], rot: [0.55 - OUT, 0, 0] }, IRON).bar([0.2, len - 1.05, -0.24], [0.2, len - 0.78, -0.37], 0.03, CAST, IRON).bar([0.2, len - 0.78, -0.37], [0.2, len - 0.56, -0.47], 0.017, SILVER, STEEL);
     this.auger.position.set(...ELBOW); this.auger.add(u.build(mat));
     this.ram = new Kit(153).tube(0.045, 0.045, 1, "#c3c7c9", {}, STEEL, 10).build(mat);
     // The jack swings up out of the way once it's hitched.
@@ -151,14 +165,18 @@ export class TrailerModel {
     HOPPERS.forEach((h, i) => {
       const g = h[0]!, x = (g.x0 + g.x1) / 2;
       k.add(hull(h), i ? "#c9cccd" : "#bfc3c5", {}, SKIN).add(band(g, 0.04, 0.02, 0.05), "#8f9496", {}, SKIN).box(g.x1 - g.x0 - 0.06, 0.035, 0.74, "#5d6265", { at: [x, g.y - 0.025, 0] }, IRON);
+      // The gate's runners, and ribs up each side of the hopper.
+      for (const e of [g.x0, g.x1]) k.box(0.06, 0.08, 0.86, "#4a4f52", { at: [e, g.y - 0.02, 0] }, IRON);
+      for (const s of [1, -1]) for (const f of [0.22, 0.5, 0.78]) { const at = (y: number): V3 => { const [x0, x1, z0, z1] = within(h, y); return [lerp(x0, x1, f), y, s > 0 ? z1 + 0.01 : z0 - 0.01]; }; k.bar(at(g.y + 0.16), at(DECK - 0.1), 0.022, "#a9adaf", SKIN, 6); }
       k.bar([x, g.y - 0.04, 0], [x, g.y - 0.04, -1.2], 0.022, "#8b9092", STEEL).add(new THREE.TorusGeometry(0.13, 0.016, 6, 18), BLACK, { at: [x, g.y - 0.04, -1.22] }, IRON).bar([x - 0.13, g.y - 0.04, -1.22], [x + 0.13, g.y - 0.04, -1.22], 0.01, BLACK, IRON).bar([x, g.y - 0.17, -1.22], [x, g.y + 0.09, -1.22], 0.01, BLACK, IRON);
     });
     for (const s of [1, -1]) {
-      // Posts up the sides, the painted bottom rail with its red and white tape, and marker lamps along the top.
-      for (let x = X0 + 0.25; x < X1; x += 0.6) k.box(0.075, TOP - DECK - 0.08, 0.05, "#c6cacb", { at: [x, (TOP + DECK) / 2, s * (W + 0.02)] }, SKIN);
+      // Corrugated sides under a round top rail, the painted bottom rail with its red and white tape, and marker lamps.
+      for (let x = X0 + 0.22; x < X1 - 0.15; x += 0.27) k.tube(0.05, 0.05, TOP - DECK - 0.12, "#dde0e1", { at: [x, (TOP + DECK) / 2, s * (W - 0.006)], scale: [1.35, 1, 0.9] }, SKIN, 10);
+      k.tube(0.05, 0.05, X1 - X0 - 0.1, "#eceeee", { at: [(X0 + X1) / 2, TOP + 0.01, s * (W + 0.015)], rot: [0, 0, Math.PI / 2] }, SKIN, 10);
       k.box(X1 - X0, 0.13, 0.08, "#ffffff", { at: [(X0 + X1) / 2, DECK - 0.02, s * (W + 0.02)] }, PAINT);
       for (let i = 0, x = X0 + 0.2; x < X1 - 0.35; i++, x += 0.3) k.box(0.3, 0.06, 0.006, i % 2 ? "#eef0f0" : "#c0241c", { at: [x + 0.15, DECK - 0.02, s * (W + 0.062)] }, { rough: 0.18 });
-      for (const [x, hex] of [[X0 + 0.15, "#b3261a"], [0.9, "#e58a1c"], [X1 - 0.15, "#e58a1c"]] as const) k.box(0.12, 0.045, 0.02, hex, { at: [x, TOP + 0.005, s * (W + 0.055)] }, { rough: 0.15 });
+      for (const [x, hex] of [[X0 + 0.15, "#b3261a"], [0.9, "#e58a1c"], [X1 - 0.15, "#e58a1c"]] as const) k.box(0.12, 0.045, 0.02, hex, { at: [x, TOP + 0.005, s * (W + 0.07)] }, { rough: 0.15 });
       // Frame rails, the neck up over the truck's bed, and the sleeves the legs slide in.
       k.box(7.6, 0.2, 0.12, DARK, { at: [0.9, 1.12, s * 0.8] }, IRON).box(0.16, 0.92, 0.12, DARK, { at: [X1 + 0.1, 1.48, s * 0.8] }, IRON).box(0.17, 0.66, 0.17, DARK, { at: [X1 - 0.15, 1.3, s * 0.91] }, IRON);
       k.bar([X1 + 0.1, 1.86, s * 0.8], [NECK - 0.1, 1.86, s * 0.12], 0.1, DARK, IRON);
@@ -173,6 +191,11 @@ export class TrailerModel {
       }
     }
     for (const x of [-0.72, 0.34]) k.tube(0.07, 0.07, 2.0, CAST, { at: [x, R, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
+    // The same corrugations and rail across both ends.
+    for (const [x, out] of [[X0, -1], [X1, 1]] as const) {
+      for (let z = -W + 0.22; z < W - 0.15; z += 0.27) k.tube(0.05, 0.05, TOP - DECK - 0.12, "#dde0e1", { at: [x - out * 0.006, (TOP + DECK) / 2, z], scale: [0.9, 1, 1.35] }, SKIN, 10);
+      k.tube(0.05, 0.05, W * 2 - 0.1, "#eceeee", { at: [x + out * 0.012, TOP + 0.01, 0], rot: [Math.PI / 2, 0, 0] }, SKIN, 10);
+    }
     // The coupler that drops onto the ball in the truck's bed, and a toolbox under the neck.
     k.box(0.5, 0.2, 0.3, DARK, { at: [NECK - 0.1, 1.84, 0] }, IRON).tube(0.075, 0.075, 0.55, CAST, { at: [NECK, 1.55, 0] }, IRON).tube(0.1, 0.1, 0.14, CAST, { at: [NECK, 1.3, 0] }, IRON)
       .round(0.5, 0.3, 0.9, 0.03, "#2b2e30", { at: [X1 + 0.55, 1.56, 0] }, PLASTIC).box(0.02, 0.05, 0.16, SILVER, { at: [X1 + 0.81, 1.6, 0] }, STEEL);
@@ -184,7 +207,16 @@ export class TrailerModel {
     for (const z of [0.13, 0.47]) k.bar([X1 + 0.09, 1.25, z], [X1 + 0.09, TOP + 0.1, z], 0.018, DARK, IRON).bar([X1 + 0.09, TOP + 0.1, z], [X1 - 0.04, TOP + 0.11, z], 0.018, DARK, IRON);
     for (let y = 1.38; y < TOP; y += 0.29) k.bar([X1 + 0.09, y, 0.13], [X1 + 0.09, y, 0.47], 0.016, DARK, IRON);
     k.box(0.08, 0.14, 2.1, DARK, { at: [X0 - 0.06, 0.62, 0] }, IRON).bar([X0, DECK, 0.62], [X0 - 0.06, 0.62, 0.62], 0.04, DARK, IRON).bar([X0, DECK, -0.62], [X0 - 0.06, 0.62, -0.62], 0.04, DARK, IRON);
-    rear(k, X0 - 0.01, 1.96, 0.78);
+    rear(k, X0 - 0.055, 1.96, 0.78);
+    // Red and white tape across the bumper, a ladder up the back, and a slatted walk across the front.
+    for (let i = 0; i < 10; i++) k.box(0.006, 0.1, 0.205, i % 2 ? "#eef0f0" : "#c0241c", { at: [X0 - 0.104, 0.62, -0.92 + i * 0.205] }, { rough: 0.18 });
+    for (const z of [-0.62, -0.3]) k.bar([X0 - 0.09, 1.0, z], [X0 - 0.09, TOP + 0.1, z], 0.018, DARK, IRON).bar([X0 - 0.09, TOP + 0.1, z], [X0 + 0.04, TOP + 0.11, z], 0.018, DARK, IRON).bar([X0 - 0.09, DECK, z], [X0, DECK, z], 0.014, DARK, IRON);
+    for (let y = 1.1; y < TOP; y += 0.29) k.bar([X0 - 0.09, y, -0.62], [X0 - 0.09, y, -0.3], 0.016, DARK, IRON);
+    for (const x of [0.12, 0.2, 0.28]) k.box(0.05, 0.025, 2.2, "#8f9496", { at: [X1 + x, 1.99, 0] }, STEEL);
+    for (const s of [1, -1]) k.bar([X1, 1.96, s * 1.06], [X1 + 0.31, 1.97, s * 1.06], 0.02, DARK, IRON).bar([X1 + 0.3, 1.97, s * 1.06], [X1 + 0.02, 1.7, s * 0.9], 0.018, DARK, IRON);
+    // Safety chains at the coupler, and the cord that runs the lamps off the truck.
+    for (const s of [1, -1]) k.bar([NECK - 0.3, 1.76, s * 0.12], [NECK - 0.16, 1.42, s * 0.22], 0.013, "#77797a", STEEL, 5).bar([NECK - 0.16, 1.42, s * 0.22], [NECK - 0.02, 1.34, s * 0.09], 0.013, "#77797a", STEEL, 5);
+    k.bar([X1 + 0.75, 1.66, 0.36], [NECK - 0.6, 1.5, 0.28], 0.016, BLACK, RUBBER, 5).bar([NECK - 0.6, 1.5, 0.28], [NECK - 0.1, 1.42, 0.1], 0.016, BLACK, RUBBER, 5);
     // The tarp, rolled up along the right with its crank at the front, over its bows.
     k.tube(0.11, 0.11, X1 - X0 - 0.04, "#23506b", { at: [(X0 + X1) / 2, TOP + 0.14, W - 0.02], rot: [0, 0, Math.PI / 2] }, PLASTIC);
     for (const x of [X0 + 0.02, X1 - 0.02]) k.tube(0.14, 0.14, 0.05, CAST, { at: [x, TOP + 0.14, W - 0.02], rot: [0, 0, Math.PI / 2] }, IRON);
