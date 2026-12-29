@@ -28,7 +28,7 @@ export class Effects {
   dust = 1;
   private readonly clods = new THREE.InstancedMesh(clodGeometry(4, 0), new THREE.MeshStandardMaterial({ color: "#38271b", roughness: 0.95 }), 320);
   private readonly thrown: { at: THREE.Vector3; v: THREE.Vector3; spin: THREE.Euler; size: number }[] = [];
-  private due = { smoke: 0, dust: 0, soil: 0, haze: 0, water: 0, husk: 0, grain: 0, splash: 0, powder: 0, mist: 0, prill: 0 };
+  private due = { smoke: 0, dust: 0, soil: 0, haze: 0, water: 0, husk: 0, grain: 0, splash: 0, powder: 0, mist: 0, prill: 0, trash: 0 };
 
   constructor() {
     const g = new THREE.BufferGeometry();
@@ -149,6 +149,12 @@ export class Effects {
       }
     }
     if (t.cutting === "harvest") {
+      // Bits of leaf and chaff flying where the knife takes the crop.
+      const wheat = t.tool?.crop === "wheat";
+      for (let i = this.count("trash", speed * 7 * t.width * few, dt); i > 0; i--) {
+        const [x, z] = world(-t.how.back + rand(-1.1, -0.1), rand(-0.5, 0.5) * t.width), back = rand(-0.2, 1.4);
+        this.emit({ x, y: rand(0.9, wheat ? 1.3 : 1.8), z, vx: -cos * back + rand(-0.6, 0.6), vy: rand(1.0, 3.0), vz: -sin * back + rand(-0.6, 0.6), size: wheat ? rand(0.05, 0.1) : rand(0.08, 0.19), life: rand(0.4, 0.9), color: wheat ? CHAFF : HUSK, alpha: 0.95, gravity: 6, drag: 1, hard: 0.85 });
+      }
       // Husks and leaf blowing out of the back, and dust off the head.
       for (let i = this.count("husk", 90 * few * (t.large ? 1.7 : 1), dt); i > 0; i--) {
         const [x, z] = world(t.large ? -6.6 : -5.9, rand(-0.8, 0.8) * (t.large ? 1.3 : 1.1)), out = rand(0.6, 2.6);

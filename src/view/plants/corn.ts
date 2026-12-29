@@ -15,6 +15,7 @@ import { FIELDS, depthIn } from "../../game/land/land";
 import { lapInside, onLap } from "../../game/land/soil";
 import { NOISE } from "../kit";
 import { shade } from "../sky/looks";
+import { REAP_GL, reapIs, reaping } from "./reaping";
 import { scatter } from "./scatter";
 import type { Bit } from "./scatter";
 import { BEND, IN_ROW } from "../land/trace";
@@ -199,10 +200,12 @@ export class CornField {
     const bit = (x: number, z: number, size = 1): Bit => ({ x, z, turn: rnd() * 6.283, size, tall: 1, leanX: 0, leanZ: 0, tone: rnd() });
     const GAP = 0.25, across = NEAR / GAP;
     this.near = scatter({
-      across: NEAR, count: across * (NEAR / 0.8), where: this.standing, tall: 4, shape: plant(rnd, 8), upright: true, fade: "", uniforms: { ...cornIs, uSun: shade.uSun }, head: `attribute vec4 aPart; uniform vec3 uSun; ${IN_ROW} ${CORN_GL} ${LEVELS}`,
+      across: NEAR, count: across * (NEAR / 0.8), where: this.standing, tall: 4, shape: plant(rnd, 8), upright: true, fade: "", uniforms: { ...cornIs, ...reapIs, uSun: shade.uSun }, head: `attribute vec4 aPart; uniform vec3 uSun; ${IN_ROW} ${CORN_GL} ${LEVELS} ${REAP_GL}`,
       place: (i) => bit(((i % across) + 0.5 + (rnd() - 0.5) * 0.4) * GAP, (Math.floor(i / across) + 0.5) * 0.8 + (rnd() - 0.5) * 0.05),
       vertex: /* glsl */ `root = inRow(root); vec4 corn = cornAt(root), under = trace(root, 0.0);
-        keep = (1.0 - wheaty) * step(0.0, landAt(root).r) * step(0.02 + 0.96 * hash21(floor(root * vec2(5.0, 1.25))), nearHere(root)) * step(0.03, corn.x) * step(2.3, under.g) * step(under.b, 1.2);
+        keep = (1.0 - wheaty) * step(0.0, landAt(root).r) * step(0.02 + 0.96 * hash21(floor(root * vec2(5.0, 1.25))), nearHere(root)) * step(0.03, corn.x) * step(under.b, 1.2);
+        float on = onHeader(root);
+        keep *= max(step(2.3, under.g), step(0.5, on));
         float size = corn.x / ${FULL} * (0.9 + 0.16 * vnoise(root * 0.06) + 0.1 * tone), spread = pow(size, 0.55), up = position.y / ${FULL};
         p = position;
         if (aPart.x > 1.5) p = mix(vec3(0.0, aPart.x > 2.5 ? 1.05 : 2.25, 0.0), p, corn.z); // no tassel or ear yet
@@ -212,9 +215,10 @@ export class CornField {
         float gust = sin(uWind * 1.5 + root.x * 0.13 + root.y * 0.09) * 0.6 + sin(uWind * 3.3 + root.x * 0.5 + tone * 3.0) * 0.3;
         float laid = cornLaid(root, corn.w); p.x += p.y * 0.85 * laid * (0.7 + 0.5 * tone); p.z += p.y * 0.35 * laid * (tone - 0.3); p.y *= 1.0 - (0.78 - 0.2 * tone) * laid;
         p.x += gust * 0.09 * up * up * size * 2.0; p.z += gust * 0.04 * aPart.z * size;
-        lift = max(0.0, under.r) * 0.5;
+        float carried = rideIn(on, root, p, 0.0);
+        lift = max(0.0, under.r) * 0.5 + carried;
         // Leaves facing the sun are a little brighter.
-        tint = cornColor(up, aPart.x, corn.y, fract(aPart.w + tone * 0.6), 1.0 - smoothstep(0.1, 0.9, corn.x)) * cornDeep(up, corn.x) * (0.74 + 0.36 * abs(dot(normalize(n), uSun)));`,
+        tint = cornColor(up, aPart.x, corn.y, fract(aPart.w + tone * 0.6), 1.0 - smoothstep(0.1, 0.9, corn.x)) * mix(cornDeep(up, corn.x), 1.6, rode) * (0.74 + 0.36 * abs(dot(normalize(n), uSun)));`,
     });
     // It carries its own shade, the same at every distance. The shadow map would darken only the near plants.
     this.near.receiveShadow = false;
@@ -222,10 +226,12 @@ export class CornField {
     // Wheat, close up. Where it's been cut, the bottoms of the stems are left as stubble.
     const EACH = 0.28, many = NEAR / EACH;
     this.stems = scatter({
-      across: NEAR, count: many * many, where: FIELDS.map(() => true), tall: 2, shape: tuft(rnd, 5, EACH * 1.15), upright: true, fade: "", uniforms: { ...cornIs, uSun: shade.uSun }, head: `attribute vec4 aPart; uniform vec3 uSun; ${CORN_GL} ${LEVELS}`,
+      across: NEAR, count: many * many, where: FIELDS.map(() => true), tall: 2, shape: tuft(rnd, 5, EACH * 1.15), upright: true, fade: "", uniforms: { ...cornIs, ...reapIs, uSun: shade.uSun }, head: `attribute vec4 aPart; uniform vec3 uSun; ${CORN_GL} ${LEVELS} ${REAP_GL}`,
       place: (i) => bit(((i % many) + 0.5 + (rnd() - 0.5) * 0.8) * EACH, (Math.floor(i / many) + 0.5 + (rnd() - 0.5) * 0.8) * EACH),
       vertex: /* glsl */ `vec4 corn = cornAt(root), under = trace(root, 0.0);
         float stands = step(0.03, corn.x) * step(2.3, under.g) * step(under.b, 1.2), stub = step(under.g, 0.4) * step(0.12 + 0.5 * tone, min(corn.w, 1.0));
+        float on = onHeader(root);
+        if (on > 0.0) stands = step(0.03, corn.x) * step(under.b, 1.2); // on the head, though its ground is already cut
         keep = wheaty * step(0.0, landAt(root).r) * step(0.02 + 0.96 * hash21(floor(root * vec2(5.0, 4.0))), nearHere(root)) * max(stands, stub);
         float size = corn.x / ${SHORT} * (0.92 + 0.14 * vnoise(root * 0.06) + 0.08 * tone), up = position.y / ${SHORT};
         p = position;
@@ -240,9 +246,10 @@ export class CornField {
         float gust = sin(uWind * 1.3 + root.x * 0.21 + root.y * 0.13) * 0.6 + sin(uWind * 2.7 + root.x * 0.6 + tone * 2.0) * 0.25;
         float laid = cornLaid(root, corn.w) * stands; p.x += p.y * 0.85 * laid * (0.7 + 0.5 * tone); p.z += p.y * 0.35 * laid * (tone - 0.3); p.y *= 1.0 - (0.75 - 0.2 * tone) * laid;
         p.x += gust * 0.07 * up * up * size * stands;
-        lift = max(0.0, under.r) * 0.5 - (1.0 - stands) * uDeep;
+        float carried = stands > 0.5 ? rideIn(on, root, p, 1.0) : 0.0;
+        lift = max(0.0, under.r) * 0.5 - (1.0 - stands) * uDeep + carried;
         float shown = fract(aPart.w + tone * 0.6);
-        tint = stands > 0.5 ? cornColor(up, aPart.x, corn.y, shown, 1.0 - smoothstep(0.1, 0.9, closes(corn.x))) * cornDeep(up, corn.x) * (0.9 + 0.2 * shown) : wheatColor(1.0, 1.0, 1.0, shown, 0.0) * (0.45 + 3.4 * p.y);`,
+        tint = stands > 0.5 ? cornColor(up, aPart.x, corn.y, shown, 1.0 - smoothstep(0.1, 0.9, closes(corn.x))) * mix(cornDeep(up, corn.x), 1.6, rode) * (0.9 + 0.2 * shown) : wheatColor(1.0, 1.0, 1.0, shown, 0.0) * (0.45 + 3.4 * p.y);`,
     });
     this.stems.receiveShadow = false;
 
@@ -295,6 +302,7 @@ export class CornField {
   }
 
   update(farm: Farm, zoom: number): void {
+    reaping(farm);
     let any = false, corn = false, wheat = false;
     farm.soils.forEach((s, i) => {
       const c = s.stand(farm.moment), v = cornIs.uCorn.value[i]!, w = s.crop === "wheat";
