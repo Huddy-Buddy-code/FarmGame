@@ -77,7 +77,7 @@ Nothing drives through anything: walls, trees, brush, poles, fences, bales, clut
 - The ground shader uses all 16 pictures Windows allows it. To add another, make it a layer of one that's there, as the land and road maps do.
 - `shade.uWet` and `shade.uSnow` (0 to 1) reach every surface: puddles, dark soil, snow in the furrows and on roofs and parked machines. Falling rain and snow, fog and lightning are drawn over the finished picture in `finish.ts`, so they cost the same at every zoom.
 - All are set in a real place. `country.ts` loads public USDA/USGS aerial photos of Story County, Iowa while playing (needs internet; falls back to plain ground), shifts them from summer to late fall, and stands 3D trees where the photo shows woods. `finish.ts` adds contact shading, haze and film grain.
-- Machines and buildings are the modern set only. `shapes.ts` has the tractor and combine bodies, and the tires (`radial`) and fenders (`arch`) that the bigger tools share. The V of the tread points the way the wheel rolls.
+- Machines and buildings are the modern set only. `shapes.ts` has the tractor and combine bodies (`hood.ts` the small tractor's front end), and the tires (`radial`) and fenders (`arch`) that the bigger tools share. The V of the tread points the way the wheel rolls.
 
 Buildings and machines cast crisp shadows. Trees use soft shade instead (`treeshade.ts`). `trees.ts` grows them: limbs that fork and taper, with leaf clusters at the ends, and drooping tiers for spruces. The woods use a lighter version (`far`) of the same trees. The breeze is measured in real meters and is meant to be barely there.
 
