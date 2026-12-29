@@ -7,6 +7,7 @@ import { Cow } from "../../game/cattle/herd";
 import type { Herd } from "../../game/cattle/herd";
 import { STOCK_FLOOR } from "../machines/haulers";
 import { stiffen } from "../land/relief";
+import { lying } from "../land/snow";
 import { bank, bankMesh, banks } from "../land/banks";
 import { CowModel } from "./cow";
 import { FUR_GONE, setFur } from "./cowshape";
@@ -96,8 +97,10 @@ export class Cattle {
     this.group.add(k.build(mat), this.wires, water, weedMesh(weeds, rnd), bankMesh(drifts), this.gate, this.bale);
   }
   private readonly mat: THREE.Material;
+  /** Inches of snow that have come down so far, or -1 with too little lying to leave a track in. */
+  private fallen = -1; private winter = 0;
 
-  private bring(c: Cow): CowModel { const m = new CowModel(c); m.plant(); this.cows.set(c, m); this.group.add(m.root); return m; }
+  private bring(c: Cow): CowModel { const m = new CowModel(c, (x, z) => { if (this.fallen >= 0) lying.hooves.stamp(x, z, c.pose.h, 0.115 * c.size, 0.085 * c.size, -1 - this.fallen); }); m.plant(); this.cows.set(c, m); this.group.add(m.root); return m; }
 
   /** Spare bales in rows beside the fence, two deep and two high. */
   private pile(): void {
@@ -118,6 +121,8 @@ export class Cattle {
     this.herd.update(own, farm.minutes / 60, green);
     // They grow a winter coat as the grass dies back, and shed it in spring.
     setFur(zoom, 1 - green);
+    this.fallen = farm.sky.snow > 0.15 ? farm.sky.fell : -1;
+    if (lying.winter !== this.winter || (farm.sky.snow <= 0 && lying.hooves.count)) { this.winter = lying.winter; lying.hooves.clear(); }
     this.wires.visible = zoom < WIRES_GONE;
     this.gate.rotation.y += ((this.herd.gate.open ? 1.45 : 0) - this.gate.rotation.y) * Math.min(1, dt * 1.5);
     const { hay } = this.herd, part = hay <= 0 ? 0 : hay % 1 || 1;
@@ -132,7 +137,7 @@ export class Cattle {
     for (const c of all) {
       const { x, z } = c.pose, m = this.cows.get(c) ?? this.bring(c), was = m.root.visible;
       m.root.visible = Math.hypot(x - at.x, z - at.z) < 25 + zoom * 1.5;
-      if (!m.root.visible) continue;
+      if (!m.root.visible) { if (!riding.has(c)) m.stroll(c.led ? dt : own); continue; }
       if (!was || riding.has(c)) m.plant();
       m.update(c.led ? Math.min(dt, 0.25) : own, zoom < CLOSE);
       if (riding.has(c)) m.root.position.y += STOCK_FLOOR + 0.03;

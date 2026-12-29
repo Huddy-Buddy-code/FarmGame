@@ -14,7 +14,7 @@ export const TIRE_REAR = 0, TIRE_FRONT = 1, CUT = 2, SOWN = 3, REAPED = 4, DISCE
 export const FLATTENS = 0.25;
 /** Added to a planted strip's kind for wheat, which goes in at four times as many rows. */
 export const NARROW = 0.25;
-const BIN = 16, LONGEST = 40, MOST = 90000;
+const BIN = 16, LONGEST = 40;
 
 /** One wheel, one plow bottom, or four rows of any wider tool, as it goes along. */
 export interface Track { kind: number; seed: number; d: number; last: [number, number, number, number, number] | null; open: number }
@@ -28,6 +28,9 @@ export class Marks {
   /** Goes up when old marks were removed and everything must be redrawn. */
   version = 0;
   private bins = new Map<number, number[]>();
+
+  /** `most` is how many to keep before the oldest are let go. */
+  constructor(private readonly most = 90000) {}
 
   clear(): void { this.count = 0; this.fresh = []; this.bins.clear(); this.version++; }
 
@@ -67,14 +70,27 @@ export class Marks {
       }
     }
     if (!extended) {
-      if (this.count >= MOST) this.prune();
-      if ((this.count + 1) * STRIDE > this.data.length) { const bigger = new Float32Array(this.data.length * 2); bigger.set(this.data); this.data = bigger; }
-      t.open = this.count++;
-      this.data.set([l[0], l[1], l[2], l[3], ax, az, bx, bz, t.d, d, l[4], time, t.kind, t.seed], t.open * STRIDE);
+      t.open = this.add([l[0], l[1], l[2], l[3], ax, az, bx, bz, t.d, d, l[4], time, t.kind, t.seed]);
     }
     this.file(t.open, Math.min(l[0], l[2], ax, bx), Math.min(l[1], l[3], az, bz), Math.max(l[0], l[2], ax, bx), Math.max(l[1], l[3], az, bz));
     t.d = d;
     t.last = [ax, az, bx, bz, time];
+  }
+
+  private add(mark: number[]): number {
+    if (this.count >= this.most) this.prune();
+    if ((this.count + 1) * STRIDE > this.data.length) { const bigger = new Float32Array(this.data.length * 2); bigger.set(this.data); this.data = bigger; }
+    this.data.set(mark, this.count * STRIDE);
+    return this.count++;
+  }
+
+  /** One mark all by itself, such as a hoofprint: its middle, which way it points, and half its length and width. */
+  stamp(x: number, z: number, h: number, long: number, wide: number, seed: number): void {
+    const fx = Math.cos(h) * long, fz = Math.sin(h) * long, sx = -Math.sin(h) * wide, sz = Math.cos(h) * wide;
+    const mark = [x - fx - sx, z - fz - sz, x - fx + sx, z - fz + sz, x + fx - sx, z + fz - sz, x + fx + sx, z + fz + sz, 0, long * 2, 0, 0, TIRE_REAR, seed], r = long + wide;
+    if (this.fresh.length > 200000) { this.fresh = []; this.version++; }
+    this.fresh.push(...mark);
+    this.file(this.add(mark), x - r, z - r, x + r, z + r);
   }
 
   private file(id: number, x0: number, z0: number, x1: number, z1: number): void {
