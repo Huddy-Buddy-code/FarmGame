@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { Kit } from "../kit";
 import type { Finish } from "../kit";
-import { BASE, BLACK, CAST, IRON, PAINT, REAR_R, RUBBER, STEEL, tireGeo } from "./machines";
+import { BASE, BLACK, CAST, IRON, PAINT, REAR_R, RUBBER, STEEL } from "./machines";
 import type { TractorShape } from "./machines";
 
 export const PLASTIC: Finish = { rough: 0.55 }, SILVER = "#c9ccca", DARK = "#212426", LED = "#f4f8ff";
@@ -46,21 +46,58 @@ export function slab(outline: (s: THREE.Shape) => void, thick: number, round: nu
   return g;
 }
 
-/** A guard curving over a wheel, from angle `a0` round to `a1`. */
+/** A guard curving over a wheel, from angle `a0` round to `a1`, with its edges rolled down. */
 export function arch(r: number, w: number, a0: number, a1: number, thick = 0.035): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  s.absarc(0, 0, r + thick, a0, a1, false); s.absarc(0, 0, r, a1, a0, true);
-  return new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false, curveSegments: 24 }).translate(0, 0, -w / 2);
+  const h = w / 2, e = Math.min(thick, h) * 0.5, lip = thick * 0.9, STEPS = 30, v: number[] = [], n: number[] = [];
+  // Across the guard: [out to the side, up]. Up one edge, over the top, down the other and back underneath.
+  const cut: [number, number][] = [[-h + e, r], [-h + e, r - lip], [-h, r - lip], [-h, r + thick * 0.45], [-h + e, r + thick], [h - e, r + thick], [h, r + thick * 0.45], [h, r - lip], [h - e, r - lip], [h - e, r]];
+  const put = (i: number, [z, q]: [number, number], nz: number, nr: number): void => { const a = a0 + ((a1 - a0) * i) / STEPS, c = Math.cos(a), s = Math.sin(a); v.push(c * q, s * q, z); n.push(c * nr, s * nr, nz); };
+  cut.forEach((p, j) => {
+    const q = cut[(j + 1) % cut.length]!, len = Math.hypot(q[0] - p[0], q[1] - p[1]), nz = -(q[1] - p[1]) / len, nr = (q[0] - p[0]) / len;
+    for (let i = 0; i < STEPS; i++) for (const [k, o] of [[i, p], [i + 1, q], [i, q], [i, p], [i + 1, p], [i + 1, q]] as const) put(k, o, nz, nr);
+  });
+  // Close off both ends.
+  for (const [i, s] of [[0, 1], [STEPS, -1]] as const) {
+    const a = i ? a1 : a0, face = (o: [number, number][]): void => { for (const m of i ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { const [z, q] = o[m]!; v.push(Math.cos(a) * q, Math.sin(a) * q, z); n.push(Math.sin(a) * s, -Math.cos(a) * s, 0); } };
+    face([[-h, r], [h, r], [h - e, r + thick], [-h + e, r + thick]]); face([[-h, r - lip], [-h + e, r - lip], [-h + e, r], [-h, r]]); face([[h - e, r - lip], [h, r - lip], [h, r], [h - e, r]]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3));
+  return g;
+}
+
+/**
+ * The bars of a tractor tire's tread, all in one shape. Each starts just past the middle, sweeps back as it goes out,
+ * and wraps down over the shoulder. The middle of each V meets the ground first, so mud is pushed out to the sides.
+ */
+function tread(r: number, w: number, lugs: number, bite: number, deep: number): THREE.BufferGeometry {
+  const h = w / 2, wide = 0.026 * bite, v: number[] = [];
+  // Along one bar: [out from the middle, how high its top is, how far down its foot goes, how wide].
+  const run: [number, number, number, number][] = [[-0.07, r, 1.3, 0.85], [0.3, r * 0.998, 1.3, 1], [0.64, r * 0.988, 1.5, 1.08], [0.9, r * 0.958, 1.6, 1.15], [1.035, r * 0.875, 1.6, 1.1]];
+  for (const s of [1, -1]) for (let i = 0; i < lugs; i++) {
+    const turn = ((i + (s > 0 ? 0 : 0.5)) / lugs) * Math.PI * 2;
+    const rings = run.map(([f, top, foot, fat]) => {
+      const back = turn + (Math.max(0, f) * h * (1.05 - 0.3 * f)) / r;
+      // Foot, top, top, foot: the sides slope, as molded rubber does.
+      return ([[-1.5, top - deep * foot], [-0.85, top], [0.85, top], [1.5, top - deep * foot]] as const).map(([side, q]) => { const a = back + (side * wide * fat) / r; return [Math.cos(a) * q, Math.sin(a) * q, s * (q === top ? f : Math.min(f, 0.93)) * h] as const; });
+    });
+    const quad = (...p: (readonly [number, number, number])[]): void => { for (const m of s > 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]) v.push(...p[m]!); };
+    for (let j = 1; j < rings.length; j++) for (let m = 0; m < 3; m++) quad(rings[j - 1]![m]!, rings[j]![m]!, rings[j]![m + 1]!, rings[j - 1]![m + 1]!);
+    const [a, z] = [rings[0]!, rings[rings.length - 1]!];
+    quad(a[0]!, a[1]!, a[2]!, a[3]!); quad(z[3]!, z[2]!, z[1]!, z[0]!);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals();
+  return g;
 }
 
 /** A wide radial tire on a steel rim. `bite` is how big and deep the lugs are. */
 export function radial(mat: THREE.Material, side: 1 | -1, r: number, w: number, rim: string, lugs = 20, bite = 1): THREE.Mesh {
-  const k = new Kit(31), inner = r * 0.6;
-  k.add(tireGeo(r - 0.035 * bite, w, inner), "#1f2021", {}, RUBBER);
-  for (let i = 0; i < lugs; i++) for (const s of [1, -1] as const) {
-    const g = new THREE.BoxGeometry(0.055 * bite, 0.07 * bite, w * 0.62).rotateY(s * 0.75).translate(0, r - 0.034 * bite, s * w * 0.245).rotateZ(((i + (s > 0 ? 0 : 0.5)) / lugs) * Math.PI * 2);
-    k.add(g, "#232425", {}, RUBBER, 0.1);
-  }
+  const k = new Kit(31), inner = r * 0.6, h = w / 2, deep = 0.042 * bite, c = r - deep;
+  // The casing: nearly flat across the top, round at the shoulder, and bulging at the sides.
+  const half: [number, number][] = [[inner, 0.62], [inner + 0.03, 0.84], [inner + (c - inner) * 0.3, 0.97], [inner + (c - inner) * 0.55, 1], [inner + (c - inner) * 0.78, 0.97], [c * 0.955, 0.88], [c * 0.985, 0.7], [c * 0.997, 0.4]];
+  const all = [...half.map(([q, z]) => new THREE.Vector2(q, -z * h)), new THREE.Vector2(c, 0), ...half.map(([q, z]) => new THREE.Vector2(q, z * h)).reverse()];
+  k.add(new THREE.LatheGeometry(all, 44).rotateX(Math.PI / 2), "#1b1c1d", {}, RUBBER).add(tread(r, w, lugs, bite, deep), "#262728", {}, RUBBER);
   // A deep rim with the center set well in, and holes round it.
   const face: [number, number][] = [[0.001, 0.02], [inner * 0.42, 0.02], [inner * 0.5, -0.03], [inner * 0.86, -0.05], [inner * 0.92, w * 0.3], [inner * 1.03, w * 0.36], [inner * 1.03, w * 0.3]];
   for (const s of [1, -1]) k.add(new THREE.LatheGeometry(face.map(([a, b]) => new THREE.Vector2(a, b)), 36).rotateX(Math.PI / 2), rim, { rot: [s * side > 0 ? 0 : Math.PI, 0, 0] }, { metal: 0.35, rough: 0.35 });
@@ -117,7 +154,7 @@ export function tractorShape(mat: THREE.Material): TractorShape {
   // Back end: linkage tower, drawbar, hoses and the slow-vehicle sign.
   k.box(0.14, 0.36, 0.34, CAST, { at: [-0.42, 1.02, 0] }, IRON).box(0.75, 0.06, 0.09, CAST, { at: [-0.5, 0.42, 0] }, IRON).tube(0.03, 0.03, 0.2, "#aaaaa6", { at: [-0.45, 0.72, 0], rot: [0, 0, Math.PI / 2] }, STEEL);
   for (let i = 0; i < 4; i++) k.tube(0.025, 0.025, 0.06, ["#b3261a", "#2f6f9f", "#3e7a45", "#d9a032"][i]!, { at: [-0.51, 1.1, -0.12 + i * 0.08], rot: [0, 0, Math.PI / 2] }, { rough: 0.4 }, 8);
-  k.add(new THREE.CylinderGeometry(0.17, 0.17, 0.015, 3), "#ee5a1c", { at: [-0.56, 1.52, 0.3], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
+  k.add(new THREE.CylinderGeometry(0.17, 0.17, 0.015, 3).rotateY(Math.PI / 2), "#ee5a1c", { at: [-0.56, 1.52, 0.3], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
 
   const steering = new Kit().add(new THREE.TorusGeometry(0.17, 0.018, 8, 26), BLACK, {}, { rough: 0.5 }).box(0.32, 0.02, 0.014, BLACK).tube(0.045, 0.045, 0.03, BLACK, { rot: [Math.PI / 2, 0, 0] }).build(mat);
   const col = new THREE.Group(), tilt = new THREE.Group();
@@ -174,6 +211,6 @@ export function combineShape(k: Kit): THREE.Mesh {
   for (let i = 0; i < 5; i++) k.box(0.42, 0.03, 0.16, "#3f4447", { at: [1.44 - i * 0.02, 0.62 + i * 0.32, -1.61 + i * 0.02] }, IRON);
   k.bar([0, 3.0, -1.5], [1.1, 3.0, -1.5], 0.022, DARK, IRON).bar([0, 3.0, -1.5], [0, 2.1, -1.5], 0.022, DARK, IRON).bar([1.1, 3.0, -1.5], [1.1, 2.1, -1.5], 0.022, DARK, IRON);
   k.box(0.16, 0.16, 1.9, CAST, { at: [-4.2, 0.66, 0] }, IRON).box(0.5, 0.4, 0.3, CAST, { at: [-4.2, 0.9, 0] }, IRON);
-  k.add(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 3), "#ee5a1c", { at: [-5.78, 2.35, 0.5], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
+  k.add(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 3).rotateY(Math.PI / 2), "#ee5a1c", { at: [-5.78, 2.35, 0.5], rot: [0, 0, Math.PI / 2] }, { rough: 0.5 });
   return loft(rows);
 }
