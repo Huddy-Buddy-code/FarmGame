@@ -137,7 +137,7 @@ Moving the view must stay smooth at every zoom. The graphics card is the limit, 
 - `Crowd` in `seen.ts` does the same for things standing all over the land (the woods, weeds along walls), nearest first, and `parts` for big welded shapes that never move (fences, the yard's trees). Give either a new one of its kind.
 - Grass is drawn with fewer, wider blades once they're finer than a pixel (`thinGrass` in `scenery.ts`).
 - The shade under trees is redrawn a batch a frame (`treeshade.ts`), into a spare picture that's swapped in when it's whole.
-- `pace.ts` times the card and eases the sharpness of the land, down to 70%, when a frame won't fit in one refresh of the screen. It's a safety net: a change that leans on it is too slow. Measure at full sharpness.
+- `pace.ts` eases the sharpness of the land, down to 70%, when frames keep coming late and the card is why. Late frames decide it, not the card's timer: with the screen setting the pace, the timer counts waiting as work and reads about 6.8 ms on a half-idle card. To time the card properly, turn the browser's frame limit off. It's a safety net: a change that leans on it is too slow. Measure at full sharpness.
 - **Run speed test** in the Testing menu flies over the cattle, the yard and a field at six heights, at full sharpness, and gives frames a second and the card's time at each.
 - Counting triangles and draws (`renderer.info`) needs no graphics card, so it works in a cloud copy. Times from there mean nothing for a real card.
 - Lamps share a fixed set of lights (`Spots` in `lights.ts`). Never add a light with a machine: a different number of lights makes the card rebuild every shader, which froze the game for seconds.
