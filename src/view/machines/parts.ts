@@ -1,7 +1,8 @@
-/** Parts for the grain haulers: a box with shaped sides and rounded corners, and ribbed tires. */
+/** Parts the implements and trailers share: shaped boxes, ribbed tires, disc blades, drawbar ends, jacks and fold rams. */
 import * as THREE from "three";
 import { Kit } from "../kit";
 import { CAST, IRON, RUBBER, STEEL } from "./machines";
+import { DARK, SILVER } from "./shapes";
 
 /** The box's outline at one height: back, front, left, right, and how round its corners are. */
 export interface Ring { y: number; x0: number; x1: number; z0: number; z1: number; r: number }
@@ -69,4 +70,65 @@ export function ribbed(k: Kit, side: 1 | -1, r: number, w: number, rim: string, 
   k.add(new THREE.CylinderGeometry(inner * 0.24, inner * 0.3, 0.1, 16).rotateX(Math.PI / 2).translate(0, 0, side * 0.05), CAST, { at }, IRON)
     .add(new THREE.CylinderGeometry(inner * 0.13, inner * 0.13, 0.08, 12).rotateX(Math.PI / 2).translate(0, 0, side * 0.11), rim, { at }, RIM);
   for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; k.add(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 6).rotateX(Math.PI / 2).translate(Math.cos(a) * inner * 0.41, Math.sin(a) * inner * 0.41, side * 0.045), "#8b8b86", { at }, STEEL); }
+}
+
+/** A disc blade, notched round the rim or plain. `dish` is how far its middle sits back from its edge, and which way. */
+export function blade(r: number, notches: number, dish: number): THREE.BufferGeometry {
+  // The rim, as [angle, out from the middle].
+  const step = (Math.PI * 2) / (notches || 20), rim = Array.from({ length: notches || 20 }, (_, i) => i).flatMap((i): [number, number][] =>
+    notches ? ([[0, r], [0.33, r], [0.66, r], [0.74, r * 0.84], [0.92, r * 0.84]] as const).map(([f, q]) => [(i + f) * step, q]) : [[i * step, r]]);
+  const n = rim.length, v = [0, 0, dish], idx: number[] = [];
+  // A ring part way out, then the rim, so it curves like a saucer.
+  for (const edge of [false, true]) for (const [a, q] of rim) { const d = edge ? q : r * 0.55; v.push(Math.cos(a) * d, Math.sin(a) * d, dish * (1 - (d / r) ** 2)); }
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; idx.push(0, 1 + i, 1 + j, 1 + i, 1 + n + i, 1 + n + j, 1 + i, 1 + n + j, 1 + j); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The front of a drawbar at height `y`: the clevis and pin that go over the tractor's hitch, and two safety chains. */
+export function drawbarEnd(k: Kit, y = 0.58): void {
+  for (const s of [1, -1]) k.box(0.26, 0.03, 0.16, CAST, { at: [-0.68, y + s * 0.07, 0] }, IRON).bar([-1.0, y - 0.06, s * 0.07], [-0.78, y - 0.2, s * 0.15], 0.012, DARK, IRON).bar([-0.78, y - 0.2, s * 0.15], [-0.56, y - 0.04, s * 0.08], 0.012, DARK, IRON);
+  k.tube(0.032, 0.032, 0.24, "#8b8b86", { at: [-0.62, y + 0.02, 0] }, STEEL);
+}
+
+/** A drawbar jack: its leg holds the tongue up while parked, and swings forward out of the way once it's hitched. */
+export class Jack {
+  readonly group = new THREE.Group();
+  private swing: number;
+
+  constructor(mat: THREE.Material, x: number, private readonly y: number, z: number, hitched: boolean) {
+    this.group.add(new Kit(110).bar([0, 0, 0], [0, 0.04 - y, 0], 0.05, CAST, IRON).box(0.2, 0.035, 0.18, CAST, { at: [0, 0.04 - y, 0] }, IRON).box(0.13, 0.12, 0.12, DARK, {}, IRON).bar([0, 0.07, 0], [0, 0.07, 0.18], 0.012, CAST, IRON).build(mat));
+    this.group.position.set(x, y, z); this.swing = hitched ? Math.PI / 2 : 0;
+  }
+
+  /** `rise` is how much higher than built the mount now sits, and `tilt` the slope of the tongue it's on. */
+  update(dt: number, hitched: boolean, rise = 0, tilt = 0): void {
+    this.swing = THREE.MathUtils.clamp(this.swing + (hitched ? dt : -dt) * 1.3, 0, Math.PI / 2);
+    this.group.position.y = this.y + rise; this.group.scale.y = this.group.position.y / this.y;
+    this.group.rotation.z = this.swing - tilt * (this.swing / (Math.PI / 2));
+  }
+}
+
+const ALONG = new THREE.Vector3(1, 0, 0), REACH = new THREE.Vector3();
+
+/** A hydraulic ram that pivots at `from` and pulls on a lug at `lug` on a folding wing. Call `aim` once the wing has turned. */
+export class Ram {
+  readonly group = new THREE.Group();
+  private readonly rod: THREE.Mesh;
+  private readonly lug: THREE.Vector3;
+
+  constructor(mat: THREE.Material, from: At, lug: At, private readonly barrel: number, r = 0.06) {
+    this.rod = new Kit(111).bar([0, 0, 0], [1, 0, 0], r * 0.58, SILVER, STEEL).build(mat);
+    this.rod.position.x = barrel - 0.05; this.group.position.set(...from); this.lug = new THREE.Vector3(...lug);
+    this.group.add(new Kit(112).bar([0, 0, 0], [barrel, 0, 0], r, "#2b2e30", IRON).build(mat), this.rod);
+  }
+
+  /** `wing` has to share the ram's parent. */
+  aim(wing: THREE.Object3D): void {
+    const reach = REACH.copy(this.lug).applyQuaternion(wing.quaternion).add(wing.position).sub(this.group.position), length = reach.length();
+    this.group.quaternion.setFromUnitVectors(ALONG, reach.divideScalar(length)); this.rod.scale.x = Math.max(0.05, length - this.barrel + 0.05);
+  }
 }

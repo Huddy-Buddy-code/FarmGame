@@ -35,14 +35,14 @@ export interface Machine {
 }
 
 /** A tire's cross-section spun into a ring lying along z. */
-export function tireGeo(r: number, w: number, inner: number): THREE.BufferGeometry {
+export function tireGeo(r: number, w: number, inner: number, sides = 40): THREE.BufferGeometry {
   const h = w / 2, sh = r * 0.93;
   const p = [[inner, -h * 0.62], [inner + 0.03, -h * 0.86], [(inner + sh) / 2, -h * 1.02], [sh, -h * 0.88], [r * 0.985, -h * 0.5], [r, 0], [r * 0.985, h * 0.5], [sh, h * 0.88], [(inner + sh) / 2, h * 1.02], [inner + 0.03, h * 0.86], [inner, h * 0.62]];
-  return new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)), 40).rotateX(Math.PI / 2);
+  return new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)), sides).rotateX(Math.PI / 2);
 }
-export function dishGeo(r: number, depth: number): THREE.BufferGeometry {
+export function dishGeo(r: number, depth: number, sides = 36): THREE.BufferGeometry {
   const p = [[0.001, depth * 0.2], [r * 0.32, depth * 0.2], [r * 0.42, -depth * 0.25], [r * 0.8, -depth * 0.35], [r * 0.9, depth * 0.55], [r * 1.02, depth * 0.62], [r * 1.02, depth * 0.45]];
-  return new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)), 36).rotateX(Math.PI / 2);
+  return new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)), sides).rotateX(Math.PI / 2);
 }
 
 /** The tractor's name, painted on the side of the hood. */
