@@ -6,7 +6,8 @@ import { wrapPi } from "../../game/driving/dubins";
 import type { Tool } from "../../game/machines/tractor";
 import { Kit, MachineSkin } from "../kit";
 import type { Finish } from "../kit";
-import { BLACK, CAST, IRON, PAINT, RUBBER, SCALE, STEEL, moldboard, tireGeo } from "./machines";
+import { BLACK, CAST, IRON, PAINT, SCALE, STEEL, moldboard, plowShare } from "./machines";
+import { ribbed } from "./parts";
 import type { TractorShape } from "./machines";
 import { DARK, LED, PLASTIC, SILVER, arch, loft, posts, radial, slab } from "./shapes";
 import type { Rows } from "./shapes";
@@ -204,9 +205,15 @@ export class BigPlowModel {
       const [x, z] = at(i), put = (g: THREE.BufferGeometry, hex: string, f: Finish): void => { g.translate(x, 0, s * z); k.add(s > 0 ? g : g.rotateX(Math.PI), hex, {}, f, 0.05); };
       put(new THREE.BoxGeometry(0.15, 0.56, 0.07).rotateZ(0.2).translate(-0.06, -0.32, 0), "#ffffff", PAINT);
       put(blade.clone().translate(0, -0.93, 0), "#b9bbbd", { metal: 0.95, rough: 0.2 });
-      put(new THREE.BoxGeometry(0.5, 0.06, 0.12).rotateY(0.4).translate(0.12, -0.93, -0.12), "#8f9294", STEEL);
-      put(new THREE.CylinderGeometry(0.2, 0.2, 0.014, 26).rotateX(Math.PI / 2).translate(0.48, -0.62, -0.14), "#a7aaac", STEEL);
-      put(new THREE.BoxGeometry(0.045, 0.46, 0.045).translate(0.48, -0.32, -0.11), "#ffffff", PAINT);
+      put(plowShare().scale(1.18, 1.3, 1.18).translate(0, -0.91, 0), "#8f9294", STEEL);
+      put(new THREE.BoxGeometry(0.06, 0.5, 0.035).rotateZ(0.385).translate(0.18, -0.66, -0.2), "#8f9294", STEEL);
+      put(new THREE.BoxGeometry(0.4, 0.04, 0.035).rotateY(0.48).translate(-0.32, -0.62, 0.1), "#2b2e30", IRON);
+      put(new THREE.CylinderGeometry(0.21, 0.21, 0.012, 28).rotateX(Math.PI / 2).translate(0.48, -0.62, -0.14), "#a7aaac", STEEL);
+      put(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 10).rotateX(Math.PI / 2).translate(0.48, -0.62, -0.14), CAST, IRON);
+      // A fork over the coulter, on its stalk.
+      for (const f of [-0.19, -0.09]) put(new THREE.BoxGeometry(0.035, 0.27, 0.012).translate(0.48, -0.5, f), "#2b2e30", IRON);
+      put(new THREE.BoxGeometry(0.08, 0.05, 0.13).translate(0.48, -0.37, -0.14), "#2b2e30", IRON);
+      put(new THREE.BoxGeometry(0.055, 0.3, 0.055).translate(0.48, -0.22, -0.11), "#ffffff", PAINT);
       // A trip spring on each leg, for rocks.
       put(new THREE.CylinderGeometry(0.055, 0.055, 0.4, 10).rotateZ(Math.PI / 2).translate(-0.3, -0.16, 0), DARK, IRON);
       put(new THREE.CylinderGeometry(0.028, 0.028, 0.2, 8).rotateZ(Math.PI / 2).translate(-0.05, -0.16, 0), SILVER, STEEL);
@@ -216,7 +223,7 @@ export class BigPlowModel {
 
     // Road wheels, out behind on a pair of arms that swing up out of the way in the field.
     const c = new Kit(74);
-    for (const s of [1, -1]) c.bar([0, 0, s * 0.2], [-ARM, 0, s * 0.62], 0.055, "#ffffff", PAINT).add(tireGeo(WHEEL, 0.32, 0.22), "#1f2021", { at: [-ARM, 0, s * 0.86] }, RUBBER).tube(0.23, 0.23, 0.2, SILVER, { at: [-ARM, 0, s * 0.86], rot: [Math.PI / 2, 0, 0] }, STEEL);
+    for (const s of [1, -1] as const) { c.bar([0, 0, s * 0.2], [-ARM, 0, s * 0.62], 0.055, "#ffffff", PAINT).bar([-ARM, 0, s * 0.62], [-ARM, 0, s * 0.82], 0.045, CAST, IRON); ribbed(c, s, WHEEL, 0.34, SILVER, [-ARM, 0, s * 0.86]); }
     c.tube(0.05, 0.05, 1.6, CAST, { at: [-ARM, 0, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
     this.cart.add(c.build(mat));
 

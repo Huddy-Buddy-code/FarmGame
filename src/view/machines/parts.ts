@@ -47,24 +47,26 @@ export function within(rings: Ring[], y: number): [number, number, number, numbe
   return [at(a.x0, b.x0), at(a.x1, b.x1), at(a.z0, b.z0), at(a.z1, b.z1)];
 }
 
-/** A ribbed tire's casing, `z` along the axle from where the wheel is built. */
-export function casing(k: Kit, r: number, w: number, z = 0, sides = 32): void {
+type At = [number, number, number];
+
+/** A ribbed tire's casing round `at`, with its axle along z. */
+export function casing(k: Kit, r: number, w: number, at: At = [0, 0, 0], sides = 32): void {
   const h = w / 2, inner = r * 0.58, groove = r - Math.min(0.03, r * 0.055);
   // Across half of it: [out from the axle, across]. A corner listed twice stays sharp.
   const wall: [number, number][] = [[inner, -0.7], [inner + 0.02, -0.86], [inner + (r - inner) * 0.4, -1], [r * 0.93, -0.97], [r * 0.975, -0.86], [r * 0.995, -0.72]];
   const tread = [-0.4, 0, 0.4].flatMap((c): [number, number][] => [[r, c - 0.08], [r, c - 0.08], [groove, c - 0.06], [groove, c - 0.06], [groove, c + 0.06], [groove, c + 0.06], [r, c + 0.08], [r, c + 0.08]]);
   const all = [...wall, ...tread, ...wall.map(([q, a]): [number, number] => [q, -a]).reverse()];
-  k.add(new THREE.LatheGeometry(all.map(([q, a]) => new THREE.Vector2(q, a * h)), sides).rotateX(Math.PI / 2).translate(0, 0, z), "#1d1e1f", {}, RUBBER);
+  k.add(new THREE.LatheGeometry(all.map(([q, a]) => new THREE.Vector2(q, a * h)), sides).rotateX(Math.PI / 2), "#1d1e1f", { at }, RUBBER);
 }
 
-/** A ribbed implement tire on a dished wheel, built round the origin with its axle along z. `side` is the side of the machine it's on. */
-export function ribbed(k: Kit, side: 1 | -1, r: number, w: number, rim: string, z = 0, sides = 32): void {
+/** A ribbed implement tire on a dished wheel. `side` is the side of the machine its face shows on. */
+export function ribbed(k: Kit, side: 1 | -1, r: number, w: number, rim: string, at: At = [0, 0, 0], sides = 32): void {
   const inner = r * 0.58, RIM = { metal: 0.35, rough: 0.35 };
-  casing(k, r, w, z, sides);
+  casing(k, r, w, at, sides);
   const face: [number, number][] = [[0.001, 0.02], [inner * 0.42, 0.02], [inner * 0.5, -0.03], [inner * 0.86, -0.05], [inner * 0.92, w * 0.3], [inner * 1.04, w * 0.36], [inner * 1.04, w * 0.3]];
-  for (const s of [1, -1]) k.add(new THREE.LatheGeometry(face.map(([a, b]) => new THREE.Vector2(a, b)), sides).rotateX(Math.PI / 2).rotateX(s > 0 ? 0 : Math.PI).translate(0, 0, z), rim, {}, RIM);
+  for (const s of [1, -1]) k.add(new THREE.LatheGeometry(face.map(([a, b]) => new THREE.Vector2(a, b)), sides).rotateX(Math.PI / 2).rotateX(s > 0 ? 0 : Math.PI), rim, { at }, RIM);
   // Hub, cap and lug nuts, on the side that shows.
-  k.add(new THREE.CylinderGeometry(inner * 0.24, inner * 0.3, 0.1, 16).rotateX(Math.PI / 2).translate(0, 0, z + side * 0.05), CAST, {}, IRON)
-    .add(new THREE.CylinderGeometry(inner * 0.13, inner * 0.13, 0.08, 12).rotateX(Math.PI / 2).translate(0, 0, z + side * 0.11), rim, {}, RIM);
-  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; k.add(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 6).rotateX(Math.PI / 2).translate(Math.cos(a) * inner * 0.41, Math.sin(a) * inner * 0.41, z + side * 0.045), "#8b8b86", {}, STEEL); }
+  k.add(new THREE.CylinderGeometry(inner * 0.24, inner * 0.3, 0.1, 16).rotateX(Math.PI / 2).translate(0, 0, side * 0.05), CAST, { at }, IRON)
+    .add(new THREE.CylinderGeometry(inner * 0.13, inner * 0.13, 0.08, 12).rotateX(Math.PI / 2).translate(0, 0, side * 0.11), rim, { at }, RIM);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; k.add(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 6).rotateX(Math.PI / 2).translate(Math.cos(a) * inner * 0.41, Math.sin(a) * inner * 0.41, side * 0.045), "#8b8b86", { at }, STEEL); }
 }

@@ -10,6 +10,7 @@ import type { LampPlan } from "./lights";
 import type { Tool, Tractor } from "../../game/machines/tractor";
 import { Kit, MachineSkin, propMaterial } from "../kit";
 import type { Finish } from "../kit";
+import { ribbed } from "./parts";
 
 export const SCALE = 1.3;
 export const REAR_R = 0.84, BASE = 2.3;
@@ -188,14 +189,14 @@ export class TractorModel implements Machine {
   }
 }
 
-/** One plow bottom: the curved steel that lifts and rolls the soil. */
+/** A moldboard: a plate that twists from the point up and over to throw the furrow. Its front edge rakes back, and the tail runs long, rounded at the top. */
 export function moldboard(): THREE.BufferGeometry {
-  const N = 8, M = 6, v: number[] = [], idx: number[] = [];
+  const N = 12, M = 8, v: number[] = [], idx: number[] = [];
   for (let i = 0; i <= N; i++) for (let j = 0; j <= M; j++) {
-    const u = i / N, h = j / M;
+    const u = i / N, h = j / M, front = 0.24 - 0.17 * h, back = -0.42 - 0.22 * h + 0.16 * h ** 6;
     // Twists from flat-forward at the point to leaning over at the tail.
     const twist = u * 1.05;
-    v.push(0.22 - u * 0.72, h * 0.42 * Math.cos(twist * h) + 0.02, -0.17 + u * 0.36 + Math.sin(twist * h * 1.3) * 0.26 * h);
+    v.push(front + (back - front) * u, h * (0.4 + 0.09 * u) * Math.cos(twist * h) + 0.02, -0.17 + u * 0.36 + Math.sin(twist * h * 1.3) * 0.26 * h);
   }
   for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a = i * (M + 1) + j, b = a + M + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
   const g = new THREE.BufferGeometry();
@@ -203,6 +204,14 @@ export function moldboard(): THREE.BufferGeometry {
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
+}
+
+/** The share under it: a flat pointed blade that leads in along the furrow wall and cuts back across. */
+export function plowShare(): THREE.BufferGeometry {
+  const o = new THREE.Shape();
+  // Seen from above: along x, then across.
+  o.moveTo(0.46, -0.215); o.lineTo(-0.2, 0.1); o.lineTo(-0.27, 0.02); o.lineTo(0.14, -0.215); o.closePath();
+  return new THREE.ExtrudeGeometry(o, { depth: 0.032, bevelEnabled: false }).rotateX(Math.PI / 2);
 }
 
 export class PlowModel {
@@ -253,20 +262,32 @@ export class PlowModel {
       };
       // Clamp on the beam, and a curved leg down to the frog behind the board.
       put(new THREE.BoxGeometry(0.24, 0.1, 0.24).rotateY(slant).translate(-0.03, -0.09, 0), "#2b2e30", IRON);
-      put(plate([[0.09, -0.06], [-0.13, -0.06], [-0.2, -0.3], [-0.2, -0.62], [-0.1, -0.76], [0.08, -0.76], [0, -0.6], [-0.02, -0.34]], 0.055), "#ffffff", PAINT);
-      put(blade.clone().translate(0, -0.79, 0), "#b9bbbd", { metal: 0.95, rough: 0.2 });
-      put(new THREE.BoxGeometry(0.3, 0.16, 0.035).translate(-0.12, -0.66, 0.03), CAST, IRON);
-      put(new THREE.BoxGeometry(0.5, 0.045, 0.12).rotateY(0.4).translate(0.06, -0.795, -0.08), "#8f9294", STEEL);
-      put(new THREE.BoxGeometry(0.2, 0.05, 0.07).rotateZ(-0.12).translate(0.33, -0.81, -0.19), "#6d7072", STEEL);
-      put(new THREE.BoxGeometry(0.62, 0.11, 0.03).translate(-0.24, -0.74, -0.18), "#8f9294", STEEL);
+      put(plate([[0.09, -0.06], [-0.13, -0.06], [-0.2, -0.3], [-0.2, -0.62], [-0.1, -0.76], [0.08, -0.76], [0, -0.6], [-0.02, -0.34]], 0.055).translate(0, 0, -0.05), "#ffffff", PAINT);
+      put(blade.clone().translate(0, -0.79, 0.05), "#b9bbbd", { metal: 0.95, rough: 0.2 });
+      put(new THREE.BoxGeometry(0.28, 0.13, 0.03).rotateY(0.46).translate(-0.135, -0.67, 0.025), CAST, IRON);
+      put(plowShare().translate(0, -0.775, 0.045), "#8f9294", STEEL);
+      // The wear strip down the front of the board, a stay to its tail, and the shear bolt in the leg.
+      put(new THREE.BoxGeometry(0.05, 0.43, 0.03).rotateZ(0.4).translate(0.155, -0.57, -0.12), "#8f9294", STEEL);
+      put(new THREE.BoxGeometry(0.34, 0.035, 0.03).rotateY(0.48).translate(-0.27, -0.52, 0.13), "#2b2e30", IRON);
+      put(new THREE.CylinderGeometry(0.03, 0.03, 0.11, 8).rotateX(Math.PI / 2).translate(-0.06, -0.17, 0), "#b4b7b9", STEEL);
+      put(new THREE.BoxGeometry(0.2, 0.05, 0.07).rotateZ(-0.12).translate(0.33, -0.81, -0.145), "#6d7072", STEEL);
+      put(new THREE.BoxGeometry(0.44, 0.08, 0.03).translate(-0.17, -0.755, -0.14), "#6d7072", STEEL);
       // Skimmer: a small board running ahead that turns the trash under first.
-      put(blade.clone().scale(0.5, 0.5, 0.5).translate(0.42, -0.62, 0.0), "#a7aaac", { metal: 0.95, rough: 0.25 });
-      put(new THREE.BoxGeometry(0.045, 0.5, 0.045).rotateZ(-0.25).translate(0.32, -0.3, 0.02), "#ffffff", PAINT);
+      put(blade.clone().scale(0.52, 0.52, 0.52).translate(0.42, -0.63, 0.0), "#a7aaac", { metal: 0.95, rough: 0.25 });
+      put(plowShare().scale(0.52, 1, 0.52).translate(0.42, -0.62, 0), "#8f9294", STEEL);
+      put(new THREE.BoxGeometry(0.055, 0.52, 0.04).rotateZ(-0.25).translate(0.32, -0.3, 0.02), "#ffffff", PAINT);
+      put(new THREE.BoxGeometry(0.1, 0.15, 0.2).translate(0.25, -0.05, 0.03), "#2b2e30", IRON);
     }
     // One coulter, cutting the last furrow's wall clean, and the depth wheel.
-    for (const s of [1, -1]) k.tube(0.2, 0.2, 0.012, "#a7aaac", { at: [b[0] + 0.32, s * -0.56, s * (b[2] - 0.2)], rot: [Math.PI / 2, 0, 0] }, STEEL, 26).tube(0.05, 0.05, 0.07, CAST, { at: [b[0] + 0.32, s * -0.56, s * (b[2] - 0.2)], rot: [Math.PI / 2, 0, 0] }, IRON).bar([b[0] + 0.32, s * -0.56, s * (b[2] - 0.24)], [b[0] + 0.12, s * -0.1, s * (b[2] - 0.12)], 0.024, "#ffffff", PAINT);
+    for (const s of [1, -1]) {
+      const cx = b[0] + 0.36, cy = s * -0.56, cz = b[2] - 0.2;
+      k.tube(0.22, 0.22, 0.012, "#a7aaac", { at: [cx, cy, cz], rot: [Math.PI / 2, 0, 0] }, STEEL, 30).tube(0.055, 0.055, 0.09, CAST, { at: [cx, cy, cz], rot: [Math.PI / 2, 0, 0] }, IRON);
+      // A fork over the disc, on a stalk down from the beam.
+      for (const f of [-0.055, 0.055]) k.bar([cx, cy, cz + f], [cx - 0.04, s * -0.28, cz + f], 0.018, "#2b2e30", IRON);
+      k.box(0.09, 0.05, 0.16, "#2b2e30", { at: [cx - 0.04, s * -0.28, cz] }, IRON).bar([cx - 0.04, s * -0.28, cz], [b[0] + 0.1, s * -0.08, b[2] - 0.08], 0.03, "#ffffff", PAINT);
+    }
     const wx = b[0] - 0.56, wz = b[2] + 0.04;
-    k.add(tireGeo(0.3, 0.2, 0.16), "#222223", { at: [wx, -0.42, wz] }, RUBBER).add(dishGeo(0.165, 0.08), CREAM, { at: [wx, -0.42, wz] }, { metal: 0.3, rough: 0.4 }).add(dishGeo(0.165, 0.08), CREAM, { at: [wx, -0.42, wz], rot: [0, Math.PI, 0] }, { metal: 0.3, rough: 0.4 });
+    ribbed(k, -1, 0.3, 0.19, CREAM, [wx, -0.42, wz]);
     k.bar([b[0] - 0.14, 0, b[2] + 0.2], [wx, -0.42, wz + 0.16], 0.036, "#ffffff", PAINT).bar([wx, -0.42, wz + 0.16], [wx, -0.42, wz], 0.03, CAST, IRON).bar([b[0] - 0.1, 0.12, b[2] + 0.2], [wx + 0.14, -0.26, wz + 0.17], 0.02, SILVER_, STEEL);
     k.box(0.03, 0.09, 0.3, "#b3261a", { at: [b[0] - 0.26, 0.02, b[2] + 0.1] }, { rough: 0.25 });
     this.roller.add(k.build(mat));

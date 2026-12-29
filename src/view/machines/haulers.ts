@@ -167,8 +167,8 @@ export class TrailerModel {
       // Duals: two tires to a side on each axle, turning together.
       for (const x of [-0.72, 0.34]) {
         const wheel = new Kit(162);
-        ribbed(wheel, s as 1 | -1, R, 0.27, SILVER, s * 1.04, 24);
-        casing(wheel, R, 0.27, s * 0.72, 24);
+        ribbed(wheel, s as 1 | -1, R, 0.27, SILVER, [0, 0, s * 1.04], 24);
+        casing(wheel, R, 0.27, [0, 0, s * 0.72], 24);
         const w = wheel.build(mat); w.position.set(x, R, 0); this.wheels.push(w); this.root.add(w);
       }
     }

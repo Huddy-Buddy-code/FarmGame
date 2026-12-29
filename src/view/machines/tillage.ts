@@ -1,5 +1,6 @@
 /** Tools for working ground and sowing wheat: the disc, the old box drill, and the big air drill. */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { stand } from "../land/relief";
 import { RIGS } from "../../game/config";
 import { wrapPi } from "../../game/driving/dubins";
@@ -9,17 +10,26 @@ import type { Finish } from "../kit";
 import { BLACK, CAST, IRON, PAINT, RUBBER, SCALE, STEEL, dishGeo, tireGeo } from "./machines";
 import { DARK, PLASTIC, SILVER, slab } from "./shapes";
 import { slowSign } from "./sign";
+import { ribbed } from "./parts";
 
 const lerp = THREE.MathUtils.lerp, smooth = THREE.MathUtils.smoothstep, ease = (t: number): number => t * t * (3 - 2 * t);
 export const ORANGE = "#e2580f", GLOSS: Finish = { rough: 0.25 }, POLY: Finish = { rough: 0.38 };
 const REFLECT: Finish = { rough: 0.2 };
 
-/** A dished disc blade, notched round the rim or plain. */
-function blade(r: number, notches: number): THREE.BufferGeometry {
-  const s = new THREE.Shape(), n = notches || 1, step = (Math.PI * 2) / n;
-  if (!notches) s.absarc(0, 0, r, 0, Math.PI * 2, false);
-  else for (let i = 0; i < n; i++) for (const [f, at] of [[0, r], [0.33, r], [0.66, r], [0.74, r * 0.84], [0.92, r * 0.84]] as const) { const a = (i + f) * step, x = Math.cos(a) * at, y = Math.sin(a) * at; if (i || f) s.lineTo(x, y); else s.moveTo(x, y); }
-  return new THREE.ExtrudeGeometry(s, { depth: 0.01, bevelEnabled: false, curveSegments: 20 });
+/** A disc blade, notched round the rim or plain. `dish` is how far its middle sits back from its edge, and which way. */
+function blade(r: number, notches: number, dish: number): THREE.BufferGeometry {
+  // The rim, as [angle, out from the middle].
+  const step = (Math.PI * 2) / (notches || 20), rim = Array.from({ length: notches || 20 }, (_, i) => i).flatMap((i): [number, number][] =>
+    notches ? ([[0, r], [0.33, r], [0.66, r], [0.74, r * 0.84], [0.92, r * 0.84]] as const).map(([f, q]) => [(i + f) * step, q]) : [[i * step, r]]);
+  const n = rim.length, v = [0, 0, dish], idx: number[] = [];
+  // A ring part way out, then the rim, so it curves like a saucer.
+  for (const edge of [false, true]) for (const [a, q] of rim) { const d = edge ? q : r * 0.55; v.push(Math.cos(a) * d, Math.sin(a) * d, dish * (1 - (d / r) ** 2)); }
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; idx.push(0, 1 + i, 1 + j, 1 + i, 1 + n + i, 1 + n + j, 1 + i, 1 + n + j, 1 + j); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
 }
 
 /** The slow-vehicle sign, tail reflectors and warning stripes for the back of anything wide. */
@@ -32,33 +42,52 @@ export function rear(k: Kit, x: number, y: number, z: number): void {
 
 /** One stretch of disc, `long` meters out from its hinge: two ranks of blades, angled against each other, and a leveling harrow behind. */
 function discPart(mat: THREE.Material, z0: number, z1: number, yaw: (z: number) => number): { group: THREE.Group; gangs: THREE.Mesh[] } {
-  const group = new THREE.Group(), gangs: THREE.Mesh[] = [], k = new Kit(101), mid = (z0 + z1) / 2, long = z1 - z0;
+  const group = new THREE.Group(), gangs: THREE.Mesh[] = [], still: THREE.BufferGeometry[] = [], k = new Kit(101), mid = (z0 + z1) / 2, long = z1 - z0;
   for (const [x, notched] of [[1.15, true], [-0.95, false]] as const) {
     k.box(0.15, 0.15, long, "#ffffff", { at: [x, 0.52, mid] }, PAINT);
     const n = Math.max(1, Math.round(long / 1.6)), each = long / n;
     for (let i = 0; i < n; i++) {
-      const c = z0 + (i + 0.5) * each, turn = yaw(c) * (notched ? 1 : -1), g = new THREE.Group(), b = new Kit(102), a = new Kit(103), blades = Math.round(each / 0.23);
-      for (let j = 0; j < blades; j++) { const z = (j - (blades - 1) / 2) * 0.23; b.add(blade(0.31, notched ? 10 : 0), "#a7aaac", { at: [0, 0, z] }, STEEL, 0.06).tube(0.055, 0.055, 0.21, CAST, { at: [0, 0, z], rot: [Math.PI / 2, 0, 0] }, IRON, 8); }
+      const c = z0 + (i + 0.5) * each, turn = yaw(c) * (notched ? 1 : -1), b = new Kit(102), a = new Kit(103), blades = Math.round(each / 0.23);
+      // The front rank throws the ground out and the back one brings it in, so they're dished opposite ways.
+      const dish = 0.055 * (c > 0 ? 1 : -1) * (notched ? -1 : 1);
+      for (let j = 0; j < blades; j++) { const z = (j - (blades - 1) / 2) * 0.23; b.add(blade(0.31, notched ? 10 : 0, dish), "#a7aaac", { at: [0, 0, z] }, STEEL, 0.06).tube(0.055, 0.055, 0.21, CAST, { at: [0, 0, z], rot: [Math.PI / 2, 0, 0] }, IRON, 8); }
+      // A big washer and nut at each end of the gang.
+      for (const s of [1, -1]) b.tube(0.085, 0.085, 0.03, CAST, { at: [0, 0, s * ((blades - 1) / 2 * 0.23 + 0.1)], rot: [Math.PI / 2, 0, 0] }, IRON, 10);
       // The gang beam over them, hung on spring hangers, with a scraper to each blade.
       a.box(0.13, 0.13, each * 0.97, "#ffffff", { at: [0, 0.4, 0] }, PAINT);
       for (const s of [1, -1]) a.bar([0, 0.36, s * each * 0.3], [-0.16, 0.18, s * each * 0.3], 0.035, "#2b2e30", IRON).bar([-0.16, 0.18, s * each * 0.3], [0, 0.0, s * each * 0.3], 0.035, "#2b2e30", IRON).tube(0.09, 0.09, 0.1, CAST, { at: [0, 0, s * each * 0.3], rot: [Math.PI / 2, 0, 0] }, IRON);
       a.box(0.04, 0.04, each * 0.95, CAST, { at: [-0.3, 0.3, 0] }, IRON); for (let j = 0; j < blades; j++) a.box(0.2, 0.02, 0.035, "#77797a", { at: [-0.22, 0.24, (j - (blades - 1) / 2) * 0.23 + 0.03], rot: [0, 0, 0.7] }, STEEL);
       const spin = b.build(mat);
-      g.add(spin, a.build(mat)); g.position.set(x, 0, c); g.rotation.y = turn; gangs.push(spin); group.add(g);
+      spin.position.set(x, 0, c); spin.rotation.y = turn; gangs.push(spin); group.add(spin);
+      // What holds the gang stays put, so it's welded in with the rest of the frame.
+      still.push(a.build(mat).geometry.applyMatrix4(new THREE.Matrix4().makeRotationY(turn).setPosition(x, 0, c)));
     }
   }
   for (let z = z0 + 0.25; z < z1; z += (long - 0.5) / Math.max(1, Math.round((long - 0.5) / 1.1)) - 1e-6) k.box(2.5, 0.12, 0.1, "#ffffff", { at: [0, 0.62, z] }, PAINT).bar([-1.2, 0.6, z], [-1.75, 0.34, z], 0.03, CAST, IRON);
   // Leveling harrow: two bars of coil tines, and a rolling basket.
   for (const x of [-1.55, -1.8]) { k.box(0.05, 0.05, long, CAST, { at: [x, 0.32, mid] }, IRON); for (let z = z0 + 0.1; z < z1; z += 0.2) k.bar([x, 0.32, z + (x < -1.7 ? 0.1 : 0)], [x - 0.16, -0.26, z + (x < -1.7 ? 0.1 : 0)], 0.009, "#55585a", STEEL, 5); }
-  group.add(k.build(mat));
+  // A rolling basket behind breaks the last clods and firms the ground.
+  const roll = new Kit(109), wide = long - 0.14;
+  for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; roll.box(0.034, 0.012, wide, "#6d7072", { at: [Math.cos(a) * 0.19, Math.sin(a) * 0.19, 0], rot: [0, 0, a + Math.PI / 2] }, STEEL); }
+  for (let i = 0, n = Math.max(1, Math.round(wide / 0.75)); i <= n; i++) roll.add(new THREE.TorusGeometry(0.19, 0.013, 5, 18), CAST, { at: [0, 0, (i / n - 0.5) * wide] }, IRON);
+  roll.tube(0.032, 0.032, long - 0.06, CAST, { rot: [Math.PI / 2, 0, 0] }, IRON, 8);
+  const basket = roll.build(mat); basket.position.set(-2.16, 0.16, mid); gangs.push(basket); group.add(basket);
+  for (const z of [z0 + 0.05, z1 - 0.05]) k.bar([-1.8, 0.32, z], [-2.16, 0.16, z], 0.028, CAST, IRON);
+  const frame = k.build(mat);
+  frame.geometry = mergeGeometries([frame.geometry, ...still])!;
+  group.add(frame);
   return { group, gangs };
 }
+
+/** Where the disc's tongue pins to the drawbar. */
+const HITCH = [-0.62, 0.6] as const;
+const BARREL = 0.95, ALONG = new THREE.Vector3(1, 0, 0), LUG = new THREE.Vector3();
 
 export class DiscModel {
   readonly root = new THREE.Group();
   readonly skin: MachineSkin;
-  private readonly sway = new THREE.Group(); private readonly lifter = new THREE.Group(); private readonly truck = new THREE.Group(); private readonly tongue: THREE.Object3D;
-  private readonly wings: { g: THREE.Group; s: number }[] = [];
+  private readonly sway = new THREE.Group(); private readonly lifter = new THREE.Group(); private readonly truck = new THREE.Group(); private readonly tongue = new THREE.Group(); private readonly jack = new THREE.Group(); private swing = 0;
+  private readonly wings: { g: THREE.Group; s: number; ram: THREE.Group; rod: THREE.Object3D }[] = [];
   private readonly spin: THREE.Object3D[] = []; private readonly wheels: THREE.Object3D[] = [];
 
   constructor(readonly unit: Tool) {
@@ -67,22 +96,37 @@ export class DiscModel {
     this.spin.push(...mid.gangs); this.lifter.add(mid.group);
     for (const s of [1, -1]) {
       const g = new THREE.Group(), p = discPart(mat, s > 0 ? 0 : -HALF, s > 0 ? HALF : 0, () => yaw(s));
-      p.group.add(new Kit(104).tube(0.09, 0.09, 2.3, CAST, { at: [0, 0.62, 0], rot: [0, 0, Math.PI / 2] }, IRON).bar([0.45, 0.95, -s * 1.0], [0.45, 0.74, s * 0.75], 0.04, SILVER, STEEL).bar([0.45, 0.95, -s * 1.0], [0.45, 0.86, -s * 0.15], 0.065, "#2b2e30", IRON).box(0.6, 0.18, 0.03, ORANGE, { at: [0, 0.66, s * 1.36] }, GLOSS).box(0.03, 0.1, 0.2, "#b3261a", { at: [-1.02, 0.66, s * 1.3] }, REFLECT).build(mat));
-      g.position.set(0, 0, s * HALF); g.add(p.group); this.wings.push({ g, s }); this.lifter.add(g); this.spin.push(...p.gangs);
+      p.group.add(new Kit(104).tube(0.09, 0.09, 2.3, CAST, { at: [0, 0.62, 0], rot: [0, 0, Math.PI / 2] }, IRON).box(0.14, 0.14, 0.08, CAST, { at: [0.45, 0.82, s * 0.4] }, IRON).box(0.6, 0.18, 0.03, ORANGE, { at: [0, 0.66, s * 1.36] }, GLOSS).box(0.03, 0.1, 0.2, "#b3261a", { at: [-1.02, 0.66, s * 1.3] }, REFLECT).build(mat));
+      // The fold ram: its barrel pivots on the center mast and its rod pulls on a lug out on the wing.
+      const ram = new THREE.Group(), rod = new Kit(111).bar([0, 0, 0], [1, 0, 0], 0.035, SILVER, STEEL).build(mat);
+      rod.position.x = BARREL - 0.05; ram.position.set(0.45, 1.2, s * 0.15); ram.add(new Kit(112).bar([0, 0, 0], [BARREL, 0, 0], 0.06, "#2b2e30", IRON).build(mat), rod);
+      g.position.set(0, 0, s * HALF); g.add(p.group); this.wings.push({ g, s, ram, rod }); this.lifter.add(g, ram); this.spin.push(...p.gangs);
     }
     // The frame between, its hitch, and a turnbuckle that keeps it level.
     const k = new Kit(105);
-    for (const s of [1, -1]) k.box(2.9, 0.2, 0.15, "#ffffff", { at: [0.15, 0.66, s * 0.62] }, PAINT).bar([1.5, 0.68, s * 0.62], [PIN - 0.15, 0.68, s * 0.06], 0.085, "#ffffff", PAINT).bar([1.1, 0.8, s * 0.12], [PIN - 0.3, 0.78, s * 0.08], 0.018, BLACK, RUBBER).tube(0.05, 0.05, 0.42, CAST, { at: [0.45, 0.92, s * 0.6] }, IRON);
+    for (const s of [1, -1]) k.box(2.9, 0.2, 0.15, "#ffffff", { at: [0.15, 0.66, s * 0.62] }, PAINT).bar([1.5, 0.68, s * 0.62], [PIN - 0.15, 0.68, s * 0.06], 0.085, "#ffffff", PAINT).bar([1.1, 0.8, s * 0.12], [PIN - 0.3, 0.78, s * 0.08], 0.018, BLACK, RUBBER).box(0.11, 0.52, 0.09, "#ffffff", { at: [0.45, 0.98, s * 0.15] }, PAINT);
     k.box(0.16, 0.16, 1.4, "#ffffff", { at: [1.5, 0.68, 0] }, PAINT).bar([0.55, 0.98, 0], [1.95, 0.8, 0], 0.045, "#2b2e30", IRON).box(0.32, 0.36, 0.05, DARK, { at: [1.2, 0.98, 0] }, IRON);
+    k.tube(0.045, 0.045, 0.46, CAST, { at: [0.45, 1.2, 0], rot: [Math.PI / 2, 0, 0] }, IRON);
     rear(k, -1.1, 0.86, 1.1);
     this.lifter.add(k.build(mat)); this.lifter.position.x = -PIN;
     // Four road wheels on a rockshaft, which go down as the disc comes up.
     this.truck.position.x = -PIN + 0.1;
-    for (const z of [-1.15, -0.5, 0.5, 1.15]) { const w = new Kit(106).add(tireGeo(0.42, 0.27, 0.2), "#1f2021", {}, RUBBER).add(dishGeo(0.22, 0.1), ORANGE, {}, { rough: 0.4 }).add(dishGeo(0.22, 0.1), ORANGE, { rot: [0, Math.PI, 0] }, { rough: 0.4 }).build(mat); w.position.set(-0.1, 0.42, z); this.wheels.push(w); this.truck.add(w); }
+    // One axle, so all four turn as one.
+    const tires = new Kit(106);
+    for (const z of [-1.15, -0.5, 0.5, 1.15]) ribbed(tires, z < 0 ? -1 : 1, 0.42, 0.27, ORANGE, [0, 0, z], 24);
+    const wheels = tires.build(mat); wheels.position.set(-0.1, 0.42, 0); this.wheels.push(wheels); this.truck.add(wheels);
     this.truck.add(new Kit(107).tube(0.07, 0.07, 2.6, CAST, { at: [-0.1, 0.42, 0], rot: [Math.PI / 2, 0, 0] }, IRON).bar([-0.1, 0.42, 0.82], [0.5, 0.72, 0.82], 0.06, "#ffffff", PAINT).bar([-0.1, 0.42, -0.82], [0.5, 0.72, -0.82], 0.06, "#ffffff", PAINT).build(mat));
     this.sway.position.x = -PIN; this.sway.add(this.lifter, this.truck);
-    this.tongue = new Kit(108).box(PIN - 0.75, 0.13, 0.15, CAST, { at: [-(PIN + 0.75) / 2, 0.58, 0] }, IRON).tube(0.11, 0.11, 0.3, CAST, { at: [-PIN, 0.62, 0] }, IRON).build(mat);
-    this.root.add(this.tongue, this.sway);
+    // The tongue out to the tractor: a clevis and pin, safety chain and hoses, and a jack that swings up once it's hitched.
+    // It reaches the frame's nose, and hinges at the hitch pin so it stays joined as the frame rides up and down.
+    const nose = PIN + 0.15, t = new Kit(108).box(nose - 0.75, 0.15, 0.17, CAST, { at: [-(nose + 0.75) / 2, 0.58, 0] }, IRON).box(PIN - 1.1, 0.02, 0.13, DARK, { at: [-(PIN + 1.1) / 2, 0.665, 0] }, IRON).tube(0.11, 0.11, 0.3, CAST, { at: [-nose, 0.62, 0] }, IRON);
+    for (const s of [1, -1]) t.box(0.26, 0.03, 0.16, CAST, { at: [-0.68, 0.58 + s * 0.07, 0] }, IRON).bar([-1.0, 0.52, s * 0.07], [-0.78, 0.38, s * 0.15], 0.012, DARK, IRON).bar([-0.78, 0.38, s * 0.15], [-0.56, 0.54, s * 0.08], 0.012, DARK, IRON)
+      .bar([-PIN + 0.2, 0.7, s * 0.05], [-1.2, 0.69, s * 0.05], 0.017, BLACK, RUBBER).bar([-1.2, 0.69, s * 0.05], [-0.7, 0.8, s * 0.09], 0.017, BLACK, RUBBER);
+    t.tube(0.032, 0.032, 0.24, "#8b8b86", { at: [-0.62, 0.6, 0] }, STEEL);
+    const beam = t.build(mat); beam.position.set(-HITCH[0], -HITCH[1], 0); this.tongue.position.set(HITCH[0], HITCH[1], 0); this.tongue.add(beam);
+    this.jack.add(new Kit(110).bar([0, 0, 0], [0, -0.5, 0], 0.05, CAST, IRON).box(0.2, 0.035, 0.18, CAST, { at: [0, -0.52, 0] }, IRON).box(0.13, 0.12, 0.12, DARK, {}, IRON).bar([0, 0.07, 0], [0, 0.07, 0.18], 0.012, CAST, IRON).build(mat));
+    this.jack.position.set(-1.45, 0.56, 0.16); this.swing = unit.by ? Math.PI / 2 : 0;
+    this.root.add(this.tongue, this.jack, this.sway);
   }
 
   update(dt: number): void {
@@ -90,7 +134,17 @@ export class DiscModel {
     stand(this.root, pose, 0.4, 6.5, 1.4);
     this.sway.rotation.y = p.frame && t ? -wrapPi(p.frame.h - pose.h) : 0;
     this.lifter.position.y = t ? lerp(0.2, 0.6, ease(Math.max(p.lift, 1 - p.open))) : 0.34;
-    for (const { g, s } of this.wings) g.rotation.x = -s * (Math.PI / 2) * (1 - smooth(p.open, 0, 1));
+    // The tongue's far end climbs to the frame, carrying the jack with it; the leg stretches to keep its foot down.
+    const tilt = Math.atan2(this.lifter.position.y + 0.04, PIN + 0.15 + HITCH[0]);
+    this.swing = THREE.MathUtils.clamp(this.swing + (t ? dt : -dt) * 1.3, 0, Math.PI / 2);
+    this.tongue.rotation.z = -tilt;
+    this.jack.position.y = 0.56 + (HITCH[0] + 1.45) * Math.tan(tilt); this.jack.scale.y = this.jack.position.y / 0.56;
+    this.jack.rotation.z = this.swing - tilt * (this.swing / (Math.PI / 2));
+    for (const { g, s, ram, rod } of this.wings) {
+      g.rotation.x = -s * (Math.PI / 2) * (1 - smooth(p.open, 0, 1));
+      const reach = LUG.set(0.45, 0.82, s * 0.4).applyEuler(g.rotation).add(g.position).sub(ram.position), length = reach.length();
+      ram.quaternion.setFromUnitVectors(ALONG, reach.divideScalar(length)); rod.scale.x = length - BARREL + 0.05;
+    }
     if (t) {
       for (const w of this.wheels) w.rotation.z -= (t.speed * dt) / 0.42;
       if (p.lift < 0.4) for (const d of this.spin) d.rotation.z -= (t.speed * dt) / 0.31;
