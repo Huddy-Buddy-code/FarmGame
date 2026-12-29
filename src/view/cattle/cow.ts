@@ -212,7 +212,10 @@ export class CowModel {
   private nose = 1; private look = 0; private wantLook = 0; private glance = 0;
   private time = Math.random() * 100; private flick = 3; private swish = 0; private ear = 2; private twitch = 0; private earSide = 0;
 
-  constructor(readonly cow: Cow) {
+  /** Meters gone since the last hoof came down, while nobody's looking, and which is next. */
+  private since = 0; private nth = 0;
+
+  constructor(readonly cow: Cow, /** Told where each hoof comes down. */ private readonly trod: (x: number, z: number) => void = () => {}) {
     const list = BONES.map((b) => { const o = new THREE.Bone(); o.name = b.name; this.bones.set(b.name, o); return o; });
     BONES.forEach((b, i) => { const p = b.parent ? boneAt(b.parent) : [0, 0, 0]; list[i]!.position.set(b.at[0] - p[0]!, b.at[1] - p[1]!, b.at[2] - p[2]!); if (b.parent) this.bones.get(b.parent)!.add(list[i]!); });
     const body = this.bones.get("body")!, look = looksOf(cow), [m, hair] = coat(cow, look), inner = this.inner = new THREE.Group();
@@ -248,6 +251,14 @@ export class CowModel {
   /** Stand square, all four hooves where they belong. */
   plant(): void { for (const l of this.legs) { const p = this.under(l); l.x = p.x; l.z = p.z; l.step = -1; } }
 
+  /** Out of sight she isn't posed, but still leaves tracks. */
+  stroll(dt: number): void {
+    this.since += this.cow.speed * dt;
+    if (this.since < 0.33 * this.cow.size) return;
+    this.since = 0;
+    const p = this.under(this.legs[this.nth++ % 4]!); this.trod(p.x, p.z);
+  }
+
   /** Pick hooves up and put them down. */
   private walk(dt: number): void {
     const { cow } = this, v = cow.speed, s = cow.size, long = lerp(0.62, 1.42, Math.min(1, v / (1.1 * Math.sqrt(s)))) * s;
@@ -259,7 +270,7 @@ export class CowModel {
         l.step = Math.min(1, l.step + dt / l.takes);
         const left = (1 - l.step) * l.takes, to = this.under(l, v * left + (v > 0.03 ? (DUTY * long) / 2 : 0)), t = l.step * l.step * (3 - 2 * l.step);
         l.x = lerp(l.fx, to.x, t); l.z = lerp(l.fz, to.z, t);
-        if (l.step >= 1) l.step = -1;
+        if (l.step >= 1) { l.step = -1; this.trod(l.x, l.z); }
       } else if (v > 0.03 && (this.beat - l.beat + 1) % 1 < 1 - DUTY && (this.beat - l.beat + 1) % 1 > 0.0) { const p = this.under(l, -0.1 * long); if ((p.x - l.x) * Math.cos(cow.pose.h) + (p.z - l.z) * Math.sin(cow.pose.h) > 0) lift(l, ((1 - DUTY) * long) / v); }
     }
     // Standing about or turning on the spot, she shifts whichever hoof is furthest out of place.

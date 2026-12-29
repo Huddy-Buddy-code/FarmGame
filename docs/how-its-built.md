@@ -102,6 +102,7 @@ Lights stay in the scene at zero when off, since adding or removing one rebuilds
 `cowshape.ts` is the body and how long the hair grows where (`hairAt`); `cow.ts` is the coat and how she moves.
 - **Hair** is the skin drawn again in up to 10 layers, each a little further out, keeping only the hairs that reach that far. The card repeats the layers itself, so it's one more thing to draw for each cow, not ten. `setFur` draws fewer as you zoom out, and none past `FUR_GONE`. It gets longer as the grass dies back (winter coats).
 - Skin and hair take their color from the same `PATTERN`, so change markings there or the two won't match. `looksOf` picks each cow's markings.
+- **Hoofprints in snow** are stamped where each hoof comes down (`CowModel.trod`, or `stroll` out of view) into `lying.hooves`, and drawn on the two finest snow maps in `trace.ts`. They fill in with new snow like tire tracks, go when it melts, and aren't saved: a reloaded farm starts with clean snow in the pasture.
 - Her build (rib, belly, neck) is bent in the shader, not in the shape, so all cows share the same few shapes. Horns do need their own.
 - Move a joint and the numbers in the shader for hooves, udder and eyes have to follow (`DRAWN_IN`, `EYE_AT`).
 

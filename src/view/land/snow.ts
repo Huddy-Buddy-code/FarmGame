@@ -4,12 +4,15 @@
  */
 import * as THREE from "three";
 import { LAND } from "../../game/land/land";
+import { Marks } from "../../game/land/marks";
 
 /** Meters across of each map of tracks, finest first. The first three follow the camera, like the maps in trace.ts. */
 export const SNOW_MAPS = 4, SNOW_DOTS = 2048;
 export const lying = {
   /** r = how hard wheels pressed, g = that, times the inches that had fallen by then. */
   tSnow: { value: new THREE.DataArrayTexture() as THREE.Texture },
+  /** Where cattle have stepped. Only the picture needs them, so they aren't saved with the farm. */
+  hooves: new Marks(20000),
   /** Which winter it is: tracks from any other are long gone. */
   winter: 0,
   /** Meters lying on open ground, and inches that have come down this winter. */

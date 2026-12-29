@@ -125,6 +125,17 @@ const SNOW_FRAG = /* glsl */ `varying vec2 vUv, vP; varying float vSeed, vKind; 
     gl_FragColor = vec4(v, v * mod(-1.0 - vSeed, ${f1(WINTER)}), 0.0, 1.0);
   }`;
 
+/** A hoofprint in snow: two claws close together, and a scuff behind where she dragged it out. */
+const HOOF_FRAG = /* glsl */ `varying vec2 vUv, vP; varying float vSeed; uniform float uDot;
+  void main(){
+    vec2 p = vUv * 2.0 - 1.0; float claw = length(vec2((abs(p.x) - 0.36) / 0.62, (p.y - 0.12) / 0.84)), scuff = length(vec2(p.x / 0.5, (p.y + 0.55) / 0.45));
+    float v = max(1.0 - smoothstep(0.75, 1.05, claw), 0.45 * (1.0 - smoothstep(0.5, 1.0, scuff)));
+    v *= uDot > 0.06 ? 0.6 : 1.0; // on the coarser map a dot is as wide as a hoof
+    gl_FragColor = vec4(v, v * mod(-1.0 - vSeed, ${f1(WINTER)}), 0.0, 1.0);
+  }`;
+/** How many of the maps are fine enough to show a hoof. */
+const HOOFED = 2;
+
 /** Draws a batch of marks in one go, one box per mark. */
 class Brush {
   private readonly buffer = new THREE.InstancedInterleavedBuffer(new Float32Array(BATCH * STRIDE), STRIDE);
@@ -227,6 +238,7 @@ export class Traces {
   private readonly cut = new Brush(CUT_FRAG);
   private readonly tire = new Brush(TIRE_FRAG);
   private readonly print = new Brush(SNOW_FRAG);
+  private readonly hoof = new Brush(HOOF_FRAG);
   /** Tracks in snow, one layer for each map. Left alone until there are any. */
   private readonly snow = new THREE.WebGLArrayRenderTarget(SNOW_DOTS, SNOW_DOTS, SNOW_MAPS, {
     format: THREE.RGFormat, type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
@@ -248,7 +260,7 @@ export class Traces {
     for (const b of [this.cut, this.tire]) b.draw(r, this.cam, new Float32Array(STRIDE), [0]);
     lying.tSnow.value = this.snow.texture;
     this.sweep();
-    this.print.draw(r, this.cam, new Float32Array(STRIDE), [0]);
+    for (const b of [this.print, this.hoof]) b.draw(r, this.cam, new Float32Array(STRIDE), [0]);
     r.setRenderTarget(null);
   }
 
@@ -283,6 +295,16 @@ export class Traces {
     this.stale = true; if (prints.length) { this.printed = true; lying.uTracked.value = 1; }
   }
 
+  /** Hoofprints go on over whatever tracks are there. */
+  private step(level: Level, rect: THREE.Vector4, data: ArrayLike<number>, at: number[]): void {
+    if (!at.length) return;
+    level.open(rect, this.snow);
+    this.r.setRenderTarget(this.snow, this.levels.indexOf(level));
+    this.hoof.u.uRect.value.copy(rect); this.hoof.u.uDot.value = level.size / level.texels;
+    this.hoof.draw(this.r, this.cam, data, at);
+    this.stale = this.printed = true; lying.uTracked.value = 1;
+  }
+
   /** Catch up with the farm, for a camera looking at (x, z). */
   update(marks: Marks, x: number, z: number, now: number): void {
     const r = this.r, auto = r.autoClear, color = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();
@@ -291,19 +313,25 @@ export class Traces {
     this.cut.u.uNow.value = this.tire.u.uNow.value = this.print.u.uNow.value = now;
     this.cut.u.uFirst.value = this.tire.u.uFirst.value = this.print.u.uFirst.value = marks.first;
     this.snow.texture.generateMipmaps = false;
-    if (marks.version !== this.version || lying.winter !== this.winter) { this.winter = lying.winter; if (this.printed) this.sweep(); this.version = marks.version; marks.fresh = []; for (const l of this.levels) l.forget(); }
+    const { hooves } = lying, version = marks.version + hooves.version * 1e6;
+    if (version !== this.version || lying.winter !== this.winter) { this.winter = lying.winter; if (this.printed) this.sweep(); this.version = version; marks.fresh = []; hooves.fresh = []; for (const l of this.levels) l.forget(); }
     const f = marks.fresh, fresh: number[] = [];
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let o = 0; o < f.length; o += STRIDE) {
       fresh.push(o);
       for (let k = 0; k < 8; k += 2) { x0 = Math.min(x0, f[o + k]!); x1 = Math.max(x1, f[o + k]!); z0 = Math.min(z0, f[o + k + 1]!); z1 = Math.max(z1, f[o + k + 1]!); }
     }
+    const steps = hooves.fresh; let hx0 = Infinity, hz0 = Infinity, hx1 = -Infinity, hz1 = -Infinity;
+    const stepped = Array.from({ length: steps.length / STRIDE }, (_, i) => i * STRIDE);
+    for (const o of stepped) { hx0 = Math.min(hx0, steps[o]! - 1); hx1 = Math.max(hx1, steps[o]! + 1); hz0 = Math.min(hz0, steps[o + 1]! - 1); hz1 = Math.max(hz1, steps[o + 1]! + 1); }
     this.turn = (this.turn % (MAPS.length - 1)) + 1;
     this.levels.forEach((l, i) => {
       l.target.texture.generateMipmaps = false;
       const whole = i === MAPS.length - 1, cx = whole ? LAND.x0 + LAND.size / 2 : x, cz = whole ? LAND.z0 + LAND.size / 2 : z;
-      for (const rect of l.center(cx, cz)) this.paint(l, rect, marks.data, marks.near(rect.x, rect.y, rect.x + rect.z, rect.y + rect.w).map((id) => id * STRIDE), true);
+      const all = (m: Marks, q: THREE.Vector4): number[] => m.near(q.x, q.y, q.x + q.z, q.y + q.w).map((id) => id * STRIDE);
+      for (const rect of l.center(cx, cz)) { this.paint(l, rect, marks.data, all(marks, rect), true); if (i < HOOFED && hooves.count) this.step(l, rect, hooves.data, all(hooves, rect)); }
       if (fresh.length) for (const rect of l.pieces(x0, z0, x1, z1)) this.paint(l, rect, f, fresh, false);
+      if (i < HOOFED && steps.length) for (const rect of l.pieces(hx0, hz0, hx1, hz1)) this.step(l, rect, steps, stepped);
       l.target.texture.generateMipmaps = true;
       // The nearest map every time. The wide ones take turns: that's a lot of dots to go over, and a few hundredths of a second late doesn't show from up there.
       if (!l.stale || (i && i !== this.turn)) return;
@@ -314,7 +342,7 @@ export class Traces {
     this.snow.texture.generateMipmaps = true;
     if (this.stale) { this.stale = false; r.setRenderTarget(this.snow, 0); r.render(this.empty, this.cam); }
     [traced.uG0, traced.uG1, traced.uG2].forEach((u, i) => u.value.set(x, z, MAPS[i]![0]));
-    marks.fresh = [];
+    marks.fresh = []; hooves.fresh = [];
     r.setRenderTarget(null);
     r.autoClear = auto;
     r.setClearColor(color, alpha);
