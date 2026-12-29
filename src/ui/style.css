@@ -127,6 +127,9 @@ h2 { font-size: 20px; } h3 { font-size: 16px; margin-top: 4px; } h3 span { color
 
 /* Where machines live, and jumping about for testing. */
 .live { display: flex; gap: 4px; } .live button:first-child { flex: 1; min-width: 0; text-align: left; display: grid; gap: 3px; } .live span { font: 12.5px/1.2 Barlow, sans-serif; color: var(--soft); letter-spacing: 0; }
+.homes { display: grid; gap: 4px; } .home { display: grid; grid-template-columns: minmax(0, 1fr) auto 62px; gap: 4px; } .home button { padding: 6px 8px; font-size: 14px; } .home button:first-child { text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 4px; } .home em { font: 600 12.5px/1.1 var(--head); color: var(--accent); } .home b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.1; } .home span { grid-column: 1 / -1; font: 12.5px/1.2 Barlow, sans-serif; color: var(--soft); letter-spacing: 0; } .home button:disabled { opacity: .5; cursor: default; border-color: var(--line); }
+/* No room for the word: the whole name still works as the button. */
+@media (max-width: 900px) { .home em { display: none; } }
 .bay { flex-wrap: wrap; } .bay label { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--soft); }
 select { font: 600 14px/1 var(--head); color: var(--ink); background: #293238; border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; min-width: 130px; } select:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 .skip { max-height: calc(100vh - 90px); overflow: hidden auto; scrollbar-width: thin; } .skip h2:not(:first-child) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }

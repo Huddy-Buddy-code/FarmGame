@@ -533,7 +533,8 @@ export class Hud {
 
   private commands(all: Tractor[]): string {
     const b = (cmd: Command, text: string, key: string, on = false): string => `<button data-cmd="${cmd}" title="${text} (${key}). Hold Shift to add it to the list."${on ? ' class="on"' : ""}><kbd>${key}</kbd>${text}</button>`;
-    const one = all[0]!, load = all.some((t) => (t.tool?.grain ?? 0) > 0.5), out = [all.some((t) => !t.truck) ? b("field", all.some((t) => t.combine) ? "Harvest" : "Field work", "P", this.ctl.choosing) : "", b("fuel", "Refuel", "R"), b("wash", "Wash", "C"), b("repair", "Repair", "T"), b("home", "Go home", "G"), load || one.combine ? b("unload", "Unload", "U") : one.towing ? b("stow", "Put away", "H") : b("hitch", "Hitch", "H"), b("drive", one.driving ? "Hand back" : "Drive", "F"), b("stop", "Stop", "X")];
+    // One machine on its own has its parking in the lines below instead.
+    const one = all[0]!, many = all.length > 1, load = all.some((t) => (t.tool?.grain ?? 0) > 0.5), out = [all.some((t) => !t.truck) ? b("field", all.some((t) => t.combine) ? "Harvest" : "Field work", "P", this.ctl.choosing) : "", b("fuel", "Refuel", "R"), b("wash", "Wash", "C"), b("repair", "Repair", "T"), many ? b("home", "Go home", "G") : "", load || one.combine ? b("unload", "Unload", "U") : !one.towing ? b("hitch", "Hitch", "H") : many ? b("stow", "Put away", "H") : "", b("drive", one.driving ? "Hand back" : "Drive", "F"), b("stop", "Stop", "X")];
     return `<div class="cmds">${out.join("")}</div>`;
   }
 
@@ -547,13 +548,16 @@ export class Hud {
     out.push(`<div class="parts">${PART_IDS.map((p) => { const v = t.condition(p), i = PART_INFO[p]; return v === null ? "" : `<div title="${i.effect}">${this.gauge(i.name, v, `${Math.round(v * 100)}%`, 0.25, v < 0.5 ? `<button class="fix" data-fix="${p}" title="${i.job}">Fix ${money(i.price)}</button>` : "")}</div>`; }).join("")}</div>`);
     if (t.tool?.kind === "stock") out.push(this.gauge("Aboard", t.tool.stock.length / CATTLE.aboard, `${t.tool.stock.length} of ${CATTLE.aboard}`, 0));
     if (t.combine) { const other = CROPS[t.tool!.cuts === "corn" ? "wheat" : "corn"], due = t.has((o) => o.kind === "swap"); out.push(`<div class="live"><button class="quiet" data-act="swap" data-unit="${t.id}"${due ? " disabled" : ""} title="Done in the shop. It also swaps by itself when it's sent to cut ${other.name}."><b>${due ? "Going to swap headers" : `Swap to the ${other.head}`}</b><span>${cap(CROPS[t.tool!.cuts].head)} on now</span></button></div>`); }
-    out.push(this.commands([t]), this.homeRow(t), t.towing ? this.homeRow(t.towing) : "");
+    out.push(this.commands([t]), `<div class="homes">${this.homeRow(t)}${t.towing ? this.homeRow(t.towing) : ""}</div>`);
     return out.join("");
   }
 
-  /** Where a machine lives, and a way to change it. */
-  private homeRow(m: Unit, alone = m instanceof Tractor): string {
-    return `<div class="live"><button class="quiet" data-act="see" data-who="${tag(m)}" title="Look at its spot"><b>${alone ? "Home" : `Home of the ${esc(m.name.toLowerCase())}`}</b><span>${this.farm.homeName(m)}</span></button><button class="quiet" data-act="home" data-who="${tag(m)}">New home</button></div>`;
+  /** One line for a machine: what it is and where it lives, a look at its home, and parking it there. */
+  private homeRow(m: Unit): string {
+    const who = tag(m), f = this.farm, t = m instanceof Tractor ? m : null, by = m instanceof Tractor ? null : m.by, there = f.atHome(m) && !t?.busy && !t?.towing;
+    const send = t ? 'data-cmd="home"' : by ? 'data-cmd="stow"' : `data-act="fetch" data-who="${who}"`, key = t ? " (G)" : by ? " (H)" : "";
+    const what = t?.towing ? `Put the ${t.towing.name.toLowerCase()} away, then park at home` : t ? "Park at home" : "Park it at its home";
+    return `<div class="home"><button data-act="home" data-who="${who}" title="Pick a new home for it"><b>${esc(m.name)}</b><em>Change</em><span>${f.homeName(m)}</span></button><button data-act="see" data-who="${who}" title="Look at its home">Show home</button><button ${send}${there ? " disabled" : ""} title="${there ? "It's home already" : `${what}${key}`}">${there ? "Parked" : "Park"}</button></div>`;
   }
 
   /** A tool standing on its own. */
@@ -561,8 +565,7 @@ export class Hud {
     const f = this.farm, home = f.atHome(p), out = [`<h1>${esc(p.name)}</h1><p class="status">${home ? "In its place" : "Not in its place"}${f.shedAt(p.pose) ? ", under cover" : ""}</p>`];
     if (p.room) out.push(this.gauge(cap(p.grain > 0.5 ? p.crop : "Grain"), p.grain / p.room, `${num(p.grain)} bu`, 0));
     if (p.kind === "plow") out.push(this.gauge("Shares", p.shares, `${Math.round(p.shares * 100)}%`));
-    out.push(this.homeRow(p, true), `<p class="model">It gets hitched by itself when a job needs it, and comes back here when it's put away. ${this.ctl.farm.shedAt(p.home) ? "" : "Paint fades out in the weather."}</p>`);
-    if (!home) out.push(`<button class="main" data-act="fetch" data-who="${tag(p)}">Take it home</button>`);
+    out.push(this.homeRow(p), `<p class="model">It gets hitched by itself when a job needs it, and comes back here when it's put away. ${this.ctl.farm.shedAt(p.home) ? "" : "Paint fades out in the weather."}</p>`);
     return out.join("");
   }
 
