@@ -125,8 +125,8 @@ Moving the view must stay smooth at every zoom. The graphics card is the limit, 
 ## Commits
 
 - Never stash or check out older code here while the game is open in a browser: it reloads into the old code and saves over the farm. Try risky changes in a copy of the folder, on another port.
-- Each finished round of work gets one local commit on `master`, once the typecheck and all tests pass. The message says in plain words what changed for the player.
-- Commits stay on this computer until Hudson asks for a push. A push to `master` also publishes the game as a website (`.github/workflows/deploy.yml`).
+- Each finished round of work gets one commit, once the typecheck and all tests pass. The message says in plain words what changed for the player.
+- Work goes in through pull requests, merged as soon as they're ready and their tests pass, and then pulled down to Hudson's computer. A merge to `master` also publishes the game as a website (`.github/workflows/deploy.yml`).
 - The first game, a different one played on a satellite map, is in the history under the tag `old-game`.
 
 ## Worth knowing
