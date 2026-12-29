@@ -9,8 +9,8 @@ import type { Pt } from "../game/land/land";
 import type { Tractor } from "../game/machines/tractor";
 
 /** The volume sliders, 0 to 1. */
-export interface Levels { all: number; machines: number; weather: number; cattle: number }
-export const LEVELS: Levels = { all: 0.6, machines: 0.8, weather: 0.8, cattle: 0.8 };
+export interface Levels { all: number; machines: number; weather: number; cattle: number; jobs: number }
+export const LEVELS: Levels = { all: 0.6, machines: 0.8, weather: 0.8, cattle: 0.8, jobs: 0.7 };
 /** Saved levels, or the usual ones for anything missing or damaged. */
 export function levels(saved: string | null): Levels {
   const out = { ...LEVELS };
@@ -20,6 +20,9 @@ export function levels(saved: string | null): Levels {
   } catch { /* the usual ones, then */ }
   return out;
 }
+
+/** The two notes for a job done, in Hz. They climb with each one in a day, then stay at the top. */
+export function chime(count: number): [number, number] { const n = 440 * 2 ** ([0, 2, 4, 7, 9, 12][Math.max(0, Math.min(5, count - 1))]! / 12); return [n, n * 1.5]; }
 
 /** Quieter than this isn't worth playing. */
 export const FAINT = 0.012;

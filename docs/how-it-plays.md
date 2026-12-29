@@ -34,14 +34,26 @@ The rules of the farm, and where each one lives in the code. How it's built is i
 - **Habits**, one each (`HABITS`): early bird, night owl, lead foot, easy on the throttle, long lunch, tidy.
 - **Pay** is by the hour, only while they're at work: not at night, in the rain, or with nothing to do. Hiring costs 20 hours of pay, once. With no money left, only you will start a job. New people are looking each month, worked out from the date alone.
 - **Who drives what:** the best free person for the job (`Crew.pick`), unless the job names someone (`by` in `Order`) or they've been told to drive one machine first (`Hand.rides`). Someone stuck waiting for a minute and a half gets out and drives a machine that needs them. A wagon doesn't take a driver until its combine has one, or two people could wait on each other forever.
-- **Dark:** field work, hauling, selling and cattle stop from 7 PM to 6:30 AM (`WORKDAY`), at the end of the row, right where they are. Fuel, repairs, parking and moving still go on. The times in Jobs count the night.
+- **Dark:** field work, hauling, selling and cattle stop from 7 PM to 6:30 AM (`WORKDAY`), at the end of the row, right where they are. Fuel, repairs, parking and moving still go on. The times on the job board count the night.
 - Losing its driver, a machine starts its list again from where it stands (`Tractor.startAgain`), just as it does when a farm is opened.
 - Driving a machine yourself takes you off whatever you were on.
 - Most tests use farms with `crew.free`, where machines need nobody. `hands.test.ts` tests the crew.
 
+## The job board
+
+One panel on the right (`src/ui/board.ts`, and `todo`, `jobs` and `finished` in `hud.ts`): each machine's list, what needs doing, and what's done.
+
+- **From a tractor:** with a machine picked, click a field (either button) for its jobs. A click starts one now, Shift+click lines it up after the others, and clicking one that's lined up takes it off (`Controls.press`). Each lights up with its place in line.
+- **From the board or a field:** click jobs to number them, pick who does them, and press Start (`Controls.setUp`, `Plan`; `then` is what follows the first job). Shift+click on the board sends the best machine without asking.
+- **Which tool:** a lit job with more than one tool for it shows them all, and says which need a big tractor or are in use (`toolChoice`, `Controls.retool`, `planTool`). A job that names a tool waits for that one. Once a machine is working, it keeps the one it has.
+- `Controls.steps` is every job a field could use now, with why not. Planting bare ground puts plowing on the list first. It's plowed or disced, and one crop or the other.
+- Planting waits for whoever else has that field to plow, and does the rest of its own list first (`Tractor.plowing`).
+- **Checking off:** `Farm.finish` records a job and tells the board, once, whoever finishes it. The ring closes, the job is struck out, the field's edge lights up (`Overlay.glow`) and two notes play, a little higher each time that day. Planting a field with nothing left to do, or getting one in, gets a banner and a chord. The board holds still meanwhile (`SAVOR`).
+- `Farm.finished` keeps today's and yesterday's, and is saved.
+
 ## What a machine is waiting on
 
-- `waitingOn` in `src/ui/waiting.ts` puts it into words, for the label over the machine, its card, Jobs and the Crew list. Anything new that shows a wait should use it too.
+- `waitingOn` in `src/ui/waiting.ts` puts it into words, for the label over the machine, its card, the job board and the Crew list. Anything new that shows a wait should use it too.
 - If it's waiting on another machine (`Tractor.waitsOn`), it says what that one's doing, and follows on if that one's waiting as well: "Waiting for Goldie to fill up. Goldie: Stopped for the night." The card has a button to go and look at it.
 - With no driver, it says who's in which seat (`Crew.whyNobody`).
 - Stopped for someone in its way counts once it's more than 3 seconds (`Tractor.stoppedFor`).
@@ -53,7 +65,7 @@ The rules of the farm, and where each one lives in the code. How it's built is i
 - **Ground:** rain soaks in and dries over a day or two, faster when it's warm and windy. Plowing, planting and harvest each have their own limit (`LIMIT`). A machine caught by rain finishes its row, waits with the engine off, and carries on by itself. Frozen ground carries the combine.
 - **Corn:** summer rain moves the yield between 84% and 110%, best near 14 inches from June through August. Storms can lay ripe corn flat, never more than 15% of it in a year. The first week of a new farm is always dry.
 - **Machines:** mud builds faster on wet ground, and paint fades faster in rain and snow. Sheds keep it off.
-- **On screen:** the bar shows the sky now; click it (or press `V`) for five days ahead. The Jobs times already count waiting for dry ground.
+- **On screen:** the bar shows the sky now; click it (or press `V`) for five days ahead. The times on the job board already count waiting for dry ground.
 - "Turn the weather off", in the forecast panel, makes it fair and dry for good.
 - The tests in `tests/help/help.ts` switch the weather off, so they can count on dry ground. `weather.test.ts` and `weather.work.test.ts` test the weather itself.
 
@@ -61,7 +73,7 @@ The rules of the farm, and where each one lives in the code. How it's built is i
 
 - You hear what's near the middle of the view: engines that rev up under load, rain, wind, thunder after the lightning, and the cattle. Zoom in to hear a machine up close; from high up they fade away.
 - Calves have higher voices, and mothers and calves answer each other. They're quieter at night, and bawl more when the hay runs out.
-- The **Menu** has a volume slider for everything and one each for engines, weather and cattle. The browser remembers them (`src/sound/`).
+- The **Menu** has a volume slider for everything and one each for engines, weather, cattle and jobs done. The browser remembers them (`src/sound/`).
 - Sound starts with your first click or key press, and stops while the game is paused.
 
 ## Cattle
@@ -114,10 +126,10 @@ Bought from **Buy > Machines** and **Tools** (`WARES` in `config.ts`), up to `mo
 - **The bar:** date (skip ahead), weather, speed, **Next day**, money, **Buy**, **Menu**. One panel opens at a time, under the bar, and `Esc` closes it.
 - **Buy** has a tab each for buildings, machines, tools, cattle and the crew. **Menu** has saving, the list of keys (`HELP` in `hud.ts`: keep it true) and how the farm looks.
 - **The card** (bottom left) is whatever's picked. It should always offer what you'd want to do next: a tank, wash pad or shop lists who needs it, and a field has its jobs.
-- **A field's card** says how the crop, nitrogen, weeds and ground are doing, then lists its jobs with the best next one marked. Clicking a job opens the choice of tractor, driver and tool (combine and wagons for a harvest), with the best free pair already picked (`Controls.setUp`, `Plan`). To do rows open the same thing; Shift+click on one skips the choosing. An order that names a tool (`tool` in `Order`) waits for that one.
+- **A field's card** says how the crop, nitrogen, weeds and ground are doing, then lists its jobs. Clicking jobs opens the choice of tractor, driver and tools (combine and wagons for a harvest), with the best free pair already picked. The numbers behind it all come after.
 - **History**, under it, has what's been done this season (`soil.when`) and up to 12 past seasons (`soil.past`), with yield, profit, and what held it back.
 - Say only what's true today: a crop that isn't ripe is "on course for" its bushels.
-- The bar is close to its limit. After adding to it, check it against To Do at every width in the `@media` rules.
+- The bar is close to its limit. After adding to it, check it against the job board at every width in the `@media` rules.
 
 ## Saving
 

@@ -11,7 +11,7 @@ import type { Crop } from "../game/crops/crop";
 import { HABITS, MOST_HANDS, SKILLS, SKILL_IDS, howGood } from "../game/crew";
 import type { Hand } from "../game/crew";
 import { REFUND } from "../game/farm";
-import type { Farm, Tone } from "../game/farm";
+import type { Farm, Finished, Tone } from "../game/farm";
 import { forecast } from "../game/machines/forecast";
 import type { Cow } from "../game/cattle/herd";
 import type { SoilGrid } from "../game/land/soil";
@@ -26,20 +26,18 @@ import type { LookId } from "../view/sky/looks";
 import type { Stage, Target } from "../view/stage";
 import type { Speed } from "./speed";
 import { BONUS, describe, span } from "./controls";
-import type { Choice, Command, Controls } from "./controls";
+import type { Choice, Command, Controls, Step } from "./controls";
 import { Minimap } from "./minimap";
 import { doing, waitingOn } from "./waiting";
+import { SAVOR, alert, cap, doneList, esc, hit, money, number, ring, stepName, stepNote, tick, toolChoice, toolNow } from "./board";
 
 /** What to do with something you've just bought. */
 const HOW: Record<ToolKind | "truck" | "tractor", string> = {
   plow: "Send a big tractor to plow and it'll hitch up by itself.", disc: "Right-click a stubble field with a big tractor to disc it.", planter: "Send a big tractor to plant corn and it'll hitch up by itself.", drill: "Send a big tractor to plant wheat and it'll hitch up by itself.",
   spreader: "Any tractor will hitch it when you send one to fertilize.", sprayer: "Any tractor will hitch it when there are weeds to spray.", wagon: "Whoever hauls next will take it along.", stock: "", head: "", truck: "Right-click a machine to bring it fuel. It also goes by itself when someone runs low.", tractor: "Right-click a field to put it to work.",
 };
-const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 const PAINTS: [string, string][] = [["#2f6f9f", "Marlow blue"], ["#a8321f", "Barn red"], ["#c8772a", "Harvest orange"], ["#5d6b3c", "Olive"], ["#7a7f82", "Primer grey"], ["#e2ddcb", "Cream"], ["#2b3238", "Coal"], ["#c2410c", "Blaze orange"]];
 
-const money = (v: number): string => `$${Math.floor(v).toLocaleString("en-US")}`;
-const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const num = (v: number): string => Math.floor(v).toLocaleString("en-US");
 
 /** What floats over a machine. */
@@ -84,7 +82,7 @@ const skyIcon = (k: Kind | "partly" | "night"): string => {
 /** What's for sale, a kind at a time. */
 const TABS = ["Buildings", "Machines", "Tools", "Cattle", "Crew"] as const;
 /** What the mouse and keys do, for the Menu. */
-const HELP: [string, string][] = [["Click", "Pick a machine, field or building. Drag to pick several"], ["Right-click", "Send what's picked there. On a field, choose the job"], ["Shift", "Add to the list instead of starting now. On a To do job, send the best machines without asking"], ["Drag right", "Slide the view. W A S D works too"], ["Wheel", "Zoom"], ["1 to 9", "Pick a machine. Again to follow it"], ["Space", "Pause"], [", and .", "Slower and faster"], ["N", "Next day"], ["J, V, B, K, M", "Skip ahead, weather, buy, crew, menu"], ["F", "Take the wheel, or hand it back"], ["Esc", "Close or cancel"]];
+const HELP: [string, string][] = [["Click", "Pick a machine, field or building. Drag to pick several. With a machine picked, click a field to see its jobs"], ["Right-click", "Send what's picked there. On a field, see its jobs"], ["Shift", "Line a job up after the others instead of starting now. On the job board, send the best machines without asking"], ["Drag right", "Slide the view. W A S D works too"], ["Wheel", "Zoom"], ["1 to 9", "Pick a machine. Again to follow it"], ["Space", "Pause"], [", and .", "Slower and faster"], ["N", "Next day"], ["J, V, B, K, M", "Skip ahead, weather, buy, crew, menu"], ["F", "Take the wheel, or hand it back"], ["Esc", "Close or cancel"]];
 /** The Testing button, its menu and its key: on everywhere, the website too, while the game is being made. False takes them all away. */
 export const TESTING: boolean = true;
 if (TESTING) HELP.push(["Y", "Testing"]);
@@ -121,12 +119,19 @@ export class Hud {
   private pressed = false;
   /** How many cattle are being picked out to sell, and to buy. */
   private readonly lot = { sell: { cow: 0, yearling: 0, calf: 0 } as Count, buy: { cow: 0, yearling: 0, calf: 0 } as Count };
-  private menu: { choices: Choice[]; target: Target } | null = null;
+  private menu: { choices: Choice[]; target: Target; soil: SoilGrid; x: number; y: number } | null = null;
+  /** The job board holds still until then, while a finished job is checked off. */
+  private savor = 0;
+  /** Words floating up off the fields where a job was just finished. */
+  private praise: { e: HTMLElement; at: { x: number; z: number } }[] = [];
+  /** Set by main: the sound of a job done, the so many-th today. `all` is for a whole field. */
+  chime: (count: number, all: boolean) => void = () => undefined;
 
   constructor(root: HTMLElement, private readonly farm: Farm, private readonly stage: Stage, readonly ctl: Controls) {
     root.classList.toggle("testing", TESTING);
     root.innerHTML = `
       <div class="names" data-r="names">${farm.soils.map((x) => `<span><b>${x.field.name}</b><i></i></span>`).join("")}</div>
+      <div class="names" data-r="praise"></div>
       <div class="badges" data-r="badges">${farm.tractors.map(badge).join("")}</div>
       <header class="panel bar">
         <div class="brand">Farm Sim <b>2.0</b></div>
@@ -149,10 +154,10 @@ export class Hud {
       ${TESTING ? `<section class="panel build skip" data-r="test" hidden></section>` : ""}
       <section class="panel build sky" data-r="sky" hidden></section>
       <div class="passing" data-r="passing" hidden><b></b><span></span></div>
+      <div class="passing banner" data-r="banner" role="status"></div>
       <div class="side">
         <div class="fps" data-r="fps" title="Frames a second. It turns red when the game falls behind your screen"></div>
-        <section class="panel todo"><h2>To do</h2><ul data-r="todo"></ul></section>
-        <section class="panel jobs" data-r="jobs"></section>
+        <section class="panel board" data-r="board"><header><h2>Job board</h2><div class="tally" data-r="tally"></div></header><div data-r="jobs"></div><div data-r="todo"></div><div data-r="done"></div></section>
       </div>
       <section class="panel card" data-r="card">
         <div data-r="solo">
@@ -200,10 +205,9 @@ export class Hud {
       if (rider) rider.rides = n.value ? Number(n.value) : undefined;
       const key = n.dataset.plan, plan = ctl.plan;
       if (key && plan) {
-        if (key === "crop") { plan.op = "plow"; ctl.setUp("feed", n.value as Crop); }
+        if (key === "crop") ctl.feedFor(n.value as Crop);
         else if (key === "who") ctl.assign(farm.tractors.find((q) => q.id === Number(n.value))!);
         else if (key === "by") plan.by = n.value ? Number(n.value) : null;
-        else if (key === "tool") plan.tool = farm.tools.find((q) => q.id === Number(n.value)) ?? null;
         else ctl.cart(Number(key.slice(4)), n.value ? Number(n.value) : null);
       }
       const t = n.dataset.park && b ? farm.tractors.find((q) => q.id === Number(n.value)) : undefined;
@@ -219,6 +223,7 @@ export class Hud {
     name.addEventListener("blur", () => this.refresh());
     farm.on((e) => {
       if (e.type === "notice") this.toast(e.text, e.tone);
+      if (e.type === "finished") this.finished(e.job, e.by, e.text);
       if (e.type === "newYear") this.toast(`Year ${farm.year}.`, "good");
     });
     // Only a look you picked is kept. Everyone else's follows the weather.
@@ -256,7 +261,7 @@ export class Hud {
     if (c.choosing) { const s = t.field && f.soil(t.field.id); return s ? f.whyNot(f.jobFor(s), s) ?? `${OPS[f.jobFor(s)].name} the ${s.field.name.toLowerCase()}` : "Pick a field"; }
     const what = t.tractor ? t.tractor.name : t.tool ? t.tool.name : t.building ? KINDS[t.building.kind].name : t.herd ? cap(herdText(f.herd!.count())) : t.field ? `${t.field.name}, ${this.fieldLabel(f.soil(t.field.id)).toLowerCase()}` : null;
     if (!what) return null;
-    if (t.field && c.picked.length) return `${what} · right-click for orders`;
+    if (t.field && c.picked.length) return `${what} · click for jobs`;
     const m = c.meaning(t);
     return m ? `${what} · right-click to ${m.text}` : what;
   }
@@ -265,17 +270,63 @@ export class Hud {
     t.hidden = !text;
     if (text) { t.textContent = text; t.style.transform = `translate(${Math.max(8, Math.min(x + 16, window.innerWidth - t.offsetWidth - 8))}px, ${y + 18}px)`; }
   }
-  /** The menu for a right click on a field. False if there's nothing to offer there. */
+  /** The jobs on a field for whoever's picked. False if there's nothing to offer there. */
   openMenu(target: Target, x: number, y: number): boolean {
-    const c = this.ctl, choices = c.choices(target), m = this.el.menu!, s = this.farm.soils.find((q) => q.field === target.field);
-    if (!choices.length || !s) return false;
-    const who = c.picked.length > 1 ? `${c.picked.length} machines` : esc(c.picked[0]!.name), busy = c.picked.some((t) => t.busy);
-    this.menu = { choices, target };
-    m.innerHTML = `<h3>${s.field.name} <span>${s.field.acres.toFixed(0)} acres${this.fieldLabel(s).endsWith("acres") ? "" : `, ${this.fieldLabel(s).toLowerCase()}`}</span></h3><p>Orders for ${who}</p>${choices.map((q, i) => `<div><button role="menuitem" data-choice="${i}"${q.off ? " disabled" : ""}><b>${q.label}</b><span>${q.note}</span></button>${busy && !q.off ? `<button data-choice="${i}" data-later="1" title="Add to the end of the list">+ Later</button>` : ""}</div>`).join("")}`;
-    m.hidden = false;
-    m.style.left = `${Math.max(8, Math.min(x, window.innerWidth - m.offsetWidth - 8))}px`;
-    m.style.top = `${Math.max(8, Math.min(y, window.innerHeight - m.offsetHeight - 8))}px`;
+    const choices = this.ctl.choices(target), soil = this.farm.soils.find((q) => q.field === target.field);
+    if (!choices.length || !soil) return false;
+    this.menu = { choices, target, soil, x, y };
+    this.el.menu!.hidden = false;
+    this.showMenu();
     return true;
+  }
+  /** Draw it as things stand. Jobs light up as they go on the list. */
+  private showMenu(): void {
+    const c = this.ctl, m = this.el.menu!, open = this.menu, lead = c.picked[0];
+    if (!open) return;
+    if (!lead) { this.closeMenu(); return; }
+    const { soil: s, choices } = open, one = c.picked.length === 1, who = one ? esc(lead.name) : `${c.picked.length} machines`, label = this.fieldLabel(s), pulls = c.picked.some((t) => t.works || t.combine);
+    const rows = !pulls ? "" : c.steps(s).map((q) => {
+      const n = q.done === null ? c.placeOf(lead, s, q) : -1, no = n < 0 && q.done === null ? c.whyNotPicked(q) : null, also = this.farm.tractors.filter((t) => !c.picked.includes(t) && q.done === null && c.placeOf(t, s, q) >= 0).map((t) => esc(t.name));
+      const tool = one && n >= 0 && q.op !== "harvest" ? toolNow(c, lead, s, q) : null, choice = tool && !(n === 0 && lead.field === s) ? toolChoice(c, lead, q, tool) : "";
+      const note = n === 0 ? lead.field === s ? `${Math.round(s.progress(q.op) * 100)}% done` : "Starting on it" : `${no ?? stepNote(c, s, q)}${also.length ? `. ${also.join(" and ")} ${also.length > 1 ? "have" : "has"} it too` : ""}${tool && !choice ? `, with the ${tool.name.toLowerCase()}` : ""}`;
+      return this.stepRow(q, note, n === 0 ? ring(q.after ? 0 : s.progress(q.op)) : n > 0 ? number(n) : q.done !== null ? tick : ring(), n >= 0, no !== null || q.done !== null, choice);
+    }).join(""), rest = choices.map((q, i) => ({ q, i })).filter(({ q }) => !q.step);
+    this.set("menu", `<h3>${s.field.name} <span>${s.field.acres.toFixed(0)} acres${label.endsWith("acres") ? "" : `, ${label.toLowerCase()}`}</span></h3><p>${rows ? `Jobs for ${who}. Click one to start it now. <b>Shift+click</b> lines it up after the others.` : `Orders for ${who}`}</p>${rows ? `<div class="steps">${rows}</div>` : ""}<div class="also">${rest.map(({ q, i }) => `<button role="menuitem" data-choice="${i}" title="${esc(q.note)}"${q.off ? " disabled" : ""}><b>${q.label}</b>${q.off ? `<span>${q.note}</span>` : ""}</button>`).join("")}<button data-act="details"><b>About this field</b></button></div>`);
+    // Clear of the job board, where there's room, so you can watch it fill up.
+    const side = window.innerWidth > 900 ? 320 : 8;
+    m.style.left = `${Math.max(8, Math.min(open.x, window.innerWidth - m.offsetWidth - side))}px`;
+    m.style.top = `${Math.max(8, Math.min(open.y, window.innerHeight - m.offsetHeight - 8))}px`;
+  }
+  /** One job on a field's list. */
+  private stepRow(q: Step, note: string, mark: string, lit: boolean, off: boolean, tools: string): string {
+    return `<div class="step${lit ? " lit" : ""}"><button class="job${q.done !== null ? " past" : ""}" data-step="${q.op}" data-crop="${q.crop}" aria-pressed="${lit}"${off ? " disabled" : ""}>${mark}<b>${stepName(q)}</b><span>${esc(note)}</span></button>${tools}</div>`;
+  }
+
+  /** A job's done. Check it off, and let it feel good. */
+  private finished(job: Finished, by: Tractor, text: string): void {
+    const f = this.farm, st = this.stage, count = f.finished.filter((q) => !f.ago(q)).length, soil = job.field ? f.soil(job.field) : null, busy = this.ctl.rushing;
+    if (!busy) {
+      const row = this.el.jobs!.querySelector<HTMLElement>(`[data-now="${by.id}"]`);
+      if (row) { row.outerHTML = hit(job); this.el.jobs!.dataset.html = ""; this.savor = performance.now() + SAVOR; }
+    }
+    const all = this.el.tally!; all.classList.remove("bump"); void all.offsetWidth; all.classList.add("bump");
+    // A whole field: planted with nothing left to do, or in the bin.
+    const whole = soil !== null && (job.op === "harvest" || (job.op === "plant" && !this.ctl.steps(soil).some((q) => q.done === null && !q.no)));
+    this.chime(count, whole);
+    if (!soil || busy) { this.toast(text, "good"); return; }
+    const { center } = soil.field, at = st.groundToScreen(center.x, center.z), seen = at.x > 0 && at.y > 60 && at.x < window.innerWidth - 310 && at.y < window.innerHeight;
+    st.overlay.glow(soil.field);
+    if (seen) {
+      const e = document.createElement("span");
+      e.innerHTML = `<b class="rise">${cap(OPS[job.op!].past)}, ${esc(job.note)}</b>`;
+      this.el.praise!.append(e); this.praise.push({ e, at: center });
+      setTimeout(() => { e.remove(); this.praise = this.praise.filter((q) => q.e !== e); }, 2300);
+    } else if (!whole) this.toast(text, "good");
+    if (whole) {
+      const b = this.el.banner!, { from } = f.sprayDays(soil);
+      b.innerHTML = job.op === "harvest" ? `<b>${soil.field.name} is in</b><span>${esc(text.split(": ")[1] ?? job.note)}</span>` : `<b>${soil.field.name} is planted</b><span>Nothing left to do there until the weeds come up, around ${dateText(from)}.</span>`;
+      b.classList.remove("show"); void b.offsetWidth; b.classList.add("show");
+    }
   }
   /** Returns whether it was open. */
   closeMenu(): boolean { const was = this.menu !== null; this.menu = null; this.el.menu!.hidden = true; return was; }
@@ -309,7 +360,14 @@ export class Hud {
     if (!b) return;
     const d = b.dataset, building = f.buildings.find((q) => q.id === Number(d.id));
     if (this.menu && d.choice) c.choose(this.menu.choices[Number(d.choice)]!, later || d.later !== undefined, this.menu.target.ground);
+    const m = this.menu;
+    if (m && d.step) { const q = c.steps(m.soil).find((o) => o.op === d.step && (o.op !== "plant" || o.crop === d.crop)); if (q) { c.press(m.soil, q, later); if (m.target.ground) this.stage.overlay.ping(m.target.ground.x, m.target.ground.z); } this.showMenu(); this.refresh(); return; }
+    if (m && d.tool) { c.retool(c.picked[0]!, m.soil, { op: d.op as Op, crop: d.crop as Crop }, f.tools.find((p) => p.id === Number(d.tool))!); this.refresh(); return; }
     this.closeMenu();
+    if (d.act === "details" && m) { c.pick([]); c.field = m.soil; c.show(); }
+    if (d.step) c.setUp(d.step as Op, d.crop as Crop);
+    if (d.tool) c.planTool(d.op as Op, f.tools.find((p) => p.id === Number(d.tool))!);
+    if (d.driver) c.assign(f.tractors.find((q) => q.id === Number(d.driver))!);
     if (d.look) this.pickLook(d.look === "weather" ? null : d.look as LookId);
     if (d.call) f.callUp(d.call as Kind);
     if (d.act !== "fresh") this.sure = false;
@@ -325,15 +383,14 @@ export class Hud {
     if (d.fix) c.order({ kind: "fix", parts: [d.fix as PartId] }, later);
     if (d.paint) c.order({ kind: "paint", color: d.paint }, later);
     // Shift skips the choosing, and sends whoever's best.
-    if (d.field) { const s = f.soil(d.field), op = d.op as Op, crop = d.crop as Crop; if (later) c.start(s, crop, op); else { this.closePanels(); c.open(s, op, crop); } }
-    if (d.job) c.setUp(d.job as Op, d.crop as Crop);
+    if (d.field) { const s = f.soil(d.field), op = d.op as Op, crop = d.crop as Crop; if (later && !(op === "plant" && s.next === "plow")) c.start(s, crop, op); else { this.closePanels(); if (!later && c.field === s && c.plan) c.setUp(op, crop); else c.open(s, op, crop); if (later) c.go(); } }
     if (d.day) { f.jump(Number(d.day)); this.toast(`${dateText(f.day)}.`); }
     const who = f.units.find((m) => tag(m) === d.who);
     if (d.skip) this.skipAhead(Number(d.skip));
     const unit = f.tractors.find((t) => t.id === Number(d.unit));
     if (d.forget && unit) unit.forget(Number(d.forget));
     switch (d.act) {
-      case "build": if (b.closest(".todo")) this.tab = "Buildings"; this.toggleBuild(); break;
+      case "build": if (b.closest(".board")) this.tab = "Buildings"; this.toggleBuild(); break;
       case "crew": this.tab = "Crew"; this.toggleBuild(true); break;
       case "hire": { const h = f.crew.hire(d.from!); if (h) this.toast(`${h.name} works for you now. They'll take whatever needs a driver.`, "good"); break; }
       case "letGo": { const h = f.crew.hand(Number(d.id)); if (h && this.leaving === h.id) { this.leaving = 0; if (f.crew.letGo(h)) this.toast(`${h.name} has moved on.`); } else this.leaving = h?.id ?? 0; break; }
@@ -445,6 +502,7 @@ export class Hud {
       this.el.needle!.setAttribute("transform", `rotate(${Math.min(80, a)} 50 54)`);
       this.el.mph!.textContent = `${(v * 2.237).toFixed(0)} mph`;
     }
+    for (const { e, at } of this.praise) { const p = st.groundToScreen(at.x, at.z); e.style.transform = `translate(${p.x}px, ${p.y - 34}px) translate(-50%, -50%)`; }
     this.map.update(this.ctl.picked, real);
     const rate = this.speed?.fps ?? 0, count = rate ? `${Math.round(rate)} fps` : "";
     if (this.el.fps!.textContent !== count) this.el.fps!.textContent = count;
@@ -487,14 +545,20 @@ export class Hud {
     }
     this.set("any", one ? this.unitCard(one) : c.picked.length ? this.groupCard() : c.tool ? this.toolCard(c.tool) : c.building ? this.buildingCard() : c.field ? this.fieldCard() : c.herd && f.herd ? this.herdCard() : "");
     const field = !c.picked.length && !c.tool && !c.building ? c.field : null, showPast = field !== null && this.past;
-    this.set("pick", field ? this.planPick() : ""); this.set("go", field ? this.planGo() : "");
+    this.set("pick", field ? this.planPick() : ""); this.set("go", field ? this.planGo() + this.facts : "");
     this.el.pastFold!.hidden = !field; this.el.pastFold!.setAttribute("aria-expanded", String(showPast)); this.el.past!.hidden = !showPast;
     if (showPast) this.set("past", this.fieldPast(field!));
-    // Hold still while the mouse is on the jobs below, so they don't jump out from under a click.
-    if (!this.el.jobs!.matches(":hover")) this.set("todo", this.todo());
-    // Twice a second is plenty for the times, unless the orders or speed just changed.
-    const now = `${c.speed} ${f.tractors.map((t) => `${t.version}${t.name}${t.driving}`).join()}`;
-    if ((this.jobsIn -= 0.12) <= 0 || now !== this.jobsFor) { this.jobsIn = 0.5; this.jobsFor = now; this.set("jobs", this.jobs()); }
+    // The board holds still while a job is being checked off, and what's to do holds still while the mouse is on it.
+    if (performance.now() > this.savor) {
+      const over = this.el.todo!.matches(":hover"), now = `${c.speed} ${f.finished.length} ${f.tractors.map((t) => `${t.version}${t.name}${t.driving}`).join()}`;
+      // Twice a second is plenty for the times, unless the orders or speed just changed.
+      if ((this.jobsIn -= 0.12) <= 0 || now !== this.jobsFor) { if (!over || now !== this.jobsFor) this.set("jobs", this.jobs()); this.jobsIn = 0.5; this.jobsFor = now; }
+      this.set("todo", this.todo());
+      this.set("done", doneList(f.finished, (q) => f.ago(q)));
+      const today = f.finished.filter((q) => !f.ago(q)).length;
+      this.set("tally", today ? `${tick}${today} today` : "");
+    }
+    if (this.menu) this.showMenu();
 
     this.el.dash!.hidden = !f.driver;
     if (f.driver) this.set("keys", this.keys(f.driver));
@@ -653,24 +717,20 @@ export class Hud {
       facts.push(["Last grew", `${cap(s.grew)}${last ? `, ${Math.round(last.each)} bushels an acre` : ""}. ${cap(other)} would yield ${BONUS}`]);
       if (f.day <= rules.plantTo) facts.push(["Planting", (["wheat", "corn"] as const).filter((q) => f.day <= CROPS[q].plantTo).map((q) => `${cap(q)} ${dateText(CROPS[q].bestFrom)} to ${dateText(CROPS[q].bestTo)}`).join(", ")]);
     }
-    const jobs = this.jobsOn(s), next = jobs.find((j) => !j.no), wet = next && f.tooWet(next.op);
+    const jobs = this.ctl.steps(s), next = jobs.find((j) => !j.no && j.done === null), wet = next && f.tooWet(next.op);
     if (next) facts.push(["Ground", wet ? `${wet}. Fit ${f.dryBy(next.op, true)}` : "Dry enough to work"]);
-    out.push(`<dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`);
-    const plan = this.ctl.plan;
-    if (jobs.length) out.push(`<h2>Jobs</h2><ul class="rows jobrows">${jobs.map((j) => { const open = plan?.op === j.op && (j.op !== "plant" || plan.crop === j.crop); return `<li><button data-job="${j.op}" data-crop="${j.crop}"${j.no ? " disabled" : ""} aria-expanded="${open}" class="${open ? "on" : j === next ? "next" : ""}"><b>${j.label}</b><span>${j.no ?? j.note}</span></button></li>`; }).join("")}</ul>`);
+    this.facts = `<dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+    const { plan } = this.ctl, lined = plan ? [{ op: plan.op, crop: plan.crop, tool: plan.tool }, ...plan.then] : [];
+    if (jobs.length) out.push(`<h2>Jobs</h2><div class="steps">${jobs.map((j) => {
+      const n = lined.findIndex((q) => q.op === j.op && (q.op !== "plant" || q.crop === j.crop)), q = lined[n], who = f.tractors.filter((t) => j.done === null && this.ctl.placeOf(t, s, j) >= 0);
+      const note = `${stepNote(this.ctl, s, j)}${who.length ? `. ${who.map((t) => t.name).join(" and ")} ${who.length > 1 ? "have" : "has"} it` : ""}`;
+      return this.stepRow(j, note, n >= 0 ? number(n + 1) : j.done !== null ? tick : who.length ? ring(j.after ? 0 : s.progress(j.op)) : ring(), n >= 0, j.no !== null || j.done !== null, q && plan?.who ? toolChoice(this.ctl, plan.who, q, q.tool ?? this.ctl.toolsFor(plan.who, toolFor(q.op, q.crop))[0] ?? null) : "");
+    }).join("")}</div>`);
     return out.join("");
   }
 
-  /** The jobs that make sense on a field now, in the order they're best done. `no` says why one has to wait. */
-  private jobsOn(s: SoilGrid): { op: Op; crop: Crop; label: string; note: string; no: string | null }[] {
-    const f = this.farm, crop = f.cropFor(s), up = s.share(2) > 0, out: ReturnType<Hud["jobsOn"]> = [], cost = (op: Op, c: Crop, left: number): string => money(left * s.field.acres * s.costOf(op, c));
-    const add = (op: Op, label: string, note: string, c = crop): void => { const some = s.progress(op) > 0.005 && s.progress(op) < 0.985; out.push({ op, crop: c, label: some ? `${label}, ${Math.round(s.progress(op) * 100)}% done` : label, note, no: f.whyNot(op, s, c) }); };
-    if (s.share(0) > 0 && !s.stand(f.day)) { add("plow", "Plow", "Buries the weeds"); if (f.tools.some((p) => p.kind === "disc")) add("disc", "Disc", "Quicker, more weeds"); }
-    if (s.unfed(crop) > 0.015 && !s.isRipe(f.day)) add("feed", "Fertilize", `${cost("feed", crop, s.unfed(crop))}, ${Math.round(s.gain(crop) * 100)}% more`);
-    if (s.next === "plant") for (const c of ["corn", "wheat"] as const) if (!up || c === s.crop) add("plant", `Plant ${c}`, `${cost("plant", c, s.share(1))} of seed${s.rotates(c) ? `, ${BONUS}` : ""}`, c);
-    if (s.next === "harvest") { if (!s.done("spray") && f.day <= f.sprayDays(s).to) add("spray", "Spray", `${cost("spray", s.crop, s.left("spray"))}, kills the weeds`); add("harvest", "Harvest", s.isRipe(f.day) ? `${s.stand(f.day)!.moisture.toFixed(0)}% water` : ""); }
-    return out;
-  }
+  /** The numbers behind a field, which go under its jobs. */
+  private facts = "";
 
   /** Picking who does a job, and with what. */
   private planPick(): string {
@@ -680,14 +740,12 @@ export class Hud {
     const option = (v: number | string, text: string, on: boolean, off = false): string => `<option value="${v}"${on ? " selected" : ""}${off ? " disabled" : ""}>${esc(text)}</option>`;
     const state = (t: Tractor): string => t.stalled ? "out of fuel" : t.driving ? "you're driving it" : t.busy ? "busy" : "free", onIt = (t: Tractor): boolean => t.has((o) => o.kind === p.op && "field" in o && o.field === s.field.id);
     const who = f.tractors.filter((t) => reap ? t.combine : t.works), out: string[] = [];
-    if (p.op === "feed" && !s.share(2)) out.push(list("For", "crop", (["corn", "wheat"] as const).map((q) => option(q, `${cap(q)}, ${CROPS[q].feed} lb an acre`, q === p.crop, f.whyNot("feed", s, q) !== null)).join("")));
+    if (p.op === "feed" && !p.then.length && !s.share(2)) out.push(list("For", "crop", (["corn", "wheat"] as const).map((q) => option(q, `${cap(q)}, ${CROPS[q].feed} lb an acre`, q === p.crop, f.whyNot("feed", s, q) !== null)).join("")));
+    if (p.who && !reap) out.push(`<h2>Who does it</h2><div class="picks">${who.map((t) => { const can = [p, ...p.then].every((q) => c.toolsFor(t, toolFor(q.op, q.crop)).length > 0); return `<button data-driver="${t.id}" class="${t === p.who ? "on" : ""}" aria-pressed="${t === p.who}"${can && !(onIt(t) && t !== p.who) ? "" : " disabled"}><i>${t.id}</i><b>${esc(t.name)}</b><span>${can ? onIt(t) ? "on it already" : state(t) : "can't pull that"}</span></button>`; }).join("")}</div>`);
     if (!p.who) return `${out.join("")}<p class="model">${who.some((t) => c.toolsFor(t, kind).length) ? "Everyone who could is already on it." : `None of your tractors can pull a ${TOOLS[kind].name}.`}</p>`;
-    out.push(list(reap ? "Combine" : "Tractor", "who", who.map((t) => { const can = reap || c.toolsFor(t, kind).length > 0, on = !reap && onIt(t); return option(t.id, `${t.name}, ${!can ? `can't pull a ${TOOLS[kind].name}` : on ? "on it already" : state(t)}`, t === p.who, !can || on); }).join("")));
+    if (reap) out.push(list("Combine", "who", who.map((t) => option(t.id, `${t.name}, ${state(t)}`, t === p.who)).join("")));
     if (!f.crew.free) out.push(list("Driver", "by", option("", "Whoever's best", p.by === null) + f.crew.hands.map((h) => option(h.id, `${h.name}, ${howGood(h.skills[reap ? "harvest" : "field"]).toLowerCase()}${f.crew.seat(h) ? ", busy" : ""}`, h.id === p.by)).join("")));
-    if (!reap) {
-      const mine = c.toolsFor(p.who, kind), rest = f.tools.filter((q) => q.kind === kind && !mine.includes(q)), wide = (q: Tool): string => p.op === "plow" ? `${q.bottoms} bottoms` : `${Math.round(q.bottoms * 0.8 * 3.28)} ft`;
-      out.push(list(cap(TOOLS[kind].name), "tool", [...mine.map((q) => option(q.id, `${q.name}, ${wide(q)}${q.by && q.by !== p.who ? `, ${q.by.name} has it` : ""}`, q === p.tool)), ...rest.map((q) => option(q.id, `${q.name}, needs a big tractor`, false, true))].join("")));
-    } else for (const w of f.tools.filter((q) => q.kind === "wagon" && !q.rig.truck)) {
+    if (reap) for (const w of f.tools.filter((q) => q.kind === "wagon" && !q.rig.truck)) {
       const by = p.carts.get(w.id), pull = f.tractors.filter((t) => t.works && t.pulls(w));
       out.push(list(esc(w.name), `cart${w.id}`, option("", "stays home", by === undefined) + pull.map((t) => option(t.id, `${t.name}, ${state(t)}`, t.id === by)).join("")));
     }
@@ -698,16 +756,16 @@ export class Hud {
   private planGo(): string {
     const f = this.farm, c = this.ctl, p = c.plan, s = c.field, all = c.orders, first = all[0];
     if (!p || !s || !first) return "";
-    const { t, o } = first, reap = p.op === "harvest", going = forecast(t, [o], 1, all.length - 1), wait = t.busy ? forecast(t).seconds : 0, cost = p.op === "feed" ? s.unfed(p.crop) : reap ? 0 : s.left(p.op), dollars = cost * s.field.acres * s.costOf(p.op, p.crop), wet = f.tooWet(p.op), note: string[] = [];
+    const { t, o } = first, reap = p.op === "harvest", going = reap ? forecast(t, [o], 1, all.length - 1) : forecast(t, all.map((q) => q.o)), wait = t.busy ? forecast(t).seconds : 0, dollars = reap ? 0 : [p, ...p.then].reduce((n, q) => n + (q.op === "feed" ? s.unfed(q.crop) : q.op === "plant" && s.next === "plow" ? 1 : s.left(q.op)) * s.field.acres * s.costOf(q.op, q.crop), 0), wet = f.tooWet(p.op), note: string[] = [];
     const mates = f.tractors.filter((q) => q !== t && q.field === s && q.op === p.op);
     note.push(`About ${span(going.seconds)}${wait > 30 ? `, after ${span(wait)} of other jobs` : ""}${mates.length ? `, sharing with ${mates.map((q) => esc(q.name)).join(" and ")}` : ""}.`);
-    if (dollars > 1) note.push(`${p.op === "feed" ? "Fertilizer" : p.op === "spray" ? "Spray" : "Seed"} comes to ${money(dollars)}${dollars > f.money ? ", more than you have" : ""}.`);
+    if (dollars > 1) note.push(`${p.then.length ? "What it takes" : p.op === "feed" ? "Fertilizer" : p.op === "spray" ? "Spray" : "Seed"} comes to ${money(dollars)}${dollars > f.money ? ", more than you have" : ""}.`);
     if (going.wages >= 1) note.push(`Wages come to ${money(going.wages)}.`);
-    if (going.legs[0]!.dark > 3600 * 3) note.push("It won't be done by dark, so it'll carry on in the morning.");
+    if (going.legs.some((l) => l.dark > 3600 * 3)) note.push("It won't be done by dark, so it'll carry on in the morning.");
     if (reap && t.tool!.cuts !== s.crop) note.push(`That includes putting on the ${CROPS[s.crop].head}.`);
     if (reap && all.length === 1) note.push("With nobody hauling, it drives each tankful in itself.");
     if (wet) note.push(`${wet}, so it'll wait until ${f.dryBy(p.op, true)}.`);
-    return `<p class="model">${note.join(" ")}</p><button class="main" data-act="go">${t.busy ? `Add to ${esc(t.name)}'s list` : `Send ${esc(t.name)}`}</button>`;
+    return `<p class="model">${note.join(" ")}</p><button class="main" data-act="go">${t.busy ? `Add to ${esc(t.name)}'s list` : p.then.length ? `Start ${p.then.length + 1} jobs with ${esc(t.name)}` : `Send ${esc(t.name)}`}</button>`;
   }
 
   /** What's been done to a field this season, and how the ones before went. */
@@ -765,30 +823,32 @@ export class Hud {
       <h2>Speed</h2><p class="model">${this.speedText()}</p><div class="acts"><button data-act="speed"${this.speed?.testing ? " disabled" : ""}>Run speed test</button></div>`;
   }
 
-  /** Work nobody has been given yet. Once it's ordered, it moves to the jobs list. */
+  /** Work nobody has been given yet. Once it's ordered, it moves up to the machine that has it. */
   private todo(): string {
     const f = this.farm, out: string[] = [];
-    const row = (text: string, note: string, attr: string, tone = ""): void => { out.push(`<li class="${tone}"><button ${attr} title="${text}: ${note}"><b>${text}</b><span>${note}</span></button></li>`); };
+    let jobs = 0;
+    // `slim` ones have to wait for the job above.
+    const row = (text: string, note: string, attr: string, tone = "", mark = ring(), slim = false): void => { if (mark !== alert) jobs++; out.push(`<button class="job ${tone}${slim ? " slim" : ""}" ${attr} title="${text}: ${note}">${mark}<b>${text}</b><span>${note}</span></button>`); };
     for (const t of f.tractors) if (t.fuel / t.spec.tankGal < 0.15 && !t.work && t.bound?.kind !== "fuel" && !t.has((o) => o.kind === "use" && f.buildings.some((b) => b.id === o.building && b.kind === "fuel"))) row(`Refuel ${esc(t.name)}`, `${t.fuel.toFixed(0)} gallons left`, `data-act="todoFuel" data-unit="${t.id}"`, "hot");
     // More machines with work than people to drive them.
     const wants = f.tractors.filter((t) => t.unmanned && !t.stalled);
-    if (wants.length) row(`${wants.length > 1 ? `${wants.length} machines need` : `${esc(wants[0]!.name)} needs`} a driver`, f.crew.hands.length > MOST_HANDS ? "Everyone's busy" : "Hire a hand", 'data-act="crew"', "hot");
+    if (wants.length) row(`${wants.length > 1 ? `${wants.length} machines need` : `${esc(wants[0]!.name)} needs`} a driver`, f.crew.hands.length > MOST_HANDS ? "Everyone's busy" : "Hire a hand", 'data-act="crew"', "hot", alert);
     const due = f.passing || f.weather.off ? null : rainIn(f.weather, f.year, f.hour, 20);
-    if (due && due.hours > 0) { const h = Math.floor((f.minutes / 60 + due.hours) % 24); row(`${due.storm ? "Storm" : due.snow ? "Snow" : "Rain"} coming`, `Around ${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`, 'data-act="sky"', due.storm ? "hot" : ""); }
+    if (due && due.hours > 0) { const h = Math.floor((f.minutes / 60 + due.hours) % 24); row(`${due.storm ? "Storm" : due.snow ? "Snow" : "Rain"} coming`, `Around ${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`, 'data-act="sky"', due.storm ? "hot" : "", alert); }
     // Ripe crops come first.
     for (const s of [...f.soils].sort((a, b) => Number(f.jobFor(b) === "harvest") - Number(f.jobFor(a) === "harvest"))) {
-      const op = f.jobFor(s), a = s.field.acres, name = s.field.name.toLowerCase(), c = s.stand(f.day), crop = f.cropFor(s), rules = CROPS[crop], asked = (op: Op): boolean => f.tractors.some((t) => t.has((o) => o.kind === op && "field" in o && o.field === s.field.id));
-      // Hungry ground gets fertilizer ahead of the seed, unless planting can't wait. A crop that's up can still have some.
-      const hungry = s.gain(crop) > 0.05 && !s.share(0) && op !== "harvest" && !f.whyNot("feed", s) && !asked("feed"), first = hungry && (c !== null || (!f.whyNot("plant", s) && f.day <= rules.bestTo));
-      if (first) row(`Fertilize the ${name}`, `${Math.round(s.gain(crop) * 100)}% more for ${money(s.unfed(crop) * a * s.costOf("feed", crop))}`, `data-field="${s.field.id}" data-op="feed" data-crop="${crop}"`);
-      if ((first && op === "plant") || f.whyNot(op, s) || asked(op)) continue;
+      const op = f.jobFor(s), a = s.field.acres, name = s.field.name.toLowerCase(), c = s.stand(f.day), { bestTo, fallsFrom, dry } = CROPS[f.cropFor(s)], lined = this.ctl.field === s ? this.ctl.plan : null, all = lined ? [lined, ...lined.then] : [];
       // Once it's too late to get a crop in, plowing can wait for fall.
-      if (op === "plow" && f.day > CROPS.corn.plantTo && f.day < dayOf(9, 1) && s.crop === "corn") continue;
-      const part = s.progress(op) > 0.003 ? `, ${Math.round(s.progress(op) * 100)}% done` : "";
-      if (op === "plow") row(`Plow the ${name}`, `${a.toFixed(0)} acres${part}`, `data-field="${s.field.id}" data-op="plow" data-crop="${crop}"`);
-      if (op === "plant") row(`Plant ${crop}, ${name}`, `${a.toFixed(0)} acres${part}${s.rotates(crop) ? `, yields ${BONUS}` : ""}. ${money(s.share(1) * a * rules.seedPerAcre)} of seed`, `data-field="${s.field.id}" data-op="plant" data-crop="${crop}"`, f.day > rules.bestTo ? "hot" : "");
-      if (op === "spray") { const { to } = f.sprayDays(s); row(`Spray the ${name}`, `By ${dateText(to)}, ${money(s.left(op) * a * rules.spray.cost)}${part}`, `data-field="${s.field.id}" data-op="spray" data-crop="${crop}"`, to - f.day < 6 ? "hot" : ""); }
-      if (op === "harvest") row(`Harvest the ${name}`, `${c!.moisture.toFixed(0)}% water, about ${num(f.yield(s) * a * s.share(2))} bushels${part}`, `data-field="${s.field.id}" data-op="harvest" data-crop="${crop}"`, f.day >= rules.fallsFrom - 10 ? "hot" : c!.moisture <= rules.dry + 1 ? "good" : "");
+      const late = op === "plow" && f.day > CROPS.corn.plantTo && f.day < dayOf(9, 1) && s.crop === "corn";
+      for (const q of this.ctl.steps(s)) {
+        if (q.done !== null || q.no || q.op === "disc" || late || (q.op === "plant" && q.crop !== f.cropFor(s))) continue;
+        if (q.op === "feed" && (s.gain(q.crop) <= 0.05 || op === "harvest" || (s.next === "plow" && f.whyNot("plow", s) === null && this.ctl.blocked("plant", s, q.crop)))) continue;
+        if (f.tractors.some((t) => this.ctl.placeOf(t, s, q) >= 0)) continue;
+        const n = all.findIndex((o) => o.op === q.op), part = s.progress(q.op), some = part > 0.003 && part < 0.985 && !q.after ? `, ${Math.round(part * 100)}% done` : "", slim = q.op !== "plow" && this.ctl.unworked(s);
+        const note = q.op === "plow" ? `${a.toFixed(0)} acres${some}` : q.op === "harvest" ? `${c!.moisture.toFixed(0)}% water, about ${num(f.yield(s) * a * s.share(2))} bushels${some}` : slim ? "after plowing" : stepNote(this.ctl, s, q);
+        const tone = q.op === "plant" ? !slim && f.day > bestTo ? "hot" : "" : q.op === "spray" ? f.sprayDays(s).to - f.day < 6 ? "hot" : "" : q.op === "harvest" ? f.day >= fallsFrom - 10 ? "hot" : c!.moisture <= dry + 1 ? "good" : "" : "";
+        row(q.op === "plant" ? `Plant ${q.crop}, ${name}` : `${OPS[q.op].name} the ${name}`, note, `data-field="${s.field.id}" data-op="${q.op}" data-crop="${q.crop}"`, `${tone}${n >= 0 ? " lit" : ""}`, n >= 0 ? number(n + 1) : ring(), slim);
+      }
     }
     for (const b of f.buildings) { const crop = b.crop ?? "corn", now = price(f.day, crop); if ((b.grain ?? 0) > 200 && !f.tractors.some((t) => t.has((o) => o.kind === "sell" && o.from === b.id))) row(`Sell the ${crop} in the ${KINDS[b.kind].name.toLowerCase()}`, `${num(b.grain!)} bushels at $${now.toFixed(2)}, ${money(b.grain! * now)}`, `data-act="sell" data-id="${b.id}"`, now > CROPS[crop].price * 1.09 ? "good" : ""); }
     if (f.herd) {
@@ -804,23 +864,23 @@ export class Hud {
       if (b) row("Move in under a roof", `${KINDS[b.kind].name}, ${n} bay${n > 1 ? "s" : ""} free`, 'data-act="bays"');
       else if (f.tractors.some((t) => !f.shedAt(t.home))) row("Build a shed", "Paint fades out in the weather", 'data-act="build"');
     }
-    if (!f.passing && !f.tractors.some((t) => t.busy) && !this.skipping && !out.some((r) => r.includes("data-field"))) { const next = f.dates.find((d) => d.days > 7); row("Skip ahead", next ? `${next.label}: ${next.note}` : "Pick a date", 'data-act="skip"', "good"); }
-    return out.join("") || '<li class="none">Nothing pressing. Enjoy the view.</li>';
+    if (!f.passing && !f.tractors.some((t) => t.busy) && !this.skipping && !out.some((r) => r.includes("data-field"))) { const next = f.dates.find((d) => d.days > 7); row("Skip ahead", next ? `${next.label}: ${next.note}` : "Pick a date", 'data-act="skip"', "good", alert); }
+    return `<h3>Needs doing${jobs ? `<em>${jobs}</em>` : ""}</h3>${out.join("") || "<p>All caught up. Enjoy the view.</p>"}`;
   }
 
   /** What every tractor is doing, in full, then what comes after, a line each. */
   private jobs(): string {
-    const f = this.farm, speed = this.ctl.speed, real = (s: number): string => speed ? span(s / speed) : "–";
+    const f = this.farm, speed = this.ctl.speed, real = (s: number): string => span(s / speed);
     const clock = (s: number): string => { const m = f.minutes + s / 60, h = Math.floor(m / 60) % 24; return `${h % 12 || 12}:${String(Math.floor(m) % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}${m >= 1440 ? (m < 2880 ? " tomorrow" : `, ${dateText(f.day + Math.floor(m / 1440))}`) : ""}`; };
     const out: string[] = [], idle: Tractor[] = [];
     for (const t of f.tractors) {
       if (!t.order) { idle.push(t); continue; }
       const p = forecast(t), who = `<button class="who" data-pick="${f.tractors.indexOf(t)}" title="Pick ${esc(t.name)}"><b>${t.id}</b>${esc(t.name)}${t.hand ? `<span>${esc(t.hand.name)}</span>` : ""}</button>`;
-      out.push(`<div class="crew">${who}<em>${t.stalled ? "Out of fuel" : t.unmanned ? "No driver" : `done ${clock(p.seconds)}`}</em></div><ol>`);
+      out.push(`<div class="crew">${who}<em>${t.stalled ? "Out of fuel" : t.unmanned ? "No driver" : `done ${clock(p.seconds)}`}</em></div>`);
       const needs = [p.gallons >= 1 ? `${p.gallons.toFixed(0)} gallons of fuel` : "", p.cost >= 1 ? `${money(p.cost)} to spend` : ""].filter(Boolean);
       p.legs.forEach((l, i) => {
         const o = l.order;
-        if (i) { out.push(`<li title="${describe(f, o)}, ${span(l.seconds)}${l.wet > 900 ? `, ${span(l.wet)} of it waiting for dry ground` : ""}${l.dark > 900 ? `, ${span(l.dark)} of it stopped for the night` : ""}"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><button data-forget="${i - 1}" data-unit="${t.id}" title="Take it off the list" aria-label="Take it off the list">×</button></li>`); return; }
+        if (i) { out.push(`<div class="job slim due" title="${describe(f, o)}, ${span(l.seconds)}${l.wet > 900 ? `, ${span(l.wet)} of it waiting for dry ground` : ""}${l.dark > 900 ? `, ${span(l.dark)} of it stopped for the night` : ""}">${number(i)}<b>${describe(f, o)}</b><span>${span(l.seconds)}</span><button data-forget="${i - 1}" data-unit="${t.id}" title="Take it off the list" aria-label="Take it off the list">×</button></div>`); return; }
         const soil = isFieldwork(o) ? f.soil(o.field) : null, tool = soil && isFieldwork(o) ? toolFor(o.kind, soil.share(2) > 0 ? soil.crop : o.crop) : null, notes: string[] = [];
         const wait = waitingOn(f, t);
         // The reason gets a line of its own.
@@ -836,17 +896,17 @@ export class Hud {
         if (l.dark > 3 * 3600 && !t.resting) notes.push("stops for the night");
         if (l.stops) notes.push(`${l.stops} fuel stop${l.stops > 1 ? "s" : ""}`);
         if (p.legs.length === 1) notes.push(...needs);
-        const done = soil ? soil.progress((o as { kind: "plow" }).kind) : t.work ? t.work.done : t.path ? t.along / t.path[t.path.length - 1]!.s : 0;
-        out.push(`<li class="now"><b>${describe(f, o)}</b><span>${span(l.seconds)}</span><span>${real(l.seconds)}</span>${held}${notes.length ? `<small>${notes.join(" · ")}</small>` : ""}<i><u style="width:${(done * 100).toFixed(1)}%"></u></i></li>`);
+        const done = soil ? o.kind === "plant" && soil.next === "plow" ? 0 : soil.progress((o as { kind: "plow" }).kind) : t.work ? t.work.done : t.path ? t.along / t.path[t.path.length - 1]!.s : 0;
+        const gone = soil !== null && t.through && !t.field && soil.done((o as { kind: Op }).kind);
+        out.push(`<div class="job now" data-now="${t.id}">${gone ? tick : ring(done)}<b>${describe(f, o)}</b>${gone ? "" : `<em title="Farm time">${span(l.seconds)}${speed > 1 ? `<small title="Your time at this speed">${real(l.seconds)} at ${speed}×</small>` : ""}</em>`}${held}${notes.length ? `<span>${notes.join(" · ")}</span>` : ""}</div>`);
       });
-      out.push("</ol>");
       if (p.legs.length > 1 && needs.length) out.push(`<p>All ${p.legs.length} jobs: ${needs.join(", ")}</p>`);
       const spent = PART_IDS.filter((q) => (t.condition(q) ?? 1) <= 0.03 && (q !== "shares" || t.field?.next === "plow") && !t.has((o) => o.kind === "fix" && o.parts.includes(q)));
       if (spent.length) out.push(`<p class="warn">Slow going. ${esc(t.name)} needs repairs: ${spent.map((q) => PART_INFO[q].name.toLowerCase()).join(", ")}.</p>`);
       else if (p.wearsOut) out.push(`<p class="warn">${PART_INFO[p.wearsOut].name} will wear out before this is done.</p>`);
     }
     const rest = idle.length ? `<div class="idle"><em>Idle</em>${idle.map((t) => `<button class="who" data-pick="${f.tractors.indexOf(t)}" title="Pick ${esc(t.name)}"><b>${t.id}</b>${esc(t.name)}</button>${t.driving ? "<em>You're driving</em>" : t.busy ? "<em>Moving aside</em>" : ""}`).join("")}</div>` : "";
-    return `<header><h2>Jobs</h2>${out.length ? `<span>Farm time</span><span title="Your time at this speed">${speed ? `At ${speed}×` : "Paused"}</span>` : ""}</header>${out.join("")}${rest}`;
+    return out.join("") + rest;
   }
 
   private keys(t: Tractor): string {

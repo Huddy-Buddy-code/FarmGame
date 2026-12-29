@@ -32,6 +32,7 @@ async function start(): Promise<void> {
   const sound = new Sound(farm, stage, ctl);
   volumeSliders(document.querySelector<HTMLElement>("#ui [data-r=sound]")!, sound);
   loadShots().catch((e: unknown) => { console.error(e); }); // plain colors stand in until then
+  hud.chime = (count, all) => sound.chime(count, all);
   if (import.meta.env.DEV) Object.assign(window, { __farm: { farm, stage, ctl, hud, sound } });
 
   /** False once this window should leave the saved farm alone. */
@@ -85,7 +86,13 @@ async function start(): Promise<void> {
     hud.drawBox(null);
     if (farm.driver) return;
     if (button === 0 && dragged && !ctl.placing && !ctl.choosing) { const all = stage.inside(...box()); if (all.length || !e.shiftKey) ctl.pick(all, e.shiftKey); }
-    else if (button === 0) { ctl.aim(e.clientX, e.clientY); ctl.click(stage.pick(e.clientX, e.clientY), e.shiftKey); }
+    else if (button === 0) {
+      ctl.aim(e.clientX, e.clientY);
+      const t = stage.pick(e.clientX, e.clientY);
+      // With a machine picked, a field shows its jobs for it.
+      if (t.field && !t.tractor && !t.tool && !t.building && !t.herd && !ctl.placing && ctl.picked.some((q) => !q.truck)) { ctl.choosing = false; if (!hud.openMenu(t, e.clientX, e.clientY)) ctl.click(t, e.shiftKey); }
+      else ctl.click(t, e.shiftKey);
+    }
     else if (button === 2 && !dragged) {
       // A field offers a menu. Shift skips it, for dropping waypoints quickly.
       const t = stage.pick(e.clientX, e.clientY);

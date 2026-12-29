@@ -11,11 +11,12 @@ The farm saves itself. There's a beef herd to feed, grow, buy and sell. You can 
 
 ## Controls
 
-- **Left click** picks; drag a box for several. **Right click** sends them: ground, station, shed or plow. On a field it opens a menu that follows the crop: plow, plant, harvest, haul. **Shift** adds to the list; Shift + right click on a field skips the menu and drops a waypoint.
-- Clicking a **To do** card gives the job to whoever would finish it first, and never drops what a busy machine is on. Refuel, wash and repair go to the front of the list, then the machine goes back to work.
-- The **Jobs** panel shows what each tractor is doing now in full, then its waiting jobs on one line each, with fuel and money for the whole list below. Hover a waiting job for the × to remove it. Keep both panels to one line a row; the full text goes in the tooltip.
+- **Left click** picks; drag a box for several. **Right click** sends them: ground, station, shed or plow. On a field it lists the jobs too. **Shift** adds to the list; Shift + right click on a field skips the menu and drops a waypoint.
+- **With a tractor picked, click a field** for the jobs it needs. Click one to start it, then **Shift+click** the ones that follow. Each lights up with its place in line, and you can pick the tool for it.
+- **Or start from the job board** on the right: click the jobs, choose who does them and with what, and press Start. **Shift+click** sends the best machine without asking. Refuel, wash and repair go to the front of the list, then the machine goes back to work.
+- The board also shows what each machine is doing, with its waiting jobs on one line each. Hover one for the × to remove it. Finished jobs are checked off and counted for the day.
 - **Right-drag, WASD** slide the view; **wheel** zooms; **1-9** pick a tractor (again to go to it).
-- **P** work a field, **U** unload grain, **R** refuel, **C** wash, **T** repair, **G** go home, **H** hitch or put away, **X** stop, **F** take the wheel.
+- **P** then a field for its jobs, **U** unload grain, **R** refuel, **C** wash, **T** repair, **G** go home, **H** hitch or put away, **X** stop, **F** take the wheel.
 - **B** build; **R** / **Shift R** turn a building; **Esc** backs out. **Space** pauses, **M** opens the menu, **L** changes the light, **J** opens the calendar, **V** the forecast, **K** the crew.
 
 ## The folders

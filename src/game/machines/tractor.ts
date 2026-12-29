@@ -944,6 +944,7 @@ export class Tractor {
   }
 
   private *repair(parts: PartId[]): Job {
+    const fixed: string[] = [];
     for (const [i, p] of parts.entries()) {
       const no = this.whyNotFix(p), info = PART_INFO[p];
       if (no) { if (this.farm.money < info.price) this.farm.notice(`${info.name}: ${no}`, "warn"); continue; }
@@ -952,8 +953,9 @@ export class Tractor {
       this.work = null; this.owed = 0;
       if (p === "shares") this.plow!.shares = 1; else this.parts[p] = 1;
       this.write(`${info.job}.`);
-      this.farm.notice(`${this.name}: ${info.name.toLowerCase()} good as new.`, "good");
+      fixed.push(info.name.toLowerCase());
     }
+    if (fixed.length) this.farm.finish(this, `Repair ${this.name}`, `${fixed.length} part${fixed.length > 1 ? "s" : ""}`, `${this.name}: ${fixed.join(", ")} good as new.`);
   }
 
   /** Take the header off and put the other one on. */
@@ -997,6 +999,13 @@ export class Tractor {
 
   private *fieldwork(op: Op, soil: SoilGrid, want: Crop = this.farm.cropFor(soil), tool?: number): Job {
     const farm = this.farm, name = soil.field.name.toLowerCase();
+    // Planting waits for whoever has the plowing on their list. Any other job of ours can go first.
+    for (let o; op === "plant" && soil.next === "plow" && (o = this.plowing(soil)); ) {
+      const other = this.queue.findIndex((q) => !(q.kind === "plant" && this.farm.soil(q.field).next === "plow" && this.plowing(this.farm.soil(q.field))));
+      if (other >= 0) { this.queue.splice(other + 1, 0, this.order!); return; }
+      this.wait(`Waiting for ${o.name} to plow the ${name}`, o); yield;
+    }
+    this.waiting = null;
     // Someone may still be finishing the job before this one.
     for (let o; (o = farm.tractors.find((q) => q !== this && q.field === soil && q.op !== op)); ) { this.wait(`Waiting for ${o.name} to finish ${OPS[o.op].doing.toLowerCase()}`, o); yield; }
     this.waiting = null;
@@ -1046,11 +1055,14 @@ export class Tractor {
     const acres = soil.field.acres.toFixed(0), last = !farm.tractors.some((o) => o !== this && o.field === soil && o.op === op && !o.through);
     if (op === "harvest") {
       const picked = soil.picked;
-      if (soil.done(op) && last) { soil.finish(op); farm.notice(`${soil.field.name} is in: ${Math.round(picked).toLocaleString("en-US")} bushels, ${Math.round(picked / soil.field.acres)} an acre.`, "good"); }
+      if (soil.done(op) && last) { soil.finish(op); farm.finish(this, `Harvest the ${name}`, `${Math.round(picked).toLocaleString("en-US")} bushels`, `${soil.field.name} is in: ${Math.round(picked).toLocaleString("en-US")} bushels, ${Math.round(picked / soil.field.acres)} an acre.`, op, soil.field.id); }
       yield* this.unloadCorn(soil);
-    } else if (soil.done(op) && last) { soil.finish(op); farm.notice(`${soil.field.name} is ${OPS[op].past}. ${acres} acres${op === "plant" || op === "spray" ? ` of ${crop}` : op === "feed" ? ` for ${crop}` : ""}.`, "good"); }
+    } else if (soil.done(op) && last) { soil.finish(op); farm.finish(this, op === "plant" ? `Plant ${crop}, ${name}` : `${OPS[op].name} the ${name}`, `${acres} acres`, `${soil.field.name} is ${OPS[op].past}. ${acres} acres${op === "plant" || op === "spray" ? ` of ${crop}` : op === "feed" ? ` for ${crop}` : ""}.`, op, soil.field.id); }
     yield* this.clearField(soil);
   }
+
+  /** Another machine that still has a field to plow, or disc. */
+  private plowing(soil: SoilGrid): Tractor | undefined { return this.farm.tractors.find((q) => q !== this && !q.stalled && q.has((o) => (o.kind === "plow" || o.kind === "disc") && o.field === soil.field.id)); }
 
   /** Wait for daylight and dry ground, whichever comes last. */
   private *standBy(op: Op, soil: SoilGrid, crop: Crop): Job { do { yield* this.knockOff(); yield* this.sitOut(op, soil, crop); } while (this.off); }
@@ -1393,7 +1405,8 @@ export class Tractor {
     const farm = this.farm;
     yield* this.knockOff();
     if (!(yield* this.fetch("wagon"))) return;
-    const wagon = this.tool!;
+    const wagon = this.tool!, crop = b.crop ?? "corn";
+    let sold = 0;
     for (;;) {
       yield* this.knockOff();
       yield* this.topUp();
@@ -1406,13 +1419,15 @@ export class Tractor {
           this.work = { kind: "grain", label: "Loading", done: wagon.grain / wagon.room, left: most / SERVICE.dump };
           this.pouring = true;
           const bu = Math.min(SERVICE.dump * (yield), most);
-          b.grain! -= bu; wagon.grain += bu;
+          b.grain! -= bu; wagon.grain += bu; sold += bu;
         }
         this.work = null; this.pouring = false; this.at = null;
       }
       yield* this.deliver(farm.buildings.find((q) => q.kind === "elevator") ?? null);
     }
-    farm.notice(`The ${KINDS[b.kind].name.toLowerCase()} ${b.kind === "bins" ? "are" : "is"} empty.`);
+    const what = KINDS[b.kind].name.toLowerCase();
+    if (!sold) { farm.notice(`The ${what} ${b.kind === "bins" ? "are" : "is"} empty.`); return; }
+    farm.finish(this, `Sell the ${crop} in the ${what}`, `${Math.round(sold).toLocaleString("en-US")} bushels`, `The ${what} ${b.kind === "bins" ? "are" : "is"} empty.`);
   }
 
   // ---- Cattle -------------------------------------------------------------------

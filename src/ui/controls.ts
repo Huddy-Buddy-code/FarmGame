@@ -25,10 +25,21 @@ export type Command = "field" | "unload" | "fuel" | "wash" | "repair" | "home" |
 type Placing = { at: Pose; face: number; why: string | null } & ({ kind: BuildKind; moving: Building | null; who: null } | { kind: null; moving: null; who: Unit });
 
 /** One line of the right-click menu. More than one order means one after the other. */
-export interface Choice { label: string; note: string; orders: Order[]; off?: boolean }
+export interface Choice { label: string; note: string; orders: Order[]; off?: boolean;
+  /** One of the field's own jobs, which its list shows already. */
+  step?: boolean }
+
+/** One job on a field's list. `no` says why it can't be picked, `after` that the ground has to be worked up first, and `done` is the day it was finished. */
+export interface Step { op: Op; crop: Crop; no: string | null; after: boolean; done: number | null }
+/** The same job, or one or the other: a field gets plowed or disced, and planted to one crop. */
+const same = (a: { op: Op; crop: Crop }, b: { op: Op; crop: Crop }): boolean => a.op === b.op && (a.op !== "plant" || a.crop === b.crop);
+const tills = (op: Op): boolean => op === "plow" || op === "disc";
+const instead = (a: { op: Op; crop: Crop }, b: { op: Op; crop: Crop }): boolean => !same(a, b) && ((tills(a.op) && tills(b.op)) || (a.op === "plant" && b.op === "plant") || a.op === "harvest" || b.op === "harvest");
 
 /** A field job being set up: what to do, which machine and tool, and the number of whoever should drive, or null for whoever's best. For a harvest, what pulls each wagon too, by number. */
-export interface Plan { op: Op; crop: Crop; who: Tractor | null; tool: Tool | null; carts: Map<number, number>; by: number | null }
+export interface Plan { op: Op; crop: Crop; who: Tractor | null; tool: Tool | null; carts: Map<number, number>; by: number | null;
+  /** What the same machine does there afterwards, in order. Its tool is the one that was asked for, or null for the best one free by then. */
+  then: { op: Op; crop: Crop; tool: Tool | null }[] }
 
 const TURN = Math.PI / 12;
 
@@ -102,13 +113,110 @@ export class Controls {
   }
   /** Begin setting up a job on the field that's open, with the best machines for it picked out. The same one again puts it away. */
   setUp(op: Op, crop: Crop = this.farm.cropFor(this.field!)): void {
-    const s = this.field!, was = this.plan, crew = this.crewFor(s, crop, op), who = crew.find((t) => op !== "harvest" || t.combine) ?? null, carts = new Map<number, number>();
-    if (was && was.op === op && was.crop === crop) { this.plan = null; return; }
+    const s = this.field!, job = { op, crop };
+    if (this.plan) {
+      if (same(this.plan, job) || this.plan.then.some((q) => same(q, job))) { this.unplan(job); return; }
+      if (instead(this.plan, job)) { const rest = op === "harvest" || this.plan.op === "harvest" ? [] : this.plan.then; this.plan = null; this.begin(op, crop); for (const q of rest) this.addOn(q); return; }
+    }
+    // Planting needs the ground worked up, so that goes on the list ahead of it.
+    if (op === "plant" && this.unworked(s) && ![this.plan, ...(this.plan?.then ?? [])].some((q) => q && tills(q.op))) { const add = this.plan ? this.addOn({ op: "plow", crop }) : (this.begin("plow", crop), true); if (!add) return; }
+    if (this.plan) this.addOn(job); else this.begin(op, crop);
+  }
+  /** Bare ground that nobody has been told to work up yet. */
+  unworked(s: SoilGrid): boolean { return this.raw(s) && !this.farm.tractors.some((t) => t.has((o) => isFieldwork(o) && tills(o.kind) && o.field === s.field.id)); }
+  private raw(s: SoilGrid): boolean { return s.next === "plow" && s.share(2) === 0; }
+  /** Another job for whoever has the first one, or for someone who can do both. False if nobody can. */
+  private addOn(job: { op: Op; crop: Crop; tool?: Tool | null }): boolean {
+    const p = this.plan!, s = this.field!, all = [p, ...p.then.filter((q) => !instead(q, job)), job], able = (t: Tractor): boolean => t.works && all.every((q) => this.toolsFor(t, toolFor(q.op, q.crop)).length > 0);
+    if (!p.who || !able(p.who)) {
+      const who = this.whoFor(able, { kind: job.op, field: s.field.id, crop: job.crop });
+      if (!who) { this.say("No one tractor can do all of that. Give this one to another tractor.", "warn"); return false; }
+      this.assign(who);
+    }
+    p.then = [...p.then.filter((q) => !instead(q, job)), { ...job, tool: job.tool ?? null }];
+    return true;
+  }
+  /** Take a job back out of the plan, and any planting that needed it. */
+  private unplan(job: { op: Op; crop: Crop }): void {
+    const p = this.plan!, left = [{ op: p.op, crop: p.crop, tool: p.tool }, ...p.then].filter((q) => !same(q, job) && !(tills(job.op) && q.op === "plant" && this.unworked(this.field!))), [first, ...rest] = left;
+    if (!first) { this.plan = null; return; }
+    if (!same(first, p)) { p.op = first.op; p.crop = first.crop; p.tool = first.tool ?? (p.who ? this.toolsFor(p.who, toolFor(first.op, first.crop))[0] ?? null : null); }
+    p.then = rest;
+  }
+  /** Fertilize for this crop. */
+  feedFor(crop: Crop): void { const p = this.plan; if (!p) return; if (p.op === "feed") p.crop = crop; for (const q of p.then) if (q.op === "feed") q.crop = crop; }
+  /** Do one of the planned jobs with this tool. */
+  planTool(op: Op, tool: Tool): void { const p = this.plan; if (!p) return; if (p.op === op) p.tool = tool; else { const q = p.then.find((o) => o.op === op); if (q) q.tool = tool; } }
+
+  /** Everything a field could use now, in the order it's best done, with what's been done already this season. */
+  steps(s: SoilGrid): Step[] {
+    const f = this.farm, crop = f.cropFor(s), up = s.share(2) > 0, raw = this.raw(s), out: Step[] = [];
+    const add = (op: Op, c = crop, after = false): void => { out.push({ op, crop: c, after, done: null, no: this.blocked(op, s, c) }); }, done = (op: Op): void => { if (s.when[op] !== undefined) out.push({ op, crop, after: false, done: s.when[op]!, no: null }); };
+    if (s.share(0) > 0 && !up) { add("plow"); if (f.tools.some((p) => p.kind === "disc")) add("disc"); } else for (const op of ["plow", "disc"] as const) done(op);
+    if (s.unfed(crop) > 0.015 && !s.isRipe(f.day) && !(up && f.day > f.sprayDays(s).to)) add("feed"); else done("feed");
+    if (raw || s.next === "plant") { for (const c of ["corn", "wheat"] as const) if ((!up || c === s.crop) && (!raw || f.day <= CROPS[c].plantTo)) add("plant", c, raw); } else done("plant");
+    if (s.next === "harvest") { if (s.done("spray")) done("spray"); else if (f.day <= f.sprayDays(s).to) add("spray"); add("harvest"); }
+    return out;
+  }
+  /** Why a job can't go on anyone's list, or null. Ground that still has to be worked up is no reason: that goes on the list first. */
+  blocked(op: Op, s: SoilGrid, crop: Crop): string | null { return op === "plant" && this.raw(s) ? this.farm.whyNot("plow", s) ?? this.farm.outOfSeason(op, crop) : this.farm.whyNot(op, s, crop); }
+
+  // ---- The same jobs, straight onto the picked machines' lists ----------------------
+
+  /** Who of those picked a job would go to. */
+  private takers(op: Op, crop: Crop): Tractor[] { return this.picked.filter((t) => op === "harvest" ? t.combine : t.works && this.toolsFor(t, toolFor(op, crop)).length > 0); }
+  /** Why the picked machines can't take a job, or null. */
+  whyNotPicked(step: Step): string | null {
+    const { op, crop } = step, kind = toolFor(op, crop);
+    if (step.no) return step.no;
+    if (this.takers(op, crop).length) return null;
+    if (op === "harvest") return "Takes a combine";
+    if (!this.picked.some((t) => t.works)) return "Takes a tractor";
+    return `${this.picked.length > 1 ? "None of them can" : `${this.picked[0]!.name} can't`} pull a ${TOOLS[kind].name}`;
+  }
+  /** A job on a machine's list, and its place there: 0 is what it's doing now, and -1 is not there. */
+  placeOf(t: Tractor, s: SoilGrid, step: { op: Op; crop: Crop }): number {
+    const is = (o: Order | null): boolean => isFieldwork(o) && o.field === s.field.id && same({ op: o.kind, crop: o.crop ?? s.crop }, step);
+    return is(t.order) ? 0 : t.queue.findIndex(is) + 1 || -1;
+  }
+  /** Click a job for the picked machines: start on it, or with `later` line it up. One that's lined up already comes off again. */
+  press(s: SoilGrid, step: Step, later: boolean): void {
+    const { op, crop } = step, lead = this.picked[0], place = lead ? this.placeOf(lead, s, step) : -1, id = s.field.id;
+    if (!lead || place === 0) return;
+    if (place > 0) {
+      const off = (t: Tractor, q: { op: Op; crop: Crop }): void => { const n = this.placeOf(t, s, q); if (n > 0) t.forget(n - 1); };
+      for (const t of this.picked) { off(t, step); if (tills(op) && this.unworked(s)) for (const c of ["corn", "wheat"] as const) off(t, { op: "plant", crop: c }); }
+      return;
+    }
+    const no = this.whyNotPicked(step);
+    if (no) { this.say(`${s.field.name}: ${small(no)}.`, "warn"); return; }
+    const first = op === "plant" && this.unworked(s) ? this.takers("plow", crop) : [];
+    if (op === "plant" && this.unworked(s) && !first.length) { this.say("It needs plowing first.", "warn"); return; }
+    for (const t of this.takers(op, crop)) {
+      // One crop or the other, and plowed or disced, not both.
+      for (let i = t.queue.length - 1; i >= 0; i--) { const o = t.queue[i]!; if (isFieldwork(o) && o.field === id && instead({ op: o.kind, crop: o.crop ?? s.crop }, step)) t.forget(i); }
+      if (first.includes(t)) t.give({ kind: "plow", field: id }, later);
+      t.give({ kind: op, field: id, ...(op === "plant" || op === "feed" ? { crop } : {}) }, later || first.includes(t));
+    }
+    this.wake();
+  }
+  /** Have a machine use another tool for a job on its list. Once it has started on the field, it keeps the one it has. */
+  retool(t: Tractor, s: SoilGrid, step: { op: Op; crop: Crop }, tool: Tool): void {
+    const n = this.placeOf(t, s, step);
+    if (n < 0 || !t.pulls(tool) || (n === 0 && t.field === s)) return;
+    if (n > 0) { (t.queue[n - 1] as FieldOrder).tool = tool.id; t.version++; return; }
+    const o = { ...(t.order as FieldOrder), tool: tool.id }, rest = [...t.queue];
+    t.give(o);
+    for (const q of rest) t.give(q, true);
+  }
+
+  private begin(op: Op, crop: Crop): void {
+    const s = this.field!, crew = this.crewFor(s, crop, op), who = crew.find((t) => op !== "harvest" || t.combine) ?? null, carts = new Map<number, number>();
     if (op === "harvest") for (const t of crew) if (!t.combine) { const p = this.toolsFor(t, "wagon").find((q) => !carts.has(q.id)); if (p) carts.set(p.id, t.id); }
-    this.plan = { op, crop, who, tool: who && op !== "harvest" ? this.toolsFor(who, toolFor(op, crop))[0] ?? null : null, carts, by: null };
+    this.plan = { op, crop, who, tool: who && op !== "harvest" ? this.toolsFor(who, toolFor(op, crop))[0] ?? null : null, carts, by: null, then: [] };
   }
   /** Give the job to a different tractor, keeping the tool if it can pull it. */
-  assign(t: Tractor): void { const p = this.plan!; p.who = t; if (p.op !== "harvest" && !(p.tool && t.pulls(p.tool))) p.tool = this.toolsFor(t, toolFor(p.op, p.crop))[0] ?? null; }
+  assign(t: Tractor): void { const p = this.plan!; p.who = t; if (p.op !== "harvest" && !(p.tool && t.pulls(p.tool))) p.tool = this.toolsFor(t, toolFor(p.op, p.crop))[0] ?? null; for (const q of p.then) if (q.tool && !t.pulls(q.tool)) q.tool = null; }
   /** Have someone pull a wagon, or nobody. Each tractor can only pull one. */
   cart(wagon: number, t: number | null): void { const { carts } = this.plan!; for (const [w, by] of carts) if (w === wagon || by === t) carts.delete(w); if (t !== null) carts.set(wagon, t); }
   /** The orders a plan comes to, by who gets them. */
@@ -117,20 +225,21 @@ export class Controls {
     if (!p?.who || !s) return [];
     const by = p.by === null ? {} : { by: p.by };
     if (p.op === "harvest") return [{ t: p.who, o: { kind: "harvest", field: s.field.id, ...by } }, ...[...p.carts].flatMap(([tool, by]) => { const t = f.tractors.find((q) => q.id === by); return t ? [{ t, o: { kind: "haul", field: s.field.id, to: f.store(t, s.crop).id, tool } as Order }] : []; })];
-    return p.tool ? [{ t: p.who, o: { kind: p.op, field: s.field.id, tool: p.tool.id, ...by, ...(p.op === "plant" || p.op === "feed" ? { crop: p.crop } : {}) } }] : [];
+    const job = (q: { op: Op; crop: Crop; tool: Tool | null }): { t: Tractor; o: Order } => ({ t: p.who!, o: { kind: q.op, field: s.field.id, ...(q.tool ? { tool: q.tool.id } : {}), ...by, ...(q.op === "plant" || q.op === "feed" ? { crop: q.crop } : {}) } });
+    return p.tool ? [job(p), ...p.then.map(job)] : [];
   }
   /** Send them. Anyone busy does it after the rest of their list. */
   go(): void {
     const all = this.orders, p = this.plan, s = this.field;
     if (!all.length || !p || !s) return;
-    const no = this.farm.whyNot(p.op, s, p.crop);
+    const no = this.blocked(p.op, s, p.crop);
     if (no) { this.say(`${s.field.name}: ${small(no)}.`, "warn"); return; }
     const busy = all[0]!.t.busy;
     for (const { t, o } of all) if (!t.has((q) => q.kind === o.kind && "field" in q && q.field === s.field.id)) t.give(o, true);
     // Say so if it will only stand there.
-    const short = all.filter(({ t }) => t.unmanned).map(({ t }) => t.name);
+    const crew = [...new Set(all.map(({ t }) => t))], short = crew.filter((t) => t.unmanned).map((t) => t.name);
     if (short.length) this.say(`${short.join(" and ")} ${short.length > 1 ? "need drivers" : "needs a driver"}. Everyone's busy.`, "warn");
-    else this.say(busy ? `Added to ${all[0]!.t.name}'s list.` : `${all.map(({ t }) => t.name).join(" and ")} ${all.length > 1 ? "are" : "is"} on the way.`, "good");
+    else this.say(busy ? `Added to ${all[0]!.t.name}'s list.` : `${crew.map((t) => t.name).join(" and ")} ${crew.length > 1 ? "are" : "is"} on the way.`, "good");
     this.plan = null;
     this.wake();
   }
@@ -187,15 +296,15 @@ export class Controls {
     const takes = (orders: Order[], who = all): string => `about ${span(Math.max(...who.map((q) => forecast(q, orders.filter((o) => q.can(o)), who.length).seconds)))}`;
     // The little tractors can't use the big tools.
     const spare = (kind: ToolKind): boolean => { const fits = f.tools.filter((p) => p.kind === kind && !p.rig.truck), small = pullers.filter((q) => !q.large); return fits.length >= pullers.length && fits.filter((p) => !p.big).length >= small.length; };
-    const add = (label: string, no: string | null, orders: Order[], note = ""): void => { out.push(no ? { label, note: small(no), orders: [], off: true } : { label, note, orders }); };
+    const add = (label: string, no: string | null, orders: Order[], note = "", step = true): void => { out.push(no ? { label, note: small(no), orders: [], off: true, step } : { label, note, orders, step }); };
     out.push({ label: "Move here", note: takes([here]), orders: [here] });
     const crop = soil.crop, plow: Order = { kind: "plow", field: id }, disc: Order = { kind: "disc", field: id }, feed: Order = { kind: "feed", field: id, crop: f.cropFor(soil) }, spray: Order = { kind: "spray", field: id }, harvest: Order = { kind: "harvest", field: id };
     if (soil.stand(f.day) && f.jobFor(soil) === "harvest") {
       const no = f.whyNot("harvest", soil), reaping = f.combineOn(id, true) !== null;
       if (cutters.length) {
         add(`Harvest the ${name}`, no, [harvest], no ? "" : takes([harvest], cutters));
-        if (pullers.length) add("Harvest it, tractors hauling", no ?? (spare("wagon") ? null : "Not enough wagons"), [harvest, { kind: "haul", field: id, to: f.store(pullers[0]!, crop).id }]);
-      } else for (const b of f.buildings) if (KINDS[b.kind].service === "grain") add(`Haul the ${crop} to the ${KINDS[b.kind].name.toLowerCase()}`, no ?? (reaping ? f.roomIn(b, crop) < 1 ? f.roomIn(b) < 1 ? "Full" : `Has ${b.crop ?? "corn"} in it` : spare("wagon") ? null : "Not enough wagons" : "Send the combine first"), [{ kind: "haul", field: id, to: b.id }], b.grain === undefined ? "sells it" : `room for ${Math.floor(f.roomIn(b)).toLocaleString("en-US")}`);
+        if (pullers.length) add("Harvest it, tractors hauling", no ?? (spare("wagon") ? null : "Not enough wagons"), [harvest, { kind: "haul", field: id, to: f.store(pullers[0]!, crop).id }], "", false);
+      } else for (const b of f.buildings) if (KINDS[b.kind].service === "grain") add(`Haul the ${crop} to the ${KINDS[b.kind].name.toLowerCase()}`, no ?? (reaping ? f.roomIn(b, crop) < 1 ? f.roomIn(b) < 1 ? "Full" : `Has ${b.crop ?? "corn"} in it` : spare("wagon") ? null : "Not enough wagons" : "Send the combine first"), [{ kind: "haul", field: id, to: b.id }], b.grain === undefined ? "sells it" : `room for ${Math.floor(f.roomIn(b)).toLocaleString("en-US")}`, false);
     } else if (pullers.length) {
       const started = soil.share(2) > 0, could = (["corn", "wheat"] as const).filter((c) => !started || c === crop), seeds = could.filter((c) => !f.outOfSeason("plant", c)), plant = (c: Crop): Order => ({ kind: "plant", field: id, crop: c }), more = (c: Crop): string => (soil.rotates(c) ? `, yields ${BONUS}` : "");
       if (soil.share(0) > 0) {
@@ -418,7 +527,7 @@ export class Controls {
   tidy(): void {
     if (this.building && !this.farm.buildings.includes(this.building)) { this.building = null; this.show(); }
     if (this.tool?.by) this.tool = null;
-    if (this.plan && this.field && this.farm.whyNot(this.plan.op, this.field, this.plan.crop)) this.plan = null;
+    if (this.plan && this.field && this.blocked(this.plan.op, this.field, this.plan.crop)) this.plan = null;
   }
 
   /** Rushing through a day, rather than through every job. */
